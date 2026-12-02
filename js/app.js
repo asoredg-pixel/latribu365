@@ -25,6 +25,8 @@
   var authReady = false;
   var cloudUser = null;
   var ignoreCloudRev = 0;
+  var catalogPending = false;
+  var CATALOG_VERSION = "co-2026-1";
   var loginError = "";
 
   function route() { return stack[stack.length - 1]; }
@@ -145,8 +147,11 @@
     rev = remote.rev || 0;
     mode = "cloud";
     ensureShape();
+    var saveCatalog = catalogPending;
+    catalogPending = false;
     writeLocal({ baseRev: rev, state: db, dirty: false });
     watchCloud();
+    if (saveCatalog) persist();
     render();
   }
 
@@ -256,7 +261,42 @@
     db.checkins = db.checkins || {};
     if (!db.settings.people || !db.settings.people.length) db.settings.people = ["Charles", "Esposa"];
     if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
+    installOfficialCatalog();
     db.products.forEach(placeProduct);
+  }
+
+  function installOfficialCatalog() {
+    var list = window.TRIBU_CATALOG || [];
+    if (!list.length) return;
+    if (db.settings.catalogVersion === CATALOG_VERSION) {
+      db.products.forEach(function (p) { if (!p.status) p.status = "activo"; });
+      return;
+    }
+    var codes = {};
+    list.forEach(function (p) { codes[String(p.code)] = true; });
+    var custom = (db.products || []).filter(function (p) {
+      return p.custom && p.code && !codes[String(p.code)];
+    });
+    db.products = list.map(function (p) {
+      return {
+        id: "cat-" + p.code,
+        name: p.name,
+        code: p.code,
+        line: p.line,
+        item: p.item,
+        category: p.item,
+        status: "activo",
+        filed: true,
+        custom: false,
+        publicPrice: null,
+        salePrice: null,
+        minStock: 0,
+        durationDays: null,
+        legacy: false,
+      };
+    }).concat(custom);
+    db.settings.catalogVersion = CATALOG_VERSION;
+    catalogPending = true;
   }
 
   function placeProduct(p) {
@@ -326,6 +366,12 @@
   }
   function back() {
     ui.error = "";
+    if (route().name === "catalog" && ui.catalogSearch) {
+      ui.catalogSearch = false;
+      ui.q = "";
+      render();
+      return;
+    }
     if (route().name === "catalog" && (ui.catalogItem || ui.catalogLine)) {
       if (ui.catalogItem) ui.catalogItem = "";
       else ui.catalogLine = "";
@@ -355,6 +401,7 @@
       plus: '<path d="M12 5v14M5 12h14"/>',
       coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
       shop: '<path d="M3 10h18"/><path d="M4 10 5.2 5h13.6L20 10"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/>',
+      search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-3.5-3.5"/>',
       box: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 8v8l9 4 9-4V8"/><path d="M12 12v8"/>',
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
       book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V19"/>',
@@ -374,8 +421,10 @@
       }
       return '<header class="topband"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M4 15l4.5-5 3 3L18 6" stroke="#1a2332" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>La Tribu 365</strong><small>' + esc(db.settings.businessName || "Tu negocio") + '</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
     }
-    var plus = r.name === "catalog" ? '<button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>' : "";
-    return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1>" + plus + "</header>";
+    var tools = r.name === "catalog"
+      ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
+      : "";
+    return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1>" + tools + "</header>";
   }
 
   function titleFor(r) {
@@ -419,7 +468,7 @@
 
   function pill(status) {
     var kind = "mute";
-    if (status === "AGOTADO" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir") kind = "bad";
+    if (status === "AGOTADO" || status === "Agotado" || status === "Descontinuado" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir") kind = "bad";
     else if (status === "Reponer" || status === "Recordar" || status === "Esta semana") kind = "warn";
     else if (status === "OK" || status === "Al día" || status === "Recibida") kind = "good";
     return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
@@ -530,11 +579,18 @@
     return String(v).replace(".", ",");
   }
 
+  function statusLabel(status) {
+    if (status === "agotado") return "Agotado";
+    if (status === "descontinuado") return "Descontinuado";
+    return "";
+  }
+
   function productRows(list) {
     return list.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); }).map(function (p) {
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
-      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span></button>";
+      var mark = statusLabel(p.status);
+      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
     }).join("");
   }
 
@@ -546,9 +602,13 @@
       ui.editFor = name;
       ui.editLine = prod.line || "";
       ui.editItem = prod.item || "";
+      ui.editStatus = prod.status || "activo";
     }
     var used = db.sales.some(function (s) { return s.product === name; }) || db.purchases.some(function (p) { return p.product === name; }) || db.consumption.some(function (c) { return c.product === name; });
-    var remove = used ? "" : '<button class="btn danger" data-act="delete-product" data-name="' + esc(name) + '">Quitar de la lista</button>';
+    var states = [["activo", "Activo"], ["agotado", "Agotado"], ["descontinuado", "Descontinuado"]].map(function (pair) {
+      return '<button type="button" class="chip' + (ui.editStatus === pair[0] ? " on" : "") + '" data-act="set-status" data-status="' + pair[0] + '">' + pair[1] + "</button>";
+    }).join("");
+    var remove = '<button class="btn danger" data-act="delete-product" data-name="' + esc(name) + '">Quitar de la lista</button>';
     var lines = CATALOG.map(function (group) {
       return '<button type="button" class="chip' + (ui.editLine === group.line ? " on" : "") + '" data-act="set-line" data-line="' + esc(group.line) + '">' + esc(group.line) + "</button>";
     }).join("");
@@ -556,13 +616,13 @@
     var items = group ? group.items.map(function (item) {
       return '<button type="button" class="chip' + (ui.editItem === item ? " on" : "") + '" data-act="set-item" data-item="' + esc(item) + '">' + esc(item) + "</button>";
     }).join("") : "";
-    return '<section class="screen plain"><section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button><p class="help">El precio no se guarda aquí. Se escribe en cada venta o cada compra, porque cambia.</p></section><div class="tiles"><button class="tile" data-act="form" data-kind="venta" data-product="' + esc(name) + '"><b>Vender</b><span>A un cliente</span></button><button class="tile" data-act="form" data-kind="compra" data-product="' + esc(name) + '"><b>Comprar</b><span>Otra factura</span></button></div>' + remove + "</section>";
+    return '<section class="screen plain"><section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
   }
 
   function viewCatalog() {
     var q = (ui.q || "").toLowerCase();
-    var search = '<label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o código"></label>';
-    if (q) {
+    var search = (ui.catalogSearch || q) ? '<label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o código"></label>' : "";
+    if (ui.catalogSearch || q) {
       var found = db.products.filter(function (p) {
         return (p.name + " " + (p.code || "") + " " + (p.item || "")).toLowerCase().indexOf(q) >= 0;
       });
@@ -1069,6 +1129,8 @@
         durationDays: null,
         legacy: false,
         filed: true,
+        custom: true,
+        status: "activo",
       });
       d._savedName = pname;
       afterSave("Producto guardado. Ya puedes elegirlo al vender o comprar.");
@@ -1240,6 +1302,19 @@
       render();
       return;
     }
+    if (act === "set-status") {
+      ui.editStatus = t.dataset.status;
+      render();
+      return;
+    }
+    if (act === "catalog-search") {
+      ui.catalogSearch = !ui.catalogSearch;
+      if (!ui.catalogSearch) ui.q = "";
+      render();
+      var finder = document.getElementById("q");
+      if (finder) finder.focus();
+      return;
+    }
     if (act === "back") { back(); return; }
     if (act === "menu") { ui.menu = !ui.menu; render(); return; }
     if (act === "person") {
@@ -1347,13 +1422,20 @@
     }
     if (act === "delete-product") {
       var dropName = t.dataset.name;
-      var drop = findProduct(dropName);
-      var dropUsed = db.sales.some(function (s) { return s.product === dropName; }) || db.purchases.some(function (p) { return p.product === dropName; }) || db.consumption.some(function (c) { return c.product === dropName; });
-      if (!drop || dropUsed) { toast("Este producto ya tiene movimientos."); return; }
-      db.products = db.products.filter(function (p) { return p !== drop; });
-      persist();
-      toast("Producto quitado de la lista.");
-      stack = [{ name: "home" }, { name: "catalog" }];
+      if (!findProduct(dropName)) return;
+      modal = {
+        title: "¿Quitar este producto?",
+        text: "Sale de la lista. Las ventas que ya anotaste se quedan.",
+        yes: "Quitar",
+        onYes: function () {
+          db.products = db.products.filter(function (p) { return p.name !== dropName; });
+          persist();
+          toast("Producto quitado de la lista.");
+          if (ui.catalogItem) stack = [{ name: "home" }, { name: "catalog" }];
+          else stack = [{ name: "home" }, { name: "catalog" }];
+          render();
+        },
+      };
       render();
       return;
     }
@@ -1372,6 +1454,7 @@
         route().product = nextProduct;
       }
       prod.code = document.getElementById("productCode").value.trim();
+      prod.status = ui.editStatus || "activo";
       prod.line = ui.editLine || "";
       prod.item = ui.editItem || "";
       prod.category = prod.item || "Sin ubicar";

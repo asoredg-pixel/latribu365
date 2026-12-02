@@ -1,5 +1,5 @@
-var CACHE = "latribu365-v5";
-var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
+var CACHE = "latribu365-v6";
+var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));
