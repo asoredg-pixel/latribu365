@@ -211,6 +211,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 }
 .preview b { font-size: 1.15rem; }
 .err { color: var(--red); font-weight: 700; min-height: 1.2em; margin: 0 0 8px; }
+#captcha { min-height: 78px; margin: 8px 0 4px; }
 
 .list-card { padding-top: 4px; padding-bottom: 4px; }
 .filters { display: flex; gap: 8px; overflow: auto; padding-bottom: 8px; margin-bottom: 8px; }

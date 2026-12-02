@@ -1,13 +1,12 @@
 // Proyecto La Tribu 365. No usa el Firebase de CDA Trámites.
-// El inicio es correo y contraseña. Drive no se usa: aquí solo hay datos.
+// No hay contraseña: la casilla de reCAPTCHA abre una sesión anónima.
+// Drive no se usa: aquí solo hay datos.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   getAuth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
+  signInAnonymously,
   signOut,
   onAuthStateChanged,
-  sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore,
@@ -27,31 +26,20 @@ const firebaseConfig = {
   appId: "1:229211826251:web:70866cddac93aa018ac5ce",
 };
 
-const ALLOWED = ["asoredg@gmail.com"];
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const fs = getFirestore(app);
 const ref = doc(fs, "negocio", "latribu365");
 
-function allowedEmail(email) {
-  return ALLOWED.indexOf(String(email || "").trim().toLowerCase()) >= 0;
-}
-
 const cloud = {
   enabled: true,
   user: null,
-  allowedEmail: allowedEmail,
-  signUp: function (email, password) {
-    return createUserWithEmailAndPassword(auth, email, password);
-  },
-  signIn: function (email, password) {
-    return signInWithEmailAndPassword(auth, email, password);
+  enter: function () {
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+    return signInAnonymously(auth).then(function (cred) { return cred.user; });
   },
   signOut: function () {
     return signOut(auth);
-  },
-  reset: function (email) {
-    return sendPasswordResetEmail(auth, email);
   },
   load: function () {
     return getDoc(ref).then(function (snap) {

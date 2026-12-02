@@ -543,9 +543,9 @@
       return "<div class=\"kv\"><span>En el celular</span><strong>" + esc(u) + "</strong></div>";
     }).join("");
     var where = mode === "cloud"
-      ? "Las cuentas están en Firebase. Entras con asoredg@gmail.com y tu contraseña, desde el computador o el celular. El computador puede estar apagado."
+      ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
       : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
-    var session = mode === "cloud" ? '<button class="btn ghost" data-act="sign-out">Cerrar sesión</button>' : "";
+    var session = "";
     return '<section class="screen plain"><section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section><section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
   }
 
@@ -686,7 +686,7 @@
   function welcome() {
     if (!db || db.settings.seenWelcome || modal) return "";
     var s = snap();
-    return '<div class="modal-back"><div class="modal" role="dialog"><h3>Tus cuentas ya están aquí</h3><p>Pasé el Excel a formularios. Caja ' + money(s.cash) + ", por cobrar " + money(s.receivable) + ", utilidad " + money(s.net) + '.</p><p>Las cuentas se guardan en Firebase. Entra con asoredg@gmail.com y tu contraseña desde cualquier celular.</p><div class="stack"><button class="btn primary" data-act="welcome">Empezar</button></div></div></div>';
+    return '<div class="modal-back"><div class="modal" role="dialog"><h3>Tus cuentas ya están aquí</h3><p>Pasé el Excel a formularios. Caja ' + money(s.cash) + ", por cobrar " + money(s.receivable) + ", utilidad " + money(s.net) + '.</p><p>Las cuentas se guardan en Firebase. Desde el celular se abren con la misma casilla, sin contraseña.</p><div class="stack"><button class="btn primary" data-act="welcome">Empezar</button></div></div></div>';
   }
 
   function modalHtml() {
@@ -694,52 +694,47 @@
     return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + '</h3><p>' + esc(modal.text) + '</p><div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
   }
 
-  function authMessage(code) {
-    var map = {
-      "auth/email-already-in-use": "Esa cuenta ya tiene contraseña. Entra con ella.",
-      "auth/invalid-credential": "Correo o contraseña no coinciden.",
-      "auth/wrong-password": "Correo o contraseña no coinciden.",
-      "auth/invalid-email": "Ese correo no es válido.",
-      "auth/user-not-found": "Todavía no hay contraseña. Créala la primera vez.",
-      "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
-      "auth/operation-not-allowed": "Falta activar el acceso por correo en Firebase. Es un interruptor en Authentication.",
-      "auth/too-many-requests": "Demasiados intentos. Espera un momento y vuelve a probar.",
-    };
-    return map[code] || "No pude entrar. Revisa el correo y la contraseña.";
+  var captchaSiteKey = "6Lc2lz0uAAAAAGzvqVYqRFzCKTbpc_7DCiSubyfs";
+
+  function viewGate() {
+    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>La Tribu 365</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Confirma que eres una persona</h2><p class="help">Por ahora no hay contraseña. Marca la casilla para entrar. Así se frenan los ingresos automáticos.</p><div id="captcha"></div><p class="err">' + esc(loginError) + '</p></article></section></div>';
   }
 
-  function viewLogin() {
-    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>La Tribu 365</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Entra a tu negocio</h2><p class="help">Por ahora entra asoredg@gmail.com con una contraseña. Más adelante cada socio puede tener la suya. Aquí se guardan datos, no archivos.</p></article><form id="login"><label class="field"><span>Correo</span><input class="input" id="login-email" type="email" autocomplete="username" value="asoredg@gmail.com"></label><label class="field"><span>Contraseña</span><input class="input" id="login-password" type="password" autocomplete="current-password"></label><p class="err">' + esc(loginError) + '</p><div class="stack"><button class="btn primary" type="submit">Entrar</button><button class="btn ghost" type="button" data-act="signup">Crear contraseña</button><button class="btn ghost" type="button" data-act="reset-pass">Olvidé mi contraseña</button></div></form></section></div>';
-  }
-
-  function readLogin() {
-    return {
-      email: (document.getElementById("login-email").value || "").trim().toLowerCase(),
-      password: document.getElementById("login-password").value || "",
-    };
-  }
-
-  function attemptAuth(kind) {
-    var form = readLogin();
-    if (!window.AvanzaCloud.allowedEmail(form.email)) {
-      loginError = "Por ahora solo puede entrar asoredg@gmail.com.";
-      render();
-      return;
-    }
-    if (form.password.length < 6) {
-      loginError = "La contraseña debe tener al menos 6 caracteres.";
-      render();
-      return;
-    }
-    var action = kind === "up" ? window.AvanzaCloud.signUp(form.email, form.password) : window.AvanzaCloud.signIn(form.email, form.password);
-    action.then(function (cred) {
-      loginError = "";
-      cloudUser = cred.user;
+  function passCaptcha() {
+    loginError = "";
+    window.AvanzaCloud.enter().then(function (user) {
+      cloudUser = user;
       startCloudSession();
     }).catch(function (err) {
-      loginError = authMessage(err && err.code);
+      loginError = err && err.code === "auth/operation-not-allowed"
+        ? "Falta activar el acceso en Firebase."
+        : "No pude abrir las cuentas. Marca la casilla otra vez.";
       render();
     });
+  }
+
+  function mountCaptcha() {
+    var box = document.getElementById("captcha");
+    if (!box || box.dataset.ready) return;
+    var draw = function () {
+      var api = window.grecaptcha && window.grecaptcha.enterprise;
+      if (!api || !api.render) {
+        setTimeout(draw, 200);
+        return;
+      }
+      var again = document.getElementById("captcha");
+      if (!again || again.dataset.ready) return;
+      again.dataset.ready = "1";
+      api.render(again, {
+        sitekey: captchaSiteKey,
+        callback: function () { passCaptcha(); },
+        "expired-callback": function () {
+          loginError = "La comprobación venció. Márcala de nuevo.";
+          render();
+        },
+      });
+    };
+    draw();
   }
 
   function render() {
@@ -748,7 +743,8 @@
       return;
     }
     if (window.AvanzaCloud && window.AvanzaCloud.enabled && !cloudUser) {
-      app.innerHTML = viewLogin();
+      app.innerHTML = viewGate();
+      mountCaptcha();
       return;
     }
     if (!db) {
@@ -975,17 +971,6 @@
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
     if (act === "welcome") { db.settings.seenWelcome = true; persist(); render(); return; }
-    if (act === "signup") { attemptAuth("up"); return; }
-    if (act === "reset-pass") {
-      var mail = (document.getElementById("login-email") && document.getElementById("login-email").value || "asoredg@gmail.com").trim().toLowerCase();
-      if (!window.AvanzaCloud.allowedEmail(mail)) { loginError = "Por ahora solo puede entrar asoredg@gmail.com."; render(); return; }
-      window.AvanzaCloud.reset(mail).then(function () { toast("Te envié un correo para elegir una contraseña nueva."); }, function () { toast("No pude enviar el correo. Revisa que la cuenta ya exista."); });
-      return;
-    }
-    if (act === "sign-out") {
-      window.AvanzaCloud.signOut().then(function () { cloudUser = null; loginError = ""; render(); });
-      return;
-    }
     if (act === "receive") {
       var p = db.purchases.filter(function (x) { return x.id === t.dataset.id; })[0];
       if (p) { p.arrival = "Recibida"; persist(); toast("Ya está en bodega."); render(); }
@@ -1145,10 +1130,6 @@
     if (e.target.id === "entry") {
       e.preventDefault();
       saveForm();
-    }
-    if (e.target.id === "login") {
-      e.preventDefault();
-      attemptAuth("in");
     }
   });
   app.addEventListener("change", function (e) {
