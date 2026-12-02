@@ -8,7 +8,14 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false };
+  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "" };
+  var CATALOG = [
+    { line: "Nutrición", items: ["Daily + 1", "Vive en Sintonía", "Programa NutriHábitos", "Suplementos Dietarios", "Alimentos", "Bebidas Energizantes"] },
+    { line: "Cuidado de la Piel", items: ["Limpiadores", "Tónicos", "Sueros y Mascarillas", "Hidratantes", "Cuidado para los Ojos", "Protectores Solares"] },
+    { line: "Maquillaje", items: ["Rostro", "Ojos", "Labios"] },
+    { line: "Cuidado Personal", items: ["Cabello", "Cuerpo", "Higiene Bucal"] },
+    { line: "Hogar", items: ["Lavandería", "Superficies", "Lavaplatos", "Accesorios"] },
+  ];
   var toastText = "";
   var toastTimer = null;
   var modal = null;
@@ -249,6 +256,43 @@
     db.checkins = db.checkins || {};
     if (!db.settings.people || !db.settings.people.length) db.settings.people = ["Charles", "Esposa"];
     if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
+    db.products.forEach(placeProduct);
+  }
+
+  function placeProduct(p) {
+    if (!p || p.filed) return;
+    var n = String(p.name || "").toLowerCase();
+    function put(line, item) {
+      p.line = line;
+      p.item = item;
+      p.category = item;
+      p.code = p.code || "";
+      p.filed = true;
+    }
+    if (/crema dental|enjuague|refrescante bucal|cepillo|glister/.test(n)) return put("Cuidado Personal", "Higiene Bucal");
+    if (/shampoo/.test(n)) return put("Cuidado Personal", "Cabello");
+    if (/desodorante|loción|locion|jabón|jabon|manos/.test(n)) return put("Cuidado Personal", "Cuerpo");
+    if (/nivelador/.test(n)) return put("Cuidado de la Piel", "Limpiadores");
+    if (/sa8|detergente|suavizante|blanqueador/.test(n)) return put("Hogar", "Lavandería");
+    if (/dish drops|lavaplatos/.test(n)) return put("Hogar", "Lavaplatos");
+    if (/botella|tapa vertedora|bomba dosificadora/.test(n)) return put("Hogar", "Accesorios");
+    if (/loc limpiador|desinfectante|cocina/.test(n)) return put("Hogar", "Superficies");
+    if (/pestaña|pestana|máscara \+|mascara \+/.test(n)) return put("Maquillaje", "Ojos");
+    if (/polvo suelto|ever perfect/.test(n)) return put("Maquillaje", "Rostro");
+    if (/hidratante/.test(n)) return put("Cuidado de la Piel", "Hidratantes");
+    if (/tónico|tonico/.test(n)) return put("Cuidado de la Piel", "Tónicos");
+    if (/vit\.|iron|omega|fibra|c plus|daily plus|slimmetry|proteína|proteina/.test(n)) return put("Nutrición", "Suplementos Dietarios");
+    var old = p.category || "";
+    if (old === "Higiene oral") return put("Cuidado Personal", "Higiene Bucal");
+    if (old === "Cuidado personal") return put("Cuidado Personal", "Cuerpo");
+    if (old === "Hogar") return put("Hogar", "Superficies");
+    if (old === "Nutrición" || old === "Premios") return put("Nutrición", "Suplementos Dietarios");
+    if (old === "Belleza Artistry") return put("Maquillaje", "Rostro");
+    p.line = p.line || "";
+    p.item = p.item || "";
+    p.code = p.code || "";
+    p.category = p.item || "Sin ubicar";
+    p.filed = true;
   }
 
   function toast(text) {
@@ -282,6 +326,13 @@
   }
   function back() {
     ui.error = "";
+    if (route().name === "catalog" && (ui.catalogItem || ui.catalogLine)) {
+      if (ui.catalogItem) ui.catalogItem = "";
+      else ui.catalogLine = "";
+      ui.q = "";
+      render();
+      return;
+    }
     if (stack.length <= 1) return;
     var leaving = route();
     stack.pop();
@@ -323,14 +374,15 @@
       }
       return '<header class="topband"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M4 15l4.5-5 3 3L18 6" stroke="#1a2332" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>La Tribu 365</strong><small>' + esc(db.settings.businessName || "Tu negocio") + '</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
     }
-    return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1></header>";
+    var plus = r.name === "catalog" ? '<button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>' : "";
+    return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1>" + plus + "</header>";
   }
 
   function titleFor(r) {
     var map = {
       form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de la casa", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
       picker: "Elegir",
-      catalog: "Productos",
+      catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
       client: r.client || "Cliente",
       agenda: "Recompra",
@@ -478,35 +530,67 @@
     return String(v).replace(".", ",");
   }
 
+  function productRows(list) {
+    return list.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); }).map(function (p) {
+      var detail = p.code || "Sin código";
+      if (!ui.catalogItem && p.item) detail += " · " + p.item;
+      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span></button>";
+    }).join("");
+  }
+
   function viewProduct() {
     var name = route().product;
-    var s = snap();
-    var it = s.items.filter(function (x) { return x.name === name; })[0];
-    if (!it) return '<section class="screen plain"><p>No encuentro ese producto.</p></section>';
-    var prod = db.products.filter(function (p) { return p.name === name; })[0] || {};
+    var prod = db.products.filter(function (p) { return p.name === name; })[0];
+    if (!prod) return '<section class="screen plain"><p>No encuentro ese producto.</p></section>';
+    if (ui.editFor !== name) {
+      ui.editFor = name;
+      ui.editLine = prod.line || "";
+      ui.editItem = prod.item || "";
+    }
     var used = db.sales.some(function (s) { return s.product === name; }) || db.purchases.some(function (p) { return p.product === name; }) || db.consumption.some(function (c) { return c.product === name; });
     var remove = used ? "" : '<button class="btn danger" data-act="delete-product" data-name="' + esc(name) + '">Quitar de la lista</button>';
-    var lines = db.purchases.filter(function (p) { return p.product === name; }).map(function (p) {
-      var btn = p.arrival === "Por llegar" ? '<button type="button" class="chip" data-act="receive" data-id="' + esc(p.id) + '">Ya llegó</button>' : pill(p.arrival || "Recibida");
-      return '<div class="row"><span><span class="t">' + esc(p.document || p.type) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + trimNum(p.qty) + " · " + money(L.costOfPurchase(p)) + "</span></span>" + btn + "</div>";
+    var lines = CATALOG.map(function (group) {
+      return '<button type="button" class="chip' + (ui.editLine === group.line ? " on" : "") + '" data-act="set-line" data-line="' + esc(group.line) + '">' + esc(group.line) + "</button>";
     }).join("");
-    return '<section class="screen plain"><div class="stat-grid"><article class="stat"><span>Stock</span><b>' + trimNum(it.stock) + '</b><small>' + pill(it.status) + '</small></article><article class="stat"><span>Por llegar</span><b>' + trimNum(it.arriving) + "</b></article><article class=\"stat\"><span>Valor en bodega</span><b>" + money(it.stockValue) + "</b></article><article class=\"stat\"><span>Costo promedio</span><b>" + money(it.avgCost) + "</b></article></div><section class=\"card\"><h3>Datos del producto</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"productName\" value=\"" + esc(prod.name || name) + "\"></label><label class=\"field\"><span>Categoría</span><input class=\"input\" id=\"productCategory\" value=\"" + esc(prod.category || "") + "\" placeholder=\"Ej. Higiene, Hogar\"></label><label class=\"field\"><span>Mi precio de venta</span><input class=\"input\" id=\"salePrice\" inputmode=\"decimal\" value=\"" + esc(prod.salePrice ?? "") + "\"></label><label class=\"field\"><span>Precio público</span><input class=\"input\" id=\"publicPrice\" inputmode=\"decimal\" value=\"" + esc(prod.publicPrice ?? "") + "\"></label><label class=\"field\"><span>Stock mínimo</span><input class=\"input\" id=\"minStock\" inputmode=\"decimal\" value=\"" + esc(prod.minStock ?? 0) + "\"></label><label class=\"field\"><span>Días que dura (para el mensaje de recompra)</span><input class=\"input\" id=\"durationDays\" inputmode=\"numeric\" value=\"" + esc(prod.durationDays ?? "") + "\"></label><button class=\"btn primary\" data-act=\"save-product\">Guardar producto</button></section><div class=\"tiles\"><button class=\"tile\" data-act=\"form\" data-kind=\"venta\" data-product=\"" + esc(name) + "\"><b>Vender</b><span>A un cliente</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"compra\" data-product=\"" + esc(name) + "\"><b>Comprar</b><span>Otra factura</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"consumo\" data-product=\"" + esc(name) + "\"><b>Usar en casa</b><span>Baja el stock</span></button></div><section class=\"card list-card\"><h3>Compras de este producto</h3>" + (lines || '<p class="help">Sin compras.</p>') + "</section>" + remove + "</section>";
+    var group = CATALOG.filter(function (g) { return g.line === ui.editLine; })[0];
+    var items = group ? group.items.map(function (item) {
+      return '<button type="button" class="chip' + (ui.editItem === item ? " on" : "") + '" data-act="set-item" data-item="' + esc(item) + '">' + esc(item) + "</button>";
+    }).join("") : "";
+    return '<section class="screen plain"><section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button><p class="help">El precio no se guarda aquí. Se escribe en cada venta o cada compra, porque cambia.</p></section><div class="tiles"><button class="tile" data-act="form" data-kind="venta" data-product="' + esc(name) + '"><b>Vender</b><span>A un cliente</span></button><button class="tile" data-act="form" data-kind="compra" data-product="' + esc(name) + '"><b>Comprar</b><span>Otra factura</span></button></div>' + remove + "</section>";
   }
 
   function viewCatalog() {
     var q = (ui.q || "").toLowerCase();
-    if (!db.products.length) {
-      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de productos</p><h2>Todavía no hay productos</h2><p class="help">Agrega cada producto una sola vez. Después lo eliges al vender o al comprar.</p></article><button class="btn primary" data-act="form" data-kind="producto">Agregar producto</button></section>';
+    var search = '<label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o código"></label>';
+    if (q) {
+      var found = db.products.filter(function (p) {
+        return (p.name + " " + (p.code || "") + " " + (p.item || "")).toLowerCase().indexOf(q) >= 0;
+      });
+      return '<section class="screen">' + search + '<section class="card list-card">' + (productRows(found) || '<p class="help">Nada con esa búsqueda.</p>') + "</section></section>";
     }
-    var items = db.products.filter(function (p) {
-      if (!q) return true;
-      return p.name.toLowerCase().indexOf(q) >= 0 || (p.category || "").toLowerCase().indexOf(q) >= 0;
-    }).sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
-    var rows = items.map(function (p) {
-      var price = p.salePrice ? money(p.salePrice) : "Sin precio de venta";
-      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(p.category || "Sin categoría") + " · " + price + "</span></span></button>";
+    if (ui.catalogItem) {
+      var inItem = db.products.filter(function (p) { return p.line === ui.catalogLine && p.item === ui.catalogItem; });
+      return '<section class="screen">' + search + '<section class="card list-card">' + (productRows(inItem) || '<p class="help">Todavía no hay productos en este ítem. Usa el + de arriba: solo nombre y código.</p>') + "</section></section>";
+    }
+    if (ui.catalogLine) {
+      var inLine = db.products.filter(function (p) { return p.line === ui.catalogLine; });
+      var group = CATALOG.filter(function (g) { return g.line === ui.catalogLine; })[0];
+      var jumps = group ? group.items.map(function (item) {
+        var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
+        return '<button type="button" class="item-link" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span>' + esc(item) + "</span><small>" + n + "</small></button>";
+      }).join("") : "";
+      return '<section class="screen"><section class="card line-card">' + jumps + "</section>" + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
+    }
+    var loose = db.products.filter(function (p) { return !p.item; });
+    var menu = CATALOG.map(function (group) {
+      var links = group.items.map(function (item) {
+        var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
+        return '<button type="button" class="item-link" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span>' + esc(item) + "</span><small>" + n + "</small></button>";
+      }).join("");
+      return '<section class="card line-card"><button type="button" class="line-title" data-act="catalog-line" data-line="' + esc(group.line) + '">' + esc(group.line) + "</button>" + links + "</section>";
     }).join("");
-    return '<section class="screen"><label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o categoría"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="producto">Agregar producto</button></section>';
+    var looseHtml = loose.length ? '<section class="card list-card"><h3>Sin ubicar</h3>' + productRows(loose) + "</section>" : "";
+    return '<section class="screen">' + menu + looseHtml + "</section>";
   }
 
   function viewClients() {
@@ -633,6 +717,7 @@
       number: "",
       address: "",
       phone: "",
+      code: "",
     };
     if (preset) Object.assign(d, preset);
     if (kind === "personal" && !d.category) d.category = "Mercado";
@@ -668,7 +753,8 @@
     var kind = draft.kind;
     var body = "";
     if (kind === "producto") {
-      body = field("Nombre del producto", "name", "text", "Ej. Crema dental 200 g") + field("Categoría", "category", "text", "Ej. Higiene, Hogar") + field("Precio de venta", "salePrice", "decimal", "Lo que cobras") + field("Precio público", "publicPrice", "decimal", "Opcional") + field("Stock mínimo", "minStock", "decimal") + field("Días que dura", "durationDays", "numeric", "Para avisar la recompra") + '<p class="help">Con esto queda en la lista. El stock sube cuando registras una compra.</p>';
+      var where = ui.catalogItem ? "Queda en " + ui.catalogItem + "." : "Después lo ubicas en una categoría.";
+      body = field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + '<p class="help">' + esc(where) + " El precio se escribe al vender o al comprar.</p>";
     } else if (kind === "cliente") {
       body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
     } else if (kind === "venta") {
@@ -722,9 +808,13 @@
     } else {
       var s = snap();
       rows = s.items.filter(function (it) {
-        return !q || it.name.toLowerCase().indexOf(q) >= 0;
+        var prod = findProduct(it.name) || {};
+        var blob = (it.name + " " + (prod.code || "") + " " + (it.category || "")).toLowerCase();
+        return !q || blob.indexOf(q) >= 0;
       }).map(function (it) {
-        return '<button type="button" class="row" data-act="pick" data-value="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + '</span><span class="d">Stock ' + trimNum(it.stock) + " · " + esc(it.category) + "</span></span>" + pill(it.status) + "</button>";
+        var prod = findProduct(it.name) || {};
+        var detail = [prod.code, it.category, "Stock " + trimNum(it.stock)].filter(Boolean).join(" · ");
+        return '<button type="button" class="row" data-act="pick" data-value="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + pill(it.status) + "</button>";
       }).join("");
       if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
       rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="producto">Crear producto</button>';
@@ -931,7 +1021,7 @@
   function ensureProduct(name) {
     if (!name) return;
     if (db.products.some(function (p) { return p.name === name; })) return;
-    db.products.push({ id: L.uid("p"), name: name, category: "Sin categoría", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false });
+    db.products.push({ id: L.uid("p"), name: name, code: "", line: "", item: "", category: "Sin ubicar", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false, filed: true });
   }
 
   function optionalMoney(s) {
@@ -964,15 +1054,21 @@
       var pname = String(d.name || "").trim();
       if (!pname) return fail("Escribe el nombre del producto.");
       if (db.products.some(function (p) { return p.name.toLowerCase() === pname.toLowerCase(); })) return fail("Ese producto ya está en la lista.");
+      var item = ui.catalogItem || "";
+      var line = item ? ui.catalogLine : "";
       db.products.push({
         id: L.uid("p"),
         name: pname,
-        category: String(d.category || "").trim() || "Sin categoría",
-        publicPrice: optionalMoney(d.publicPrice),
-        salePrice: optionalMoney(d.salePrice),
-        minStock: String(d.minStock ?? "").trim() === "" ? 1 : parseMoney(d.minStock),
-        durationDays: optionalMoney(d.durationDays),
+        code: String(d.code || "").trim(),
+        line: line,
+        item: item,
+        category: item || "Sin ubicar",
+        publicPrice: null,
+        salePrice: null,
+        minStock: 1,
+        durationDays: null,
         legacy: false,
+        filed: true,
       });
       d._savedName = pname;
       afterSave("Producto guardado. Ya puedes elegirlo al vender o comprar.");
@@ -1113,7 +1209,37 @@
       render();
       return;
     }
-    if (act === "push") { ui.q = ""; push({ name: t.dataset.to }); return; }
+    if (act === "push") {
+      ui.q = "";
+      if (t.dataset.to === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
+      push({ name: t.dataset.to });
+      return;
+    }
+    if (act === "catalog-line") {
+      ui.catalogLine = t.dataset.line;
+      ui.catalogItem = "";
+      ui.q = "";
+      render();
+      return;
+    }
+    if (act === "catalog-item") {
+      ui.catalogLine = t.dataset.line;
+      ui.catalogItem = t.dataset.item;
+      ui.q = "";
+      render();
+      return;
+    }
+    if (act === "set-line") {
+      ui.editLine = t.dataset.line;
+      ui.editItem = "";
+      render();
+      return;
+    }
+    if (act === "set-item") {
+      ui.editItem = t.dataset.item;
+      render();
+      return;
+    }
     if (act === "back") { back(); return; }
     if (act === "menu") { ui.menu = !ui.menu; render(); return; }
     if (act === "person") {
@@ -1245,12 +1371,11 @@
         prod.name = nextProduct;
         route().product = nextProduct;
       }
-      prod.category = document.getElementById("productCategory").value.trim() || "Sin categoría";
-      prod.salePrice = blankNum(document.getElementById("salePrice"));
-      prod.publicPrice = blankNum(document.getElementById("publicPrice"));
-      prod.minStock = parseMoney(document.getElementById("minStock").value);
-      var dur = document.getElementById("durationDays").value.trim();
-      prod.durationDays = dur ? parseMoney(dur) : null;
+      prod.code = document.getElementById("productCode").value.trim();
+      prod.line = ui.editLine || "";
+      prod.item = ui.editItem || "";
+      prod.category = prod.item || "Sin ubicar";
+      prod.filed = true;
       persist();
       toast("Producto actualizado.");
       render();
