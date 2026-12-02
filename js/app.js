@@ -1,0 +1,1183 @@
+(function () {
+  var L = window.AvanzaLogic;
+  var app = document.getElementById("app");
+  var db = null;
+  var rev = 0;
+  var mode = "local";
+  var stack = [{ name: "home" }];
+  var draft = null;
+  var dayDraft = null;
+  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false };
+  var toastText = "";
+  var toastTimer = null;
+  var modal = null;
+  var info = { urls: [] };
+  var saving = false;
+  var saveQueued = false;
+  var authReady = false;
+  var cloudUser = null;
+  var ignoreCloudRev = 0;
+  var loginError = "";
+
+  function route() { return stack[stack.length - 1]; }
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function person() { return (db.settings && db.settings.activePerson) || "Charles"; }
+  function snap() { return L.snapshot(db, L.todayISO()); }
+  function lesson() {
+    var list = window.AVANZA_LESSONS || [];
+    return list[L.lessonIndex(L.todayISO(), list.length)] || list[0];
+  }
+
+  function readLocal() {
+    try { return JSON.parse(localStorage.getItem("avanza-state-v1") || "null"); }
+    catch (e) { return null; }
+  }
+  function writeLocal(pack) {
+    localStorage.setItem("avanza-state-v1", JSON.stringify(pack));
+  }
+
+  function persist() {
+    if (saving) { saveQueued = true; return; }
+    saving = true;
+    persistOnce().finally(function () {
+      saving = false;
+      if (saveQueued) { saveQueued = false; persist(); }
+    });
+  }
+
+  function waitCloud() {
+    if (window.AvanzaCloud) return Promise.resolve(window.AvanzaCloud);
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        resolve(window.AvanzaCloud || { enabled: false });
+      }
+      window.addEventListener("avanza-cloud-ready", finish, { once: true });
+      setTimeout(finish, 8000);
+    });
+  }
+
+  function mirrorServer() {
+    fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rev: rev, state: db }),
+    }).catch(function () {});
+  }
+
+  function watchCloud() {
+    if (!window.AvanzaCloud || watchCloud.started) return;
+    watchCloud.started = true;
+    window.AvanzaCloud.listen(function (remote) {
+      if (!remote || !remote.state) return;
+      if (remote.rev === rev || remote.rev === ignoreCloudRev) {
+        rev = remote.rev;
+        return;
+      }
+      if (remote.rev > rev) {
+        db = remote.state;
+        rev = remote.rev;
+        ensureShape();
+        writeLocal({ baseRev: rev, state: db, dirty: false });
+        toast("Llegó un cambio desde otro celular.");
+        render();
+      }
+    });
+  }
+
+  function loadLocalState() {
+    var local = readLocal();
+    return fetch("/api/state").then(function (res) {
+      if (!res.ok) throw new Error("no");
+      return res.json();
+    }).then(function (body) {
+      mode = "server";
+      if (local && local.dirty && local.baseRev === body.rev) {
+        db = local.state;
+        rev = body.rev;
+      } else {
+        db = body.state;
+        rev = body.rev;
+        writeLocal({ baseRev: rev, state: db, dirty: false });
+      }
+      ensureShape();
+      return fetch("/api/info").then(function (r) { return r.json(); }).catch(function () { return { urls: [] }; });
+    }).then(function (i) {
+      info = i || { urls: [] };
+    }).catch(function () {
+      mode = "local";
+      if (local && local.state) {
+        db = local.state;
+        rev = local.baseRev || 0;
+      } else {
+        db = clone(window.SEED);
+        rev = 0;
+      }
+      ensureShape();
+    });
+  }
+
+  function hasBooks() {
+    return db && ((db.sales && db.sales.length) || (db.purchases && db.purchases.length));
+  }
+
+  function startCloudSession() {
+    return window.AvanzaCloud.load().then(function (remote) {
+      if (remote && remote.state) {
+        db = remote.state;
+        rev = remote.rev || 0;
+        mode = "cloud";
+        ensureShape();
+        writeLocal({ baseRev: rev, state: db, dirty: false });
+        watchCloud();
+        render();
+        return;
+      }
+      return loadLocalState().then(function () {
+        mode = "cloud";
+        if (!hasBooks()) {
+          render();
+          return;
+        }
+        return window.AvanzaCloud.save(0, db).then(function (next) {
+          rev = next;
+          ignoreCloudRev = next;
+          writeLocal({ baseRev: rev, state: db, dirty: false });
+          mirrorServer();
+          watchCloud();
+          toast("Tus cuentas quedaron guardadas en Firebase.");
+          render();
+        });
+      });
+    }).catch(function () {
+      toast("No pude leer Firebase. Sigo con la copia de este celular.");
+      return loadLocalState().then(render);
+    });
+  }
+
+  function boot() {
+    waitCloud().then(function (cloud) {
+      authReady = true;
+      if (!cloud || !cloud.enabled) return loadLocalState().then(render);
+      cloudUser = cloud.user;
+      if (!cloudUser) {
+        render();
+        return;
+      }
+      return startCloudSession();
+    });
+  }
+
+  function persistOnce() {
+    writeLocal({ baseRev: rev, state: db, dirty: mode === "local" });
+    if (mode === "cloud" && window.AvanzaCloud) {
+      return window.AvanzaCloud.save(rev, db).then(function (next) {
+        rev = next;
+        ignoreCloudRev = next;
+        writeLocal({ baseRev: rev, state: db, dirty: false });
+        mirrorServer();
+      }).catch(function (err) {
+        if (err && err.remote && err.remote.state) {
+          db = err.remote.state;
+          rev = err.remote.rev || 0;
+          ensureShape();
+          writeLocal({ baseRev: rev, state: db, dirty: false });
+          toast("Había un cambio más reciente. Actualicé la pantalla.");
+          render();
+          return;
+        }
+        writeLocal({ baseRev: rev, state: db, dirty: true });
+        toast("No pude guardar en Firebase. Quedó en este celular.");
+      });
+    }
+    if (mode !== "server") return Promise.resolve();
+    return fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rev: rev, state: db }),
+    }).then(function (res) {
+      if (res.status === 409) {
+        return res.json().then(function (body) {
+          db = body.state;
+          rev = body.rev;
+          writeLocal({ baseRev: rev, state: db, dirty: false });
+          toast("Había un cambio más reciente. Actualicé la pantalla.");
+          render();
+        });
+      }
+      return res.json().then(function (body) {
+        rev = body.rev;
+        writeLocal({ baseRev: rev, state: db, dirty: false });
+      });
+    }).catch(function () {
+      mode = "local";
+      writeLocal({ baseRev: rev, state: db, dirty: true });
+      toast("Sin conexión con el computador. Guardé en este celular.");
+    });
+  }
+
+  function ensureShape() {
+    db.settings = db.settings || {};
+    db.products = db.products || [];
+    db.clients = db.clients || [];
+    db.sales = db.sales || [];
+    db.purchases = db.purchases || [];
+    db.consumption = db.consumption || [];
+    db.payments = db.payments || [];
+    db.debts = db.debts || [];
+    db.sources = db.sources || [];
+    db.personal = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
+    db.personal.movements = db.personal.movements || [];
+    db.checkins = db.checkins || {};
+    if (!db.settings.people || !db.settings.people.length) db.settings.people = ["Charles", "Esposa"];
+    if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
+  }
+
+  function toast(text) {
+    toastText = text;
+    var el = document.getElementById("toast");
+    if (el) {
+      el.hidden = false;
+      el.textContent = text;
+    }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastText = "";
+      var node = document.getElementById("toast");
+      if (node) node.hidden = true;
+    }, 2800);
+  }
+
+  function goTab(name) {
+    ui.menu = false;
+    ui.error = "";
+    if (name === "day") loadDayDraft();
+    stack = [{ name: name }];
+    render();
+  }
+  function push(next) {
+    ui.menu = false;
+    ui.error = "";
+    if (next.name === "day") loadDayDraft();
+    stack.push(next);
+    render();
+  }
+  function back() {
+    ui.error = "";
+    if (stack.length > 1) stack.pop();
+    render();
+  }
+
+  function money(n) { return L.money(n); }
+  function pct(n) {
+    var v = Math.round(n * 1000) / 10;
+    return String(v).replace(".", ",") + "%";
+  }
+
+  function icon(name) {
+    var paths = {
+      home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>',
+      coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
+      box: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 8v8l9 4 9-4V8"/><path d="M12 12v8"/>',
+      sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+    };
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
+  }
+
+  function header() {
+    var r = route();
+    if (r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory" || r.name === "day") {
+      var menu = "";
+      if (ui.menu) {
+        menu = '<div class="people-menu">' + db.settings.people.map(function (p) {
+          return '<button type="button" data-act="person" data-name="' + esc(p) + '" class="' + (p === person() ? "on" : "") + '">' + esc(p) + "</button>";
+        }).join("") + '<button type="button" class="add-person" data-act="add-person">+ Alguien más</button></div>';
+      }
+      return '<header class="topband"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M4 15l4.5-5 3 3L18 6" stroke="#1a2332" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>La Tribu 365</strong><small>' + esc(db.settings.businessName || "Tu negocio") + '</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+    }
+    return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1></header>";
+  }
+
+  function titleFor(r) {
+    var map = {
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de la casa", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente" }[r.kind] || "Registrar",
+      picker: "Elegir",
+      clients: "Clientes",
+      client: r.client || "Cliente",
+      agenda: "Recompra",
+      history: "Movimientos",
+      settings: "Ajustes",
+      product: r.product || "Producto",
+      day: "El día",
+      move: "Movimiento",
+    };
+    return map[r.name] || "La Tribu 365";
+  }
+
+  function nav() {
+    var name = route().name;
+    var items = [
+      ["home", "Inicio", "home"],
+      ["register", "Anotar", "plus"],
+      ["money", "Dinero", "coin"],
+      ["inventory", "Stock", "box"],
+      ["day", "Día", "sun"],
+    ];
+    return '<nav class="nav">' + items.map(function (it) {
+      var on = name === it[0] ? " on" : "";
+      return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '">' + icon(it[2]) + esc(it[1]) + "</button>";
+    }).join("") + "</nav>";
+  }
+
+  function pill(status) {
+    var kind = "mute";
+    if (status === "AGOTADO" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir") kind = "bad";
+    else if (status === "Reponer" || status === "Recordar" || status === "Esta semana") kind = "warn";
+    else if (status === "OK" || status === "Al día" || status === "Recibida") kind = "good";
+    return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
+  }
+
+  function viewHome() {
+    var s = snap();
+    var streak = L.streakCount(db.checkins, s.today);
+    var alerts = "";
+    if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " clientes para cobrar ya</button>";
+    if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " productos agotados</button>";
+    if (s.restock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="Reponer">' + s.restock.length + (s.restock.length === 1 ? " producto para reponer" : " productos para reponer") + "</button>";
+    if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " mensajes de recompra para hoy</button>";
+    if (!alerts) alerts = '<div class="alert ok">Hoy no hay alertas urgentes. La caja y el stock están al día en lo que ya anotaste.</div>';
+    var collectedPct = s.sold ? Math.max(0, Math.min(100, s.collected / s.sold * 100)) : 0;
+    var pendingPct = Math.max(0, 100 - collectedPct);
+    var maxWhere = Math.max.apply(null, s.where.map(function (w) { return Math.abs(w.value); }).concat([1]));
+    var colors = ["", "gold", "ink", "green", "gold"];
+    var bars = s.where.map(function (w, i) {
+      var width = Math.max(0, w.value) / maxWhere * 100;
+      return '<div class="bar"><em>' + esc(w.label) + '</em><strong>' + money(w.value) + '</strong><div class="track"><div class="fill ' + (colors[i] || "") + '" style="width:' + width + '%"></div></div></div>';
+    }).join("");
+    var feed = movements().slice(0, 5).map(rowHtml).join("") || '<p class="help">Todavía no hay movimientos.</p>';
+    var control = Math.abs(s.control) < 2 ? "Esto cuadra con lo invertido en compras." : "Hay una diferencia de " + money(s.control) + " contra las compras. Revisa una factura.";
+    return '<section class="screen"><article class="hero-card"><p class="kicker">' + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><button type="button" class="streak-pill" data-act="tab" data-to="day">' + icon("sun") + " Racha de " + streak + (streak === 1 ? " día" : " días") + "</button></article><div class=\"alerts\">" + alerts + '</div><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat\"><span>Utilidad neta</span><b>" + money(s.net) + "</b><small>Margen " + pct(s.margin) + "</small></article></div><section class=\"card\"><h3>Ventas y cobros</h3><div class=\"split\"><i style=\"width:" + collectedPct + '%\"></i><b style=\"width:' + pendingPct + '%\"></b></div><div class="legend"><span>Cobrado ' + money(s.collected) + "</span><span>Por cobrar " + money(s.receivable) + '</span></div><p class="help">Vendido ' + money(s.sold) + ". La casa le debe al negocio " + money(s.houseDue) + '.</p></section><section class="card"><h3>Dónde está la plata</h3>' + bars + '<p class="help">' + esc(control) + "</p></section><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + '<button class="more" data-act="push" data-to="history">Ver todos los movimientos</button></section><section class="card"><button class="more" data-act="push" data-to="clients">Clientes y saldos</button><button class="more" data-act="push" data-to="agenda">Agenda de recompra</button><button class="more" data-act="push" data-to="settings">Ajustes, respaldo e instalar</button></section></section>';
+  }
+
+  function viewRegister() {
+    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Usamos en casa</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button></div></section>';
+  }
+
+  function movements() {
+    var rows = [];
+    db.sales.forEach(function (s) {
+      rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy });
+    });
+    db.payments.forEach(function (p) {
+      rows.push({ date: p.date, kind: p.client === L.HOUSE ? "Abono de la casa" : "Pago", title: p.client, detail: p.method + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy });
+    });
+    db.purchases.forEach(function (p) {
+      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + (p.arrival || "") + " · " + p.qty, amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
+    });
+    db.consumption.forEach(function (c) {
+      rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy });
+    });
+    (db.personal.movements || []).forEach(function (m) {
+      rows.push({ date: m.date, kind: m.kind === "ingreso" ? "Ingreso personal" : "Gasto personal", title: m.category || "Personal", detail: m.method + (m.note ? " · " + m.note : ""), amount: m.amount, sign: m.kind === "ingreso" ? "in" : "out", bucket: "personal", id: m.id, legacy: false });
+    });
+    rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+    return rows;
+  }
+
+  function rowHtml(m) {
+    return '<button type="button" class="row" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
+  }
+
+  function viewHistory() {
+    var filter = ui.histFilter || "Todo";
+    var filters = ["Todo", "Ventas", "Pagos", "Compras", "Consumo", "Personal"];
+    var map = { Ventas: "Venta", Pagos: "Pago", Compras: "Compra", Consumo: "Consumo", Personal: "personal" };
+    var chips = filters.map(function (f) {
+      return '<button type="button" class="chip ' + (f === filter ? "on" : "") + '" data-act="histfilter" data-value="' + f + '">' + f + "</button>";
+    }).join("");
+    var rows = movements().filter(function (m) {
+      if (filter === "Todo") return true;
+      if (filter === "Personal") return m.kind.indexOf("personal") >= 0;
+      if (filter === "Pagos") return m.kind === "Pago" || m.kind === "Abono de la casa";
+      if (filter === "Compras") return m.bucket === "purchases";
+      return m.kind === map[filter];
+    });
+    return '<section class="screen plain"><div class="filters">' + chips + '</div><section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section></section>";
+  }
+
+  function viewMoney() {
+    var s = snap();
+    var p = s.personal;
+    var debts = (db.debts || []).map(function (d) {
+      return '<div class="row"><span><span class="t">' + esc(d.name) + '</span><span class="d">' + esc(d.note || "") + (d.paid ? " · pagada" : "") + '</span></span><span><span class="amt">' + money(d.amount) + '</span>' + (d.paid ? "" : ' <button type="button" class="chip" data-act="paid-debt" data-id="' + esc(d.id) + '">Ya pagué</button>') + "</span></div>";
+    }).join("");
+    var sources = (db.sources || []).map(function (f) {
+      return '<div class="kv"><span>' + esc(f.name) + "</span><strong>" + money(f.amount) + "</strong></div>";
+    }).join("");
+    return '<section class="screen"><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>La casa debe</span><b>' + money(s.houseDue) + "</b></article></div><section class=\"card\"><h3>Dinero personal</h3><div class=\"kv\"><span>Efectivo</span><strong>" + money(p.cash) + "</strong></div><div class=\"kv\"><span>Nequi personal</span><strong>" + money(p.nequi) + "</strong></div><div class=\"kv\"><span>Banco</span><strong>" + money(p.bank) + "</strong></div><p class=\"help\">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p><button class=\"btn primary\" data-act=\"form\" data-kind=\"personal\">Anotar gasto o ingreso</button></section><section class=\"card list-card\"><h3>Deudas</h3>" + (debts || '<p class="help">No hay deudas anotadas.</p>') + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p><button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section><section class="card"><h3>De dónde salió la inversión</h3>' + sources + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section><section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button><button class="more" data-act="form" data-kind="pago" data-client="Nosotros (casa)">Abono de la casa al negocio</button><button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
+  }
+
+  function viewInventory() {
+    var s = snap();
+    var filters = ["Todos", "AGOTADO", "Reponer", "OK", "Por llegar"];
+    var chips = filters.map(function (f) {
+      return '<button type="button" class="chip ' + (ui.stockFilter === f ? "on" : "") + '" data-act="stockfilter" data-value="' + esc(f) + '">' + esc(f === "Todos" ? "Todos" : f) + "</button>";
+    }).join("");
+    var q = (ui.q || "").toLowerCase();
+    var items = s.items.filter(function (it) {
+      if (q && it.name.toLowerCase().indexOf(q) < 0 && (it.category || "").toLowerCase().indexOf(q) < 0) return false;
+      if (ui.stockFilter === "Por llegar") return it.arriving > 0;
+      if (ui.stockFilter && ui.stockFilter !== "Todos") return it.status === ui.stockFilter;
+      return true;
+    });
+    var rows = items.map(function (it) {
+      return '<button type="button" class="row" data-act="product" data-name="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + "</span><span class=\"d\">" + esc(it.category) + " · stock " + trimNum(it.stock) + (it.arriving ? " · vienen " + trimNum(it.arriving) : "") + "</span></span>" + pill(it.status) + "</button>";
+    }).join("");
+    return '<section class="screen"><div class="filters">' + chips + '</div><label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o categoría"></label><section class="card list-card">' + (rows || '<p class="help">Nada con ese filtro.</p>') + "</section></section>";
+  }
+
+  function trimNum(n) {
+    var v = Math.round(L.num(n) * 100) / 100;
+    return String(v).replace(".", ",");
+  }
+
+  function viewProduct() {
+    var name = route().product;
+    var s = snap();
+    var it = s.items.filter(function (x) { return x.name === name; })[0];
+    if (!it) return '<section class="screen plain"><p>No encuentro ese producto.</p></section>';
+    var prod = db.products.filter(function (p) { return p.name === name; })[0] || {};
+    var lines = db.purchases.filter(function (p) { return p.product === name; }).map(function (p) {
+      var btn = p.arrival === "Por llegar" ? '<button type="button" class="chip" data-act="receive" data-id="' + esc(p.id) + '">Ya llegó</button>' : pill(p.arrival || "Recibida");
+      return '<div class="row"><span><span class="t">' + esc(p.document || p.type) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + trimNum(p.qty) + " · " + money(L.costOfPurchase(p)) + "</span></span>" + btn + "</div>";
+    }).join("");
+    return '<section class="screen plain"><div class="stat-grid"><article class="stat"><span>Stock</span><b>' + trimNum(it.stock) + '</b><small>' + pill(it.status) + '</small></article><article class="stat"><span>Por llegar</span><b>' + trimNum(it.arriving) + "</b></article><article class=\"stat\"><span>Valor en bodega</span><b>" + money(it.stockValue) + "</b></article><article class=\"stat\"><span>Costo promedio</span><b>" + money(it.avgCost) + "</b></article></div><section class=\"card\"><h3>Precio y recompra</h3><label class=\"field\"><span>Mi precio de venta</span><input class=\"input\" id=\"salePrice\" inputmode=\"decimal\" value=\"" + esc(prod.salePrice ?? "") + "\"></label><label class=\"field\"><span>Precio público</span><input class=\"input\" id=\"publicPrice\" inputmode=\"decimal\" value=\"" + esc(prod.publicPrice ?? "") + "\"></label><label class=\"field\"><span>Stock mínimo</span><input class=\"input\" id=\"minStock\" inputmode=\"decimal\" value=\"" + esc(prod.minStock ?? 0) + "\"></label><label class=\"field\"><span>Días que dura (para el mensaje de recompra)</span><input class=\"input\" id=\"durationDays\" inputmode=\"numeric\" value=\"" + esc(prod.durationDays ?? "") + "\"></label><button class=\"btn primary\" data-act=\"save-product\">Guardar producto</button></section><div class=\"tiles\"><button class=\"tile\" data-act=\"form\" data-kind=\"venta\" data-product=\"" + esc(name) + "\"><b>Vender</b><span>A un cliente</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"compra\" data-product=\"" + esc(name) + "\"><b>Comprar</b><span>Otra factura</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"consumo\" data-product=\"" + esc(name) + "\"><b>Usar en casa</b><span>Baja el stock</span></button></div><section class=\"card list-card\"><h3>Compras de este producto</h3>" + (lines || '<p class="help">Sin compras.</p>') + "</section></section>";
+  }
+
+  function viewClients() {
+    var s = snap();
+    var q = (ui.q || "").toLowerCase();
+    var list = s.clients.filter(function (c) {
+      if (!q) return true;
+      return c.name.toLowerCase().indexOf(q) >= 0;
+    });
+    var rows = list.map(function (c) {
+      return '<button type="button" class="row" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span><span class="d">' + (c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día") + "</span></span>" + pill(c.priority) + "</button>";
+    }).join("");
+    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + rows + '</section><button class="btn primary" data-act="form" data-kind="venta">Nueva venta</button></section>';
+  }
+
+  function viewClient() {
+    var name = route().client;
+    var s = snap();
+    var c = s.clients.filter(function (x) { return x.name === name; })[0];
+    if (!c) return '<section class="screen plain"><p>No encuentro ese cliente.</p></section>';
+    var raw = db.clients.filter(function (x) { return x.name === name; })[0];
+    var msg = L.collectionMessage(c);
+    var sales = db.sales.filter(function (x) { return x.client === name; }).map(function (x) {
+      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
+    }).join("");
+    var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
+      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
+    }).join("");
+    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn primary" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></section><section class="card"><label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label><label class="field"><span>Promesa de pago</span><input class="input" id="promise" value="' + esc((raw && raw.promise) || "") + '" placeholder="Ej. paga el viernes"></label><button class="btn ghost" data-act="save-client">Guardar</button><button class="btn primary" data-act="form" data-kind="pago" data-client="' + esc(name) + '">Registrar pago</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section></section>";
+  }
+
+  function viewAgenda() {
+    var s = snap();
+    var groups = ["Vencido: escribir", "Escribir ya", "Esta semana", "Programado"];
+    var html = groups.map(function (g) {
+      var rows = s.agenda.filter(function (a) { return a.status === g; });
+      if (!rows.length) return "";
+      if (g === "Programado" && !ui.showLater) {
+        return '<button class="btn ghost" data-act="show-later">Ver ' + rows.length + " recompras programadas</button>";
+      }
+      var inner = rows.map(function (a) {
+        var msg = L.repurchaseMessage(a);
+        return '<article class="card"><div class="row" style="border:0;padding-top:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · escribir " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + '</div><p>' + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></article>';
+      }).join("");
+      return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
+    }).join("");
+    if (!s.agenda.length) html = '<p class="help">Cuando vendas un producto con días de duración, aquí aparece a quién escribirle.</p>';
+    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + " días antes de que se acabe el producto.</p>" + html + "</section>";
+  }
+
+  function loadDayDraft() {
+    var t = L.todayISO();
+    var saved = db.checkins[t] || {};
+    var item = lesson();
+    dayDraft = {
+      date: t,
+      read: !!saved.read,
+      goal: saved.goal || (item ? item.goal : ""),
+      goalDone: !!saved.goalDone,
+      audioUrl: saved.audioUrl || "",
+      listened: !!saved.listened,
+    };
+  }
+
+  function viewDay() {
+    if (!dayDraft || dayDraft.date !== L.todayISO()) loadDayDraft();
+    var item = lesson();
+    var streak = L.streakCount(db.checkins, dayDraft.date);
+    var days = L.recentDays(dayDraft.date, 7);
+    var dots = days.map(function (d) {
+      return '<i class="dot ' + (L.isCheckinDone(db.checkins[d]) ? "on" : "") + '"></i>';
+    }).join("");
+    var done = L.isCheckinDone(db.checkins[dayDraft.date]);
+    var audioBtn = safeUrl(dayDraft.audioUrl) ? '<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="' + esc(safeUrl(dayDraft.audioUrl)) + '" target="_blank" rel="noopener">Abrir el audio</a>' : "";
+    return '<section class="screen"><article class="hero-card day-head"><div><p class="kicker">Devocional del negocio</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Empieza tu racha") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">🔥</div></article><section class="card"><p class="kicker">Frase</p><p class="phrase">' + esc(item.phrase) + '</p></section><section class="card"><p class="kicker">Lectura</p><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí la frase y la lectura</span></label></section><section class="card"><h3>Audio del día</h3><p class="help">Pega el enlace que te compartió tu línea. No guardamos audios de Amway dentro de la app: el enlace es tuyo.</p><label class="field"><span>Enlace</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + "><span>Ya lo escuché</span></label></section><section class=\"card\"><h3>Meta de hoy</h3><label class=\"field\"><span>La puedes cambiar</span><textarea class=\"input\" data-day=\"goal\">" + esc(dayDraft.goal) + '</textarea></label><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn gold" data-act="close-day">' + (done ? "Día cerrado · guardar cambios" : "Cerrar el día") + '</button><p class="help">La racha sube cuando lees y marcas la meta. El audio es un extra.</p></section></section>';
+  }
+
+  function viewSettings() {
+    var st = db.settings;
+    var urls = (info.urls || []).map(function (u) {
+      return "<div class=\"kv\"><span>En el celular</span><strong>" + esc(u) + "</strong></div>";
+    }).join("");
+    var where = mode === "cloud"
+      ? "Las cuentas están en Firebase. Entras con asoredg@gmail.com y tu contraseña, desde el computador o el celular. El computador puede estar apagado."
+      : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
+    var session = mode === "cloud" ? '<button class="btn ghost" data-act="sign-out">Cerrar sesión</button>' : "";
+    return '<section class="screen plain"><section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section><section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
+  }
+
+  function defaultDraft(kind, preset) {
+    var d = {
+      kind: kind,
+      date: L.todayISO(),
+      qty: "1",
+      method: "Nequi",
+      type: "Producto",
+      arrival: "Recibida",
+      paidWith: "Nequi",
+      ivaPct: "19",
+      who: "Hogar",
+      personalKind: "Gasto",
+      category: "Mercado",
+      totalTouched: false,
+      ivaTouched: false,
+    };
+    if (preset) Object.assign(d, preset);
+    if (d.product && kind === "venta" && !d.totalTouched) {
+      var prod = findProduct(d.product);
+      if (prod && prod.salePrice) d.total = String(L.num(prod.salePrice) * (L.num(d.qty) || 1));
+    }
+    return d;
+  }
+
+  function findProduct(name) {
+    return db.products.filter(function (p) { return p.name === name; })[0];
+  }
+
+  function pickButton(label, field, placeholder) {
+    var value = draft[field];
+    return '<button type="button" class="field pick" data-act="picker" data-which="' + field + '"><span>' + esc(label) + '</span><strong class="' + (value ? "" : "ph") + '">' + esc(value || placeholder) + "</strong></button>";
+  }
+
+  function choices(name, options) {
+    return '<div class="choices">' + options.map(function (o) {
+      return '<button type="button" class="chip ' + (draft[name] === o ? "on" : "") + '" data-act="choice" data-name="' + esc(name) + '" data-value="' + esc(o) + '">' + esc(o) + "</button>";
+    }).join("") + "</div>";
+  }
+
+  function field(label, name, mode, placeholder) {
+    var type = name === "date" ? "date" : "text";
+    var extra = type === "date" ? "" : ' inputmode="' + esc(mode || "text") + '"';
+    return '<label class="field"><span>' + esc(label) + '</span><input class="input" data-field="' + esc(name) + '" type="' + type + '"' + extra + ' value="' + esc(draft[name] ?? "") + '" placeholder="' + esc(placeholder || "") + '"></label>';
+  }
+
+  function viewForm() {
+    var kind = draft.kind;
+    var body = "";
+    if (kind === "venta") {
+      var cost = draft.product ? L.receivedCost(db, draft.product).unit : 0;
+      if (draft.costOverride) cost = parseMoney(draft.costOverride);
+      var profit = parseMoney(draft.total) - cost * (parseMoney(draft.qty) || 0);
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
+    } else if (kind === "pago") {
+      var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
+      var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo.";
+      if (draft.client === L.HOUSE) hint = "Este abono baja lo que la casa le debe al negocio.";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
+    } else if (kind === "compra") {
+      var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
+      body = field("Fecha", "date", "text") + field("Factura o documento", "document", "text", "WN…") + pickButton("Producto", "product", "Elegir o crear") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + field("Cantidad", "qty", "decimal") + field("Total de la línea sin IVA", "lineNoTax", "decimal") + field("IVA %", "ivaPct", "decimal") + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + '<span class="field"><span>Llegada</span></span>' + choices("arrival", ["Recibida", "Por llegar"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí, en compras nuevas.</p></div>';
+    } else if (kind === "consumo") {
+      var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
+      var prod = findProduct(draft.product) || {};
+      var dealer = L.dealerUnit({ publicPrice: prod.publicPrice, avgCost: rec.unit }, db.settings);
+      var owe = dealer * (parseMoney(draft.qty) || 0);
+      body = field("Fecha", "date", "text") + '<span class="field"><span>Quién lo usa</span></span>' + choices("who", ["Hogar"].concat(db.settings.people)) + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + '<div class="preview"><span class="help">La casa quedará debiendo</span><b>' + money(owe) + "</b></div>";
+    } else if (kind === "personal") {
+      body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Nequi", "Banco"]) + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
+    } else if (kind === "deuda") {
+      body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
+    } else if (kind === "fuente") {
+      body = field("De dónde salió", "name", "text") + field("Valor", "amount", "decimal");
+    }
+    return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit">Guardar</button></form></section>';
+  }
+
+  function viewPicker() {
+    var which = route().which;
+    var q = (ui.q || "").toLowerCase();
+    var rows = "";
+    if (which === "client") {
+      var names = db.clients.map(function (c) { return c.name; });
+      if (names.indexOf(L.HOUSE) < 0) names.push(L.HOUSE);
+      rows = names.filter(function (n) { return !q || n.toLowerCase().indexOf(q) >= 0; }).map(function (n) {
+        var extra = "";
+        if (n !== L.HOUSE) {
+          var c = snap().clients.filter(function (x) { return x.name === n; })[0];
+          extra = c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día";
+        } else extra = "Abono de la casa al negocio";
+        return '<button type="button" class="row" data-act="pick" data-value="' + esc(n) + '"><span><span class="t">' + esc(n) + '</span><span class="d">' + esc(extra) + "</span></span></button>";
+      }).join("");
+      rows += '<label class="field"><span>Cliente nuevo</span><input class="input" id="newName" placeholder="Nombre y apellido"></label><button type="button" class="btn ghost" data-act="pick-new">Usar este nombre</button>';
+    } else {
+      var s = snap();
+      rows = s.items.filter(function (it) {
+        return !q || it.name.toLowerCase().indexOf(q) >= 0;
+      }).map(function (it) {
+        return '<button type="button" class="row" data-act="pick" data-value="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + '</span><span class="d">Stock ' + trimNum(it.stock) + " · " + esc(it.category) + "</span></span>" + pill(it.status) + "</button>";
+      }).join("");
+      if (draft && draft.kind === "compra") {
+        rows += '<label class="field"><span>Producto que no está en la lista</span><input class="input" id="newName" placeholder="Nombre del producto"></label><button type="button" class="btn ghost" data-act="pick-new">Usar este producto</button>';
+      }
+    }
+    return '<section class="screen plain"><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Escribe para filtrar"></label><section class="card list-card">' + rows + "</section></section>";
+  }
+
+  function viewMove() {
+    var r = route();
+    var m = movements().filter(function (x) { return x.bucket === r.bucket && x.id === r.id; })[0];
+    if (!m) return '<section class="screen plain"><p>Ese registro ya no está.</p></section>';
+    var warn = m.legacy ? "Este movimiento vino del Excel. Si lo quitas, cambian los saldos y el inventario. La caja de corte no se recalcula sola: si el dinero ya estaba en el saldo inicial, ajústalo en Ajustes." : "Se quita de las cuentas y el stock vuelve a calcularse.";
+    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(m.kind) + "</p><h2>" + money(m.amount) + '</h2><p>' + esc(m.title) + "</p><p class=\"help\">" + esc(L.formatLong(m.date)) + " · " + esc(m.detail) + '</p></article><section class="card"><p class="help">' + esc(warn) + '</p><button class="btn danger" data-act="delete" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Eliminar registro</button></section></section>';
+  }
+
+  function view() {
+    var r = route();
+    if (r.name === "home") return viewHome();
+    if (r.name === "register") return viewRegister();
+    if (r.name === "money") return viewMoney();
+    if (r.name === "inventory") return viewInventory();
+    if (r.name === "product") return viewProduct();
+    if (r.name === "clients") return viewClients();
+    if (r.name === "client") return viewClient();
+    if (r.name === "agenda") return viewAgenda();
+    if (r.name === "day") return viewDay();
+    if (r.name === "settings") return viewSettings();
+    if (r.name === "history") return viewHistory();
+    if (r.name === "form") return viewForm();
+    if (r.name === "picker") return viewPicker();
+    if (r.name === "move") return viewMove();
+    return viewHome();
+  }
+
+  function welcome() {
+    if (!db || db.settings.seenWelcome || modal) return "";
+    var s = snap();
+    return '<div class="modal-back"><div class="modal" role="dialog"><h3>Tus cuentas ya están aquí</h3><p>Pasé el Excel a formularios. Caja ' + money(s.cash) + ", por cobrar " + money(s.receivable) + ", utilidad " + money(s.net) + '.</p><p>Las cuentas se guardan en Firebase. Entra con asoredg@gmail.com y tu contraseña desde cualquier celular.</p><div class="stack"><button class="btn primary" data-act="welcome">Empezar</button></div></div></div>';
+  }
+
+  function modalHtml() {
+    if (!modal) return "";
+    return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + '</h3><p>' + esc(modal.text) + '</p><div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
+  }
+
+  function authMessage(code) {
+    var map = {
+      "auth/email-already-in-use": "Esa cuenta ya tiene contraseña. Entra con ella.",
+      "auth/invalid-credential": "Correo o contraseña no coinciden.",
+      "auth/wrong-password": "Correo o contraseña no coinciden.",
+      "auth/invalid-email": "Ese correo no es válido.",
+      "auth/user-not-found": "Todavía no hay contraseña. Créala la primera vez.",
+      "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
+      "auth/operation-not-allowed": "Falta activar el acceso por correo en Firebase. Es un interruptor en Authentication.",
+      "auth/too-many-requests": "Demasiados intentos. Espera un momento y vuelve a probar.",
+    };
+    return map[code] || "No pude entrar. Revisa el correo y la contraseña.";
+  }
+
+  function viewLogin() {
+    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>La Tribu 365</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Entra a tu negocio</h2><p class="help">Por ahora entra asoredg@gmail.com con una contraseña. Más adelante cada socio puede tener la suya. Aquí se guardan datos, no archivos.</p></article><form id="login"><label class="field"><span>Correo</span><input class="input" id="login-email" type="email" autocomplete="username" value="asoredg@gmail.com"></label><label class="field"><span>Contraseña</span><input class="input" id="login-password" type="password" autocomplete="current-password"></label><p class="err">' + esc(loginError) + '</p><div class="stack"><button class="btn primary" type="submit">Entrar</button><button class="btn ghost" type="button" data-act="signup">Crear contraseña</button><button class="btn ghost" type="button" data-act="reset-pass">Olvidé mi contraseña</button></div></form></section></div>';
+  }
+
+  function readLogin() {
+    return {
+      email: (document.getElementById("login-email").value || "").trim().toLowerCase(),
+      password: document.getElementById("login-password").value || "",
+    };
+  }
+
+  function attemptAuth(kind) {
+    var form = readLogin();
+    if (!window.AvanzaCloud.allowedEmail(form.email)) {
+      loginError = "Por ahora solo puede entrar asoredg@gmail.com.";
+      render();
+      return;
+    }
+    if (form.password.length < 6) {
+      loginError = "La contraseña debe tener al menos 6 caracteres.";
+      render();
+      return;
+    }
+    var action = kind === "up" ? window.AvanzaCloud.signUp(form.email, form.password) : window.AvanzaCloud.signIn(form.email, form.password);
+    action.then(function (cred) {
+      loginError = "";
+      cloudUser = cred.user;
+      startCloudSession();
+    }).catch(function (err) {
+      loginError = authMessage(err && err.code);
+      render();
+    });
+  }
+
+  function render() {
+    if (!authReady) {
+      app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
+      return;
+    }
+    if (window.AvanzaCloud && window.AvanzaCloud.enabled && !cloudUser) {
+      app.innerHTML = viewLogin();
+      return;
+    }
+    if (!db) {
+      app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
+      return;
+    }
+    var r = route();
+    app.innerHTML = '<div class="shell">' + header() + view() + nav() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + welcome() + modalHtml() + "</div>";
+    var q = document.getElementById("q");
+    if (q) {
+      q.addEventListener("input", function () {
+        ui.q = q.value;
+        var start = q.selectionStart;
+        render();
+        var again = document.getElementById("q");
+        if (again) { again.focus(); try { again.setSelectionRange(start, start); } catch (e) {} }
+      });
+    }
+  }
+
+  function pullDraft() {
+    if (!draft) return;
+    document.querySelectorAll("[data-field]").forEach(function (el) {
+      draft[el.dataset.field] = el.value;
+    });
+  }
+  function pullDay() {
+    if (!dayDraft) return;
+    document.querySelectorAll("[data-day]").forEach(function (el) {
+      if (el.type === "checkbox") dayDraft[el.dataset.day] = el.checked;
+      else dayDraft[el.dataset.day] = el.value;
+    });
+  }
+
+  function blankNum(el) {
+    var v = el.value.trim();
+    if (!v) return null;
+    var n = parseMoney(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  function parseMoney(s) {
+    var t = String(s ?? "").trim();
+    if (!t) return 0;
+    if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    var n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  function ensureClient(name) {
+    if (!name || name === L.HOUSE) return;
+    if (db.clients.some(function (c) { return c.name === name; })) return;
+    var short = name.split(" ")[0];
+    db.clients.push({ id: L.uid("c"), name: name, shortName: short, promise: "", legacy: false });
+  }
+  function ensureProduct(name) {
+    if (!name) return;
+    if (db.products.some(function (p) { return p.name === name; })) return;
+    db.products.push({ id: L.uid("p"), name: name, category: "Sin categoría", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false });
+  }
+
+  function saveForm() {
+    pullDraft();
+    ui.error = "";
+    var d = draft;
+    if (d.kind === "venta") {
+      if (!d.client || !d.product) return fail("Elige cliente y producto.");
+      var qty = parseMoney(d.qty);
+      var total = parseMoney(d.total);
+      if (!(qty > 0) || !Number.isFinite(total)) return fail("Revisa cantidad y valor.");
+      ensureClient(d.client);
+      var cost = d.costOverride ? parseMoney(d.costOverride) : L.receivedCost(db, d.product).unit;
+      db.sales.push({ id: L.uid("v"), date: d.date, client: d.client, product: d.product, qty: qty, total: total, costUnit: cost, note: d.note || "", by: person(), legacy: false });
+      afterSave("Venta guardada.");
+    } else if (d.kind === "pago") {
+      if (!d.client) return fail("Elige el cliente.");
+      var amount = parseMoney(d.amount);
+      if (!(amount > 0)) return fail("Escribe el monto.");
+      ensureClient(d.client);
+      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: d.method || "Nequi", note: d.note || "", by: person(), legacy: false });
+      afterSave("Pago guardado.");
+    } else if (d.kind === "compra") {
+      if (!d.product) return fail("Elige o escribe el producto.");
+      var q2 = parseMoney(d.qty);
+      var line = parseMoney(d.lineNoTax);
+      if (!(q2 > 0) || !Number.isFinite(line)) return fail("Revisa cantidad y total sin IVA.");
+      ensureProduct(d.product);
+      db.purchases.push({
+        id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
+        qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
+        paidWith: d.paidWith || "Nequi", arrival: d.arrival || "Recibida", by: person(), legacy: false,
+      });
+      afterSave(d.arrival === "Por llegar" ? "Pedido anotado. El stock sube cuando marques que llegó." : "Compra guardada.");
+    } else if (d.kind === "consumo") {
+      if (!d.product) return fail("Elige el producto.");
+      var q3 = parseMoney(d.qty);
+      if (!(q3 > 0)) return fail("Escribe la cantidad.");
+      var rec = L.receivedCost(db, d.product);
+      var prod = findProduct(d.product) || {};
+      db.consumption.push({
+        id: L.uid("u"), date: d.date, who: d.who || "Hogar", product: d.product, qty: q3,
+        costUnit: rec.unit, dealerUnit: L.dealerUnit({ publicPrice: prod.publicPrice, avgCost: rec.unit }, db.settings),
+        note: d.note || "", by: person(), legacy: false,
+      });
+      afterSave("Consumo guardado. La casa quedó debiendo ese valor.");
+    } else if (d.kind === "personal") {
+      var amt = parseMoney(d.amount);
+      if (!(amt > 0)) return fail("Escribe el valor.");
+      db.personal.movements.push({ id: L.uid("m"), date: d.date, kind: d.personalKind === "Ingreso" ? "ingreso" : "gasto", amount: amt, method: d.method || "Efectivo", category: d.category || "Otro", note: d.note || "", by: person() });
+      afterSave("Listo. Quedó en el dinero de la casa.");
+    } else if (d.kind === "deuda") {
+      if (!d.name) return fail("Escribe a quién le debes.");
+      var debtAmt = parseMoney(d.amount);
+      if (!(debtAmt > 0)) return fail("Escribe el valor.");
+      db.debts.push({ id: L.uid("d"), name: d.name, amount: debtAmt, note: d.note || "", paid: false, legacy: false });
+      afterSave("Deuda anotada.");
+    } else if (d.kind === "fuente") {
+      if (!d.name) return fail("Escribe de dónde salió.");
+      db.sources.push({ id: L.uid("f"), name: d.name, amount: parseMoney(d.amount), legacy: false });
+      afterSave("Fuente anotada.");
+    }
+  }
+
+  function fail(msg) {
+    ui.error = msg;
+    render();
+    return false;
+  }
+  function afterSave(msg) {
+    draft = null;
+    ui.q = "";
+    persist();
+    stack = [{ name: "home" }];
+    toast(msg);
+    render();
+  }
+
+  function safeUrl(u) {
+    try {
+      var x = new URL(u);
+      if (x.protocol === "https:" || x.protocol === "http:") return x.href;
+    } catch (e) {}
+    return "";
+  }
+
+  function onClick(e) {
+    var t = e.target.closest("[data-act]");
+    if (!t) return;
+    var act = t.dataset.act;
+    if (act === "tab") { ui.q = ""; goTab(t.dataset.to); return; }
+    if (act === "push") { ui.q = ""; push({ name: t.dataset.to }); return; }
+    if (act === "back") { back(); return; }
+    if (act === "menu") { ui.menu = !ui.menu; render(); return; }
+    if (act === "person") {
+      db.settings.activePerson = t.dataset.name;
+      ui.menu = false;
+      persist();
+      render();
+      return;
+    }
+    if (act === "add-person") {
+      var name = window.prompt("Nombre de la persona que va a usar la app");
+      if (name && name.trim()) {
+        db.settings.people.push(name.trim());
+        db.settings.activePerson = name.trim();
+        persist();
+      }
+      ui.menu = false;
+      render();
+      return;
+    }
+    if (act === "form") {
+      var preset = {};
+      if (t.dataset.product) preset.product = t.dataset.product;
+      if (t.dataset.client) preset.client = t.dataset.client;
+      draft = defaultDraft(t.dataset.kind, preset);
+      ui.q = "";
+      push({ name: "form", kind: t.dataset.kind });
+      return;
+    }
+    if (act === "picker") {
+      pullDraft();
+      ui.q = "";
+      push({ name: "picker", which: t.dataset.which });
+      return;
+    }
+    if (act === "pick") {
+      applyPick(t.dataset.value);
+      return;
+    }
+    if (act === "pick-new") {
+      var input = document.getElementById("newName");
+      var value = input ? input.value.trim() : "";
+      if (!value) { toast("Escribe el nombre primero."); return; }
+      applyPick(value);
+      return;
+    }
+    if (act === "choice") {
+      pullDraft();
+      draft[t.dataset.name] = t.dataset.value;
+      if (t.dataset.name === "type" && !draft.ivaTouched) {
+        draft.ivaPct = t.dataset.value === "Producto" ? "19" : "0";
+      }
+      render();
+      return;
+    }
+    if (act === "stock") {
+      ui.stockFilter = t.dataset.filter;
+      ui.q = "";
+      goTab("inventory");
+      return;
+    }
+    if (act === "stockfilter") { ui.stockFilter = t.dataset.value; render(); return; }
+    if (act === "histfilter") { ui.histFilter = t.dataset.value; render(); return; }
+    if (act === "product") { push({ name: "product", product: t.dataset.name }); return; }
+    if (act === "client") { push({ name: "client", client: t.dataset.name }); return; }
+    if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
+    if (act === "copy") {
+      var text = t.dataset.text || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast("Mensaje copiado."); }, function () { toast("No pude copiar. Selecciónalo a mano."); });
+      } else toast("Selecciona el mensaje y cópialo.");
+      return;
+    }
+    if (act === "show-later") { ui.showLater = true; render(); return; }
+    if (act === "welcome") { db.settings.seenWelcome = true; persist(); render(); return; }
+    if (act === "signup") { attemptAuth("up"); return; }
+    if (act === "reset-pass") {
+      var mail = (document.getElementById("login-email") && document.getElementById("login-email").value || "asoredg@gmail.com").trim().toLowerCase();
+      if (!window.AvanzaCloud.allowedEmail(mail)) { loginError = "Por ahora solo puede entrar asoredg@gmail.com."; render(); return; }
+      window.AvanzaCloud.reset(mail).then(function () { toast("Te envié un correo para elegir una contraseña nueva."); }, function () { toast("No pude enviar el correo. Revisa que la cuenta ya exista."); });
+      return;
+    }
+    if (act === "sign-out") {
+      window.AvanzaCloud.signOut().then(function () { cloudUser = null; loginError = ""; render(); });
+      return;
+    }
+    if (act === "receive") {
+      var p = db.purchases.filter(function (x) { return x.id === t.dataset.id; })[0];
+      if (p) { p.arrival = "Recibida"; persist(); toast("Ya está en bodega."); render(); }
+      return;
+    }
+    if (act === "paid-debt") {
+      var debt = db.debts.filter(function (x) { return x.id === t.dataset.id; })[0];
+      if (debt) { debt.paid = true; persist(); toast("Deuda marcada como pagada."); render(); }
+      return;
+    }
+    if (act === "save-product") {
+      var prod = findProduct(route().product);
+      if (!prod) return;
+      prod.salePrice = blankNum(document.getElementById("salePrice"));
+      prod.publicPrice = blankNum(document.getElementById("publicPrice"));
+      prod.minStock = parseMoney(document.getElementById("minStock").value);
+      var dur = document.getElementById("durationDays").value.trim();
+      prod.durationDays = dur ? parseMoney(dur) : null;
+      persist();
+      toast("Producto actualizado.");
+      return;
+    }
+    if (act === "save-client") {
+      var cname = route().client;
+      var client = db.clients.filter(function (x) { return x.name === cname; })[0];
+      if (!client) {
+        client = { id: L.uid("c"), name: cname, legacy: false };
+        db.clients.push(client);
+      }
+      client.shortName = document.getElementById("shortName").value.trim() || cname;
+      client.promise = document.getElementById("promise").value.trim();
+      persist();
+      toast("Cliente actualizado.");
+      render();
+      return;
+    }
+    if (act === "save-settings") {
+      var st = db.settings;
+      st.businessName = document.getElementById("businessName").value.trim() || st.businessName;
+      st.reorderLeadDays = parseMoney(document.getElementById("reorderLeadDays").value) || 5;
+      st.distributorDiscount = parseMoney(document.getElementById("discount").value) / 100;
+      st.pvPoints = parseMoney(document.getElementById("pvPoints").value);
+      st.openingCash = parseMoney(document.getElementById("openingCash").value);
+      st.openingNequi = parseMoney(document.getElementById("openingNequi").value);
+      db.personal.openingCash = parseMoney(document.getElementById("pCash").value);
+      db.personal.openingNequi = parseMoney(document.getElementById("pNequi").value);
+      db.personal.openingBank = parseMoney(document.getElementById("pBank").value);
+      persist();
+      toast("Ajustes guardados.");
+      return;
+    }
+    if (act === "close-day") {
+      pullDay();
+      if (!dayDraft.read || !dayDraft.goalDone || !String(dayDraft.goal || "").trim()) {
+        toast("Para cerrar el día, marca la lectura y la meta.");
+        db.checkins[dayDraft.date] = {
+          read: !!dayDraft.read, goal: dayDraft.goal, goalDone: !!dayDraft.goalDone,
+          audioUrl: dayDraft.audioUrl, listened: !!dayDraft.listened,
+        };
+        persist();
+        render();
+        return;
+      }
+      db.checkins[dayDraft.date] = {
+        read: true, goal: dayDraft.goal.trim(), goalDone: true,
+        audioUrl: dayDraft.audioUrl, listened: !!dayDraft.listened,
+      };
+      persist();
+      toast("Día cerrado. Racha de " + L.streakCount(db.checkins, dayDraft.date) + ".");
+      render();
+      return;
+    }
+    if (act === "delete") {
+      var bucket = t.dataset.bucket;
+      var id = t.dataset.id;
+      modal = { title: "¿Quitar este registro?", text: "Esta acción cambia tus números.", yes: "Quitar", onYes: function () {
+        if (bucket === "personal") db.personal.movements = db.personal.movements.filter(function (x) { return x.id !== id; });
+        else db[bucket] = db[bucket].filter(function (x) { return x.id !== id; });
+        persist();
+        toast("Registro eliminado.");
+        back();
+      }};
+      render();
+      return;
+    }
+    if (act === "modal-yes" && modal) { var fn = modal.onYes; modal = null; fn(); return; }
+    if (act === "modal-no") { modal = null; render(); return; }
+    if (act === "export") {
+      var blob = new Blob([JSON.stringify({ rev: rev, state: db }, null, 2)], { type: "application/json" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "avanza-respaldo.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast("Copia descargada.");
+      return;
+    }
+    if (act === "reset") {
+      modal = { title: "¿Volver al Excel original?", text: "Se borran las ventas, pagos y el día que hayas anotado en la app.", yes: "Volver al Excel", onYes: function () {
+        db = clone(window.SEED);
+        ensureShape();
+        db.settings.seenWelcome = true;
+        rev = mode === "server" ? rev : 0;
+        persist();
+        toast("Volví a cargar las cuentas del Excel.");
+        goTab("home");
+      }};
+      render();
+    }
+  }
+
+  function applyPick(value) {
+    var which = route().which;
+    draft[which] = value;
+    if (which === "product" && draft.kind === "venta" && !draft.totalTouched) {
+      var prod = findProduct(value);
+      var qty = parseMoney(draft.qty) || 1;
+      if (prod && prod.salePrice) draft.total = String(L.num(prod.salePrice) * qty);
+    }
+    ui.q = "";
+    back();
+  }
+
+  function onInput(e) {
+    if (e.target.dataset.field && draft) {
+      draft[e.target.dataset.field] = e.target.value;
+      if (e.target.dataset.field === "total") draft.totalTouched = true;
+      if (e.target.dataset.field === "ivaPct") draft.ivaTouched = true;
+      if (e.target.dataset.field === "qty" && draft.kind === "venta" && !draft.totalTouched && draft.product) {
+        var prod = findProduct(draft.product);
+        if (prod && prod.salePrice) {
+          draft.total = String(L.num(prod.salePrice) * (parseMoney(draft.qty) || 0));
+          var el = document.querySelector('[data-field="total"]');
+          if (el && document.activeElement !== el) el.value = draft.total;
+        }
+      }
+      var preview = document.querySelector(".preview");
+      if (preview && draft.kind) {
+        var hold = draft;
+        var html = viewForm();
+        var wrap = document.createElement("div");
+        wrap.innerHTML = html;
+        var next = wrap.querySelector(".preview");
+        if (next) preview.innerHTML = next.innerHTML;
+        draft = hold;
+      }
+    }
+    if (e.target.dataset.day && dayDraft) {
+      if (e.target.type === "checkbox") dayDraft[e.target.dataset.day] = e.target.checked;
+      else dayDraft[e.target.dataset.day] = e.target.value;
+    }
+  }
+
+  app.addEventListener("click", onClick);
+  app.addEventListener("input", onInput);
+  app.addEventListener("submit", function (e) {
+    if (e.target.id === "entry") {
+      e.preventDefault();
+      saveForm();
+    }
+    if (e.target.id === "login") {
+      e.preventDefault();
+      attemptAuth("in");
+    }
+  });
+  app.addEventListener("change", function (e) {
+    if (e.target.id === "importFile" && e.target.files && e.target.files[0]) {
+      var file = e.target.files[0];
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var data = JSON.parse(reader.result);
+          var state = data.state || data;
+          if (!state.sales || !state.products) throw new Error("archivo");
+          db = state;
+          ensureShape();
+          db.settings.seenWelcome = true;
+          persist();
+          toast("Copia restaurada.");
+          goTab("home");
+        } catch (err) {
+          toast("Ese archivo no es un respaldo de La Tribu 365.");
+        }
+      };
+      reader.readAsText(file);
+    }
+    if (e.target.dataset.day) onInput(e);
+  });
+
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+
+  boot();
+})();

@@ -1,0 +1,442 @@
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.AvanzaLogic = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  var HOUSE = "Nosotros (casa)";
+
+  function num(v) {
+    var n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function sum(list, fn) {
+    var t = 0;
+    for (var i = 0; i < list.length; i++) t += fn(list[i]);
+    return t;
+  }
+
+  function todayISO(date) {
+    var d = date || new Date();
+    var z = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate());
+  }
+
+  function parseISO(s) {
+    var p = String(s || "").split("-");
+    if (p.length < 3) return null;
+    return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function daysBetween(a, b) {
+    var da = parseISO(a);
+    var db = parseISO(b);
+    if (da == null || db == null) return null;
+    return Math.round((db - da) / 86400000);
+  }
+
+  function addDays(iso, n) {
+    var t = parseISO(iso);
+    if (t == null) return null;
+    return new Date(t + n * 86400000).toISOString().slice(0, 10);
+  }
+
+  function money(n) {
+    var v = Math.round(num(n));
+    var sign = v < 0 ? "−" : "";
+    var body = String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return sign + "$" + body;
+  }
+
+  function costOfPurchase(p) {
+    return num(p.lineNoTax) * (1 + num(p.iva));
+  }
+
+  function isShipping(p) {
+    return p.type === "Envío";
+  }
+
+  function isIncoming(p) {
+    return p.arrival === "Por llegar";
+  }
+
+  function countsAsStock(p) {
+    return !isShipping(p) && !isIncoming(p);
+  }
+
+  function paymentMovesCash(p) {
+    if (p.legacy) return false;
+    return p.method === "Efectivo" || p.method === "Nequi";
+  }
+
+  function purchaseMovesCash(p) {
+    if (p.legacy) return false;
+    return p.paidWith === "Efectivo" || p.paidWith === "Nequi";
+  }
+
+  function priority(balance, first, today) {
+    if (balance <= 0.5) return "Al día";
+    if (!first) return "Cobrar ya";
+    var days = daysBetween(first, today);
+    if (days == null) return "Cobrar ya";
+    if (days < 3) return "Reciente";
+    if (days <= 9) return "Recordar";
+    return "Cobrar ya";
+  }
+
+  function repurchaseStatus(writeDate, endDate, today) {
+    if (!writeDate || !endDate) return "";
+    if (today > endDate) return "Vencido: escribir";
+    if (today >= writeDate) return "Escribir ya";
+    var d = daysBetween(today, writeDate);
+    if (d != null && d <= 7) return "Esta semana";
+    return "Programado";
+  }
+
+  function productMap(db) {
+    var map = {};
+    db.products.forEach(function (p) { map[p.name] = p; });
+    return map;
+  }
+
+  function receivedCost(db, name) {
+    var qty = 0;
+    var cost = 0;
+    db.purchases.forEach(function (p) {
+      if (p.product !== name || !countsAsStock(p)) return;
+      qty += num(p.qty);
+      cost += costOfPurchase(p);
+    });
+    return { qty: qty, cost: cost, unit: qty > 0 ? cost / qty : 0 };
+  }
+
+  function inventory(db) {
+    var products = db.products.map(function (prod) {
+      var recv = receivedCost(db, prod.name);
+      var soldQty = 0;
+      var soldCost = 0;
+      db.sales.forEach(function (s) {
+        if (s.product !== prod.name) return;
+        soldQty += num(s.qty);
+        soldCost += num(s.costUnit) * num(s.qty);
+      });
+      var usedQty = 0;
+      var usedCost = 0;
+      db.consumption.forEach(function (c) {
+        if (c.product !== prod.name) return;
+        usedQty += num(c.qty);
+        usedCost += num(c.costUnit) * num(c.qty);
+      });
+      var arriving = 0;
+      var arrivingCost = 0;
+      db.purchases.forEach(function (p) {
+        if (p.product !== prod.name || isShipping(p) || !isIncoming(p)) return;
+        arriving += num(p.qty);
+        arrivingCost += costOfPurchase(p);
+      });
+      var stock = recv.qty - soldQty - usedQty;
+      var stockValue = recv.cost - soldCost - usedCost;
+      var status = "Sin compras";
+      if (recv.qty > 0) {
+        if (stock <= 0) status = "AGOTADO";
+        else if (stock <= num(prod.minStock)) status = "Reponer";
+        else status = "OK";
+      }
+      return {
+        id: prod.id,
+        name: prod.name,
+        category: prod.category || "Sin categoría",
+        publicPrice: prod.publicPrice,
+        salePrice: prod.salePrice,
+        minStock: num(prod.minStock),
+        durationDays: prod.durationDays,
+        receivedQty: recv.qty,
+        soldQty: soldQty,
+        usedQty: usedQty,
+        stock: stock,
+        stockValue: stockValue,
+        avgCost: recv.unit,
+        arriving: arriving,
+        arrivingCost: arrivingCost,
+        status: status,
+      };
+    });
+    return products;
+  }
+
+  function clientsView(db, today) {
+    var map = {};
+    function row(name) {
+      if (!map[name]) map[name] = { name: name, shortName: name, sold: 0, paid: 0, first: null, promise: "" };
+      return map[name];
+    }
+    (db.clients || []).forEach(function (c) {
+      var r = row(c.name);
+      r.shortName = c.shortName || c.name;
+      r.promise = c.promise || "";
+      r.id = c.id;
+    });
+    db.sales.forEach(function (s) {
+      if (!s.client || s.client === HOUSE) return;
+      var r = row(s.client);
+      r.sold += num(s.total);
+      if (s.date && (!r.first || s.date < r.first)) r.first = s.date;
+    });
+    db.payments.forEach(function (p) {
+      if (!p.client || p.client === HOUSE) return;
+      var r = row(p.client);
+      r.paid += num(p.amount);
+    });
+    return Object.keys(map).filter(function (n) { return n !== HOUSE; }).map(function (n) {
+      var r = map[n];
+      r.balance = r.sold - r.paid;
+      r.days = r.first ? daysBetween(r.first, today) : null;
+      r.priority = priority(r.balance, r.first, today);
+      return r;
+    }).sort(function (a, b) { return b.balance - a.balance; });
+  }
+
+  function repurchaseAgenda(db, today) {
+    var prods = productMap(db);
+    var clients = {};
+    (db.clients || []).forEach(function (c) { clients[c.name] = c.shortName || c.name; });
+    var lead = num(db.settings.reorderLeadDays) || 5;
+    var rows = [];
+    db.sales.forEach(function (s) {
+      if (!s.date || !s.product || s.client === HOUSE) return;
+      var prod = prods[s.product];
+      var dur = prod && prod.durationDays ? num(prod.durationDays) : 0;
+      if (!dur) return;
+      var end = addDays(s.date, dur);
+      var write = addDays(s.date, dur - lead);
+      var st = repurchaseStatus(write, end, today);
+      rows.push({
+        saleId: s.id,
+        client: s.client,
+        shortName: clients[s.client] || s.client,
+        product: s.product,
+        bought: s.date,
+        ends: end,
+        writeOn: write,
+        status: st,
+        qty: num(s.qty),
+      });
+    });
+    var rank = { "Vencido: escribir": 0, "Escribir ya": 1, "Esta semana": 2, "Programado": 3 };
+    rows.sort(function (a, b) {
+      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+      return a.writeOn < b.writeOn ? -1 : 1;
+    });
+    return rows;
+  }
+
+  function personalBalances(db) {
+    var p = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
+    var cash = num(p.openingCash);
+    var nequi = num(p.openingNequi);
+    var bank = num(p.openingBank);
+    (p.movements || []).forEach(function (m) {
+      var sign = m.kind === "ingreso" ? 1 : -1;
+      var amt = sign * num(m.amount);
+      if (m.method === "Efectivo") cash += amt;
+      else if (m.method === "Nequi") nequi += amt;
+      else bank += amt;
+    });
+    return { cash: cash, nequi: nequi, bank: bank, total: cash + nequi + bank };
+  }
+
+  function snapshot(db, today) {
+    today = today || todayISO();
+    var sales = db.sales || [];
+    var purchases = db.purchases || [];
+    var consumption = db.consumption || [];
+    var payments = db.payments || [];
+    var settings = db.settings || {};
+
+    var sold = sum(sales, function (s) { return num(s.total); });
+    var cogs = sum(sales, function (s) { return num(s.costUnit) * num(s.qty); });
+    var gross = sold - cogs;
+    var shipping = sum(purchases.filter(isShipping), costOfPurchase);
+    var investment = sum(purchases, costOfPurchase);
+    var consumoCost = sum(consumption, function (c) { return num(c.costUnit) * num(c.qty); });
+    var consumoPay = sum(consumption, function (c) { return num(c.dealerUnit) * num(c.qty); });
+    var ajustes = sum(payments.filter(function (p) { return p.method === "Ajuste"; }), function (p) { return num(p.amount); });
+    var net = gross - shipping + consumoPay - consumoCost - ajustes;
+    var collected = sum(payments.filter(function (p) { return p.client !== HOUSE; }), function (p) { return num(p.amount); });
+    var receivable = sold - collected;
+    var housePaid = sum(payments.filter(function (p) { return p.client === HOUSE; }), function (p) { return num(p.amount); });
+    var houseDue = consumoPay - housePaid;
+
+    var cashIn = { Efectivo: 0, Nequi: 0 };
+    var cashOut = { Efectivo: 0, Nequi: 0 };
+    payments.forEach(function (p) {
+      if (!paymentMovesCash(p)) return;
+      cashIn[p.method] = (cashIn[p.method] || 0) + num(p.amount);
+    });
+    purchases.forEach(function (p) {
+      if (!purchaseMovesCash(p)) return;
+      cashOut[p.paidWith] = (cashOut[p.paidWith] || 0) + costOfPurchase(p);
+    });
+    var efectivo = num(settings.openingCash) + cashIn.Efectivo - cashOut.Efectivo;
+    var nequi = num(settings.openingNequi) + cashIn.Nequi - cashOut.Nequi;
+
+    var items = inventory(db);
+    var stockValue = sum(items, function (i) { return i.stockValue; });
+    var arrivingCost = sum(items, function (i) { return i.arrivingCost; });
+    var where = [
+      { key: "bodega", label: "En bodega", value: stockValue },
+      { key: "llegar", label: "Por llegar", value: arrivingCost },
+      { key: "vendido", label: "Costo de lo vendido", value: cogs },
+      { key: "casa", label: "Consumo de la casa", value: consumoCost },
+      { key: "envio", label: "Envíos", value: shipping },
+    ];
+    var whereTotal = sum(where, function (w) { return w.value; });
+
+    var people = clientsView(db, today);
+    var owing = people.filter(function (c) { return c.balance > 0.5; });
+    var collectNow = owing.filter(function (c) { return c.priority === "Cobrar ya"; });
+    var agenda = repurchaseAgenda(db, today);
+    var writeNow = agenda.filter(function (a) {
+      return a.status === "Escribir ya" || a.status === "Vencido: escribir";
+    });
+    var outOfStock = items.filter(function (i) { return i.status === "AGOTADO"; });
+    var restock = items.filter(function (i) { return i.status === "Reponer"; });
+
+    var debts = (db.debts || []).filter(function (d) { return !d.paid && num(d.amount) > 0; });
+    var debtTotal = sum(debts, function (d) { return num(d.amount); });
+    var coverageBase = efectivo + nequi + receivable;
+    var coverage = debtTotal > 0 ? coverageBase / debtTotal : 0;
+
+    return {
+      today: today,
+      sold: sold,
+      collected: collected,
+      receivable: receivable,
+      cogs: cogs,
+      gross: gross,
+      margin: sold ? gross / sold : 0,
+      shipping: shipping,
+      net: net,
+      investment: investment,
+      consumoCost: consumoCost,
+      consumoPay: consumoPay,
+      housePaid: housePaid,
+      houseDue: houseDue,
+      efectivo: efectivo,
+      nequi: nequi,
+      cash: efectivo + nequi,
+      where: where,
+      whereTotal: whereTotal,
+      control: whereTotal - investment,
+      items: items,
+      outOfStock: outOfStock,
+      restock: restock,
+      clients: people,
+      owing: owing,
+      collectNow: collectNow,
+      agenda: agenda,
+      writeNow: writeNow,
+      debts: debts,
+      debtTotal: debtTotal,
+      coverage: coverage,
+      personal: personalBalances(db),
+      pvPoints: num(settings.pvPoints),
+    };
+  }
+
+  function dealerUnit(product, settings) {
+    var discount = num(settings && settings.distributorDiscount);
+    if (!discount) discount = 0.25;
+    if (product && product.publicPrice) return num(product.publicPrice) * (1 - discount);
+    if (product && product.avgCost) return product.avgCost;
+    return 0;
+  }
+
+  function collectionMessage(client) {
+    var name = client.shortName || client.name;
+    return "Hola " + name + ", ¿cómo estás? Te escribo para recordarte con cariño tu saldo de " +
+      money(client.balance) + " por los productos que llevas. Cuando puedas, me avisas y lo ponemos al día. ¡Gracias!";
+  }
+
+  function repurchaseMessage(row) {
+    return "Hola " + row.shortName + ", ¿cómo te fue con tu " + row.product +
+      "? Ya debe estar por terminarse. ¿Te aparto otro?";
+  }
+
+  function uid(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function formatDay(iso) {
+    if (!iso) return "Sin fecha";
+    var p = iso.split("-");
+    var months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    return Number(p[2]) + " " + months[Number(p[1]) - 1];
+  }
+
+  function formatLong(iso) {
+    if (!iso) return "";
+    var p = iso.split("-");
+    var months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    return Number(p[2]) + " de " + months[Number(p[1]) - 1];
+  }
+
+  function lessonIndex(iso, total) {
+    var t = parseISO(iso);
+    if (t == null) return 0;
+    var n = Math.floor(t / 86400000);
+    return ((n % total) + total) % total;
+  }
+
+  function isCheckinDone(c) {
+    return !!(c && c.read && c.goalDone && String(c.goal || "").trim());
+  }
+
+  function streakCount(checkins, today) {
+    var n = 0;
+    var cursor = today;
+    var todayDone = isCheckinDone(checkins[today]);
+    if (!todayDone) {
+      var y = addDays(today, -1);
+      if (!isCheckinDone(checkins[y])) return 0;
+      cursor = y;
+    }
+    while (isCheckinDone(checkins[cursor])) {
+      n += 1;
+      cursor = addDays(cursor, -1);
+      if (n > 4000) break;
+    }
+    return n;
+  }
+
+  function recentDays(today, count) {
+    var out = [];
+    for (var i = count - 1; i >= 0; i--) out.push(addDays(today, -i));
+    return out;
+  }
+
+  return {
+    HOUSE: HOUSE,
+    num: num,
+    sum: sum,
+    todayISO: todayISO,
+    daysBetween: daysBetween,
+    addDays: addDays,
+    money: money,
+    costOfPurchase: costOfPurchase,
+    snapshot: snapshot,
+    inventory: inventory,
+    receivedCost: receivedCost,
+    dealerUnit: dealerUnit,
+    collectionMessage: collectionMessage,
+    repurchaseMessage: repurchaseMessage,
+    uid: uid,
+    formatDay: formatDay,
+    formatLong: formatLong,
+    lessonIndex: lessonIndex,
+    isCheckinDone: isCheckinDone,
+    streakCount: streakCount,
+    recentDays: recentDays,
+    paymentMovesCash: paymentMovesCash,
+    purchaseMovesCash: purchaseMovesCash,
+  };
+});

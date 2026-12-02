@@ -1,0 +1,28 @@
+var SEED = {
+  settings: {
+    appName: "La Tribu 365",
+    businessName: "Negocio de Charles",
+    owner: "Charles",
+    people: ["Charles", "Esposa"],
+    activePerson: "Charles",
+    reorderLeadDays: 5,
+    distributorDiscount: 0.25,
+    currency: "COP",
+    cashCutoffLabel: "",
+    openingCash: 0,
+    openingNequi: 0,
+    pvPoints: 0,
+    seenWelcome: false,
+  },
+  products: [],
+  clients: [],
+  sales: [],
+  purchases: [],
+  consumption: [],
+  payments: [],
+  debts: [],
+  sources: [],
+  personal: { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] },
+  checkins: {},
+};
+if (typeof module !== "undefined" && module.exports) module.exports = SEED;

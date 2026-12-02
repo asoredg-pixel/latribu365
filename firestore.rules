@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Datos del negocio. No hay archivos aquí.
+// Solo asoredg@gmail.com puede leer y escribir, con correo y contraseña.
+// Para sumar otra persona, se agrega su correo en esta lista y en js/firebase-init.js.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function allowed() {
+      return signedIn()
+        && request.auth.token.email.lower() in ['asoredg@gmail.com'];
+    }
+
+    match /negocio/latribu365 {
+      allow read: if allowed();
+      allow create, update: if allowed()
+        && request.resource.data.rev is int
+        && request.resource.data.state is map;
+      allow delete: if false;
+    }
+  }
+}

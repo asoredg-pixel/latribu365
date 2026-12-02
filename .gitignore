@@ -1,0 +1,6 @@
+data/
+js/seed.js
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+node_modules/
