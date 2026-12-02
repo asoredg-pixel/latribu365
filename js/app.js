@@ -6,6 +6,7 @@
   var mode = "local";
   var stack = [{ name: "home" }];
   var draft = null;
+  var resume = null;
   var dayDraft = null;
   var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false };
   var toastText = "";
@@ -281,7 +282,13 @@
   }
   function back() {
     ui.error = "";
-    if (stack.length > 1) stack.pop();
+    if (stack.length <= 1) return;
+    var leaving = route();
+    stack.pop();
+    if (resume && leaving.name === "form" && (leaving.kind === "producto" || leaving.kind === "cliente")) {
+      draft = resume.draft;
+      resume = null;
+    }
     render();
   }
 
@@ -296,6 +303,7 @@
       home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
       coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
+      shop: '<path d="M3 10h18"/><path d="M4 10 5.2 5h13.6L20 10"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/>',
       box: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 8v8l9 4 9-4V8"/><path d="M12 12v8"/>',
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
       book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V19"/>',
@@ -320,8 +328,9 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de la casa", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente" }[r.kind] || "Registrar",
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de la casa", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
       picker: "Elegir",
+      catalog: "Productos",
       clients: "Clientes",
       client: r.client || "Cliente",
       agenda: "Recompra",
@@ -345,13 +354,14 @@
   function nav() {
     var section = sectionName();
     var items = [
-      ["home", "Ventas", "coin"],
-      ["day", "Educación", "book"],
-      ["lead", "Liderazgo", "people"],
+      ["home", "", "shop", "Empresa"],
+      ["day", "Educación", "book", "Educación"],
+      ["lead", "Liderazgo", "people", "Liderazgo"],
     ];
     return '<nav class="nav">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
-      return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '">' + icon(it[2]) + esc(it[1]) + "</button>";
+      var mark = it[1] ? "" : " mark-only";
+      return '<button type="button" class="' + (on + mark).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '">' + icon(it[2]) + (it[1] ? esc(it[1]) : "") + "</button>";
     }).join("") + "</nav>";
   }
 
@@ -365,24 +375,25 @@
 
   function viewHome() {
     var s = snap();
+    var nProd = db.products.length;
+    var nCli = db.clients.length;
+    var fresh = !nProd && !nCli && !db.sales.length && !db.purchases.length;
+    var hero = fresh
+      ? '<article class="hero-card"><p class="kicker">Tu empresa</p><h2>Empieza por la base</h2><p class="help" style="margin:0">Primero crea los productos y los clientes. Después, al vender o comprar, los eliges de esa lista.</p></article>'
+      : '<article class="hero-card"><p class="kicker">' + esc(db.settings.businessName || "Tu empresa") + " · " + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><p class="help" style="margin:0">La base son los productos y los clientes. La venta solo los elige.</p></article>';
+    var base = '<div class="tiles"><button class="tile main" data-act="push" data-to="catalog"><b>Productos</b><span>' + (nProd ? nProd + " en la lista" : "Agrega el primero") + '</span></button><button class="tile" data-act="push" data-to="clients"><b>Clientes</b><span>' + (nCli ? nCli + " guardados" : "Nombre, número, dirección y celular") + "</span></button></div>";
+    var ops = '<div class="tiles"><button class="tile" data-act="form" data-kind="venta"><b>Vender</b><span>Cliente y producto</span></button><button class="tile" data-act="form" data-kind="pago"><b>Cobrar</b><span>Abono o pago</span></button><button class="tile" data-act="form" data-kind="compra"><b>Comprar</b><span>Entra al stock</span></button><button class="tile" data-act="tab" data-to="inventory"><b>Stock</b><span>Lo que hay</span></button></div>';
+    var more = '<section class="card"><button class="more" data-act="tab" data-to="money">Caja</button><button class="more" data-act="form" data-kind="consumo">Consumo de la casa</button><button class="more" data-act="push" data-to="agenda">Recompra</button><button class="more" data-act="push" data-to="history">Movimientos</button><button class="more" data-act="push" data-to="settings">Ajustes</button></section>';
+    if (fresh) {
+      return '<section class="screen">' + hero + base + '<section class="card"><h3>Cuando ya tengas la base</h3><p class="help">Vender elige un cliente y un producto. Comprar usa el mismo producto y sube el stock. Cobrar baja lo que esa persona debe.</p></section>' + ops + more + "</section>";
+    }
     var alerts = "";
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " clientes para cobrar ya</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " productos agotados</button>";
     if (s.restock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="Reponer">' + s.restock.length + (s.restock.length === 1 ? " producto para reponer" : " productos para reponer") + "</button>";
     if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " mensajes de recompra para hoy</button>";
-    if (!alerts) alerts = '<div class="alert ok">Hoy no hay alertas urgentes. La caja y el stock están al día en lo que ya anotaste.</div>';
-    var collectedPct = s.sold ? Math.max(0, Math.min(100, s.collected / s.sold * 100)) : 0;
-    var pendingPct = Math.max(0, 100 - collectedPct);
-    var maxWhere = Math.max.apply(null, s.where.map(function (w) { return Math.abs(w.value); }).concat([1]));
-    var colors = ["", "gold", "ink", "green", "gold"];
-    var bars = s.where.map(function (w, i) {
-      var width = Math.max(0, w.value) / maxWhere * 100;
-      return '<div class="bar"><em>' + esc(w.label) + '</em><strong>' + money(w.value) + '</strong><div class="track"><div class="fill ' + (colors[i] || "") + '" style="width:' + width + '%"></div></div></div>';
-    }).join("");
-    var actions = '<div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Registrar la venta</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago</span></button><button class="tile" data-act="tab" data-to="inventory"><b>Stock</b><span>Lo que hay y lo que falta</span></button><button class="tile" data-act="push" data-to="clients"><b>Clientes</b><span>Saldos y cobros</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Casa</b><span>Lo que se usó en casa</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button><button class="tile" data-act="tab" data-to="money"><b>Caja</b><span>Nequi y efectivo</span></button></div>';
-    var feed = movements().slice(0, 5).map(rowHtml).join("") || '<p class="help">Todavía no hay movimientos.</p>';
-    var control = Math.abs(s.control) < 2 ? "Esto cuadra con lo invertido en compras." : "Hay una diferencia de " + money(s.control) + " contra las compras. Revisa una factura.";
-    return '<section class="screen"><article class="hero-card"><p class="kicker">Ventas · ' + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><p class="help" style="margin:0">Caja, cobros, stock y lo que anotaste hoy.</p></article>' + actions + '<div class="alerts">' + alerts + '</div><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat\"><span>Utilidad neta</span><b>" + money(s.net) + "</b><small>Margen " + pct(s.margin) + "</small></article></div><section class=\"card\"><h3>Ventas y cobros</h3><div class=\"split\"><i style=\"width:" + collectedPct + '%\"></i><b style=\"width:' + pendingPct + '%\"></b></div><div class="legend"><span>Cobrado ' + money(s.collected) + "</span><span>Por cobrar " + money(s.receivable) + '</span></div><p class="help">Vendido ' + money(s.sold) + ". La casa le debe al negocio " + money(s.houseDue) + '.</p></section><section class="card"><h3>Dónde está la plata</h3>' + bars + '<p class="help">' + esc(control) + "</p></section><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + '<button class="more" data-act="push" data-to="history">Ver todos los movimientos</button></section><section class="card"><button class="more" data-act="push" data-to="clients">Clientes y saldos</button><button class="more" data-act="push" data-to="agenda">Agenda de recompra</button><button class="more" data-act="push" data-to="settings">Ajustes, respaldo e instalar</button></section></section>';
+    var feed = movements().slice(0, 4).map(rowHtml).join("") || '<p class="help">Todavía no hay movimientos.</p>';
+    return '<section class="screen">' + hero + base + ops + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + '<div class="stat-grid"><article class="stat"><span>Caja</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat wide\"><span>Vendido</span><b>" + money(s.sold) + "</b><small>Utilidad " + money(s.net) + "</small></article></div><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + "</section>" + more + "</section>";
   }
 
   function viewRegister() {
@@ -473,24 +484,50 @@
     var it = s.items.filter(function (x) { return x.name === name; })[0];
     if (!it) return '<section class="screen plain"><p>No encuentro ese producto.</p></section>';
     var prod = db.products.filter(function (p) { return p.name === name; })[0] || {};
+    var used = db.sales.some(function (s) { return s.product === name; }) || db.purchases.some(function (p) { return p.product === name; }) || db.consumption.some(function (c) { return c.product === name; });
+    var remove = used ? "" : '<button class="btn danger" data-act="delete-product" data-name="' + esc(name) + '">Quitar de la lista</button>';
     var lines = db.purchases.filter(function (p) { return p.product === name; }).map(function (p) {
       var btn = p.arrival === "Por llegar" ? '<button type="button" class="chip" data-act="receive" data-id="' + esc(p.id) + '">Ya llegó</button>' : pill(p.arrival || "Recibida");
       return '<div class="row"><span><span class="t">' + esc(p.document || p.type) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + trimNum(p.qty) + " · " + money(L.costOfPurchase(p)) + "</span></span>" + btn + "</div>";
     }).join("");
-    return '<section class="screen plain"><div class="stat-grid"><article class="stat"><span>Stock</span><b>' + trimNum(it.stock) + '</b><small>' + pill(it.status) + '</small></article><article class="stat"><span>Por llegar</span><b>' + trimNum(it.arriving) + "</b></article><article class=\"stat\"><span>Valor en bodega</span><b>" + money(it.stockValue) + "</b></article><article class=\"stat\"><span>Costo promedio</span><b>" + money(it.avgCost) + "</b></article></div><section class=\"card\"><h3>Precio y recompra</h3><label class=\"field\"><span>Mi precio de venta</span><input class=\"input\" id=\"salePrice\" inputmode=\"decimal\" value=\"" + esc(prod.salePrice ?? "") + "\"></label><label class=\"field\"><span>Precio público</span><input class=\"input\" id=\"publicPrice\" inputmode=\"decimal\" value=\"" + esc(prod.publicPrice ?? "") + "\"></label><label class=\"field\"><span>Stock mínimo</span><input class=\"input\" id=\"minStock\" inputmode=\"decimal\" value=\"" + esc(prod.minStock ?? 0) + "\"></label><label class=\"field\"><span>Días que dura (para el mensaje de recompra)</span><input class=\"input\" id=\"durationDays\" inputmode=\"numeric\" value=\"" + esc(prod.durationDays ?? "") + "\"></label><button class=\"btn primary\" data-act=\"save-product\">Guardar producto</button></section><div class=\"tiles\"><button class=\"tile\" data-act=\"form\" data-kind=\"venta\" data-product=\"" + esc(name) + "\"><b>Vender</b><span>A un cliente</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"compra\" data-product=\"" + esc(name) + "\"><b>Comprar</b><span>Otra factura</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"consumo\" data-product=\"" + esc(name) + "\"><b>Usar en casa</b><span>Baja el stock</span></button></div><section class=\"card list-card\"><h3>Compras de este producto</h3>" + (lines || '<p class="help">Sin compras.</p>') + "</section></section>";
+    return '<section class="screen plain"><div class="stat-grid"><article class="stat"><span>Stock</span><b>' + trimNum(it.stock) + '</b><small>' + pill(it.status) + '</small></article><article class="stat"><span>Por llegar</span><b>' + trimNum(it.arriving) + "</b></article><article class=\"stat\"><span>Valor en bodega</span><b>" + money(it.stockValue) + "</b></article><article class=\"stat\"><span>Costo promedio</span><b>" + money(it.avgCost) + "</b></article></div><section class=\"card\"><h3>Datos del producto</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"productName\" value=\"" + esc(prod.name || name) + "\"></label><label class=\"field\"><span>Categoría</span><input class=\"input\" id=\"productCategory\" value=\"" + esc(prod.category || "") + "\" placeholder=\"Ej. Higiene, Hogar\"></label><label class=\"field\"><span>Mi precio de venta</span><input class=\"input\" id=\"salePrice\" inputmode=\"decimal\" value=\"" + esc(prod.salePrice ?? "") + "\"></label><label class=\"field\"><span>Precio público</span><input class=\"input\" id=\"publicPrice\" inputmode=\"decimal\" value=\"" + esc(prod.publicPrice ?? "") + "\"></label><label class=\"field\"><span>Stock mínimo</span><input class=\"input\" id=\"minStock\" inputmode=\"decimal\" value=\"" + esc(prod.minStock ?? 0) + "\"></label><label class=\"field\"><span>Días que dura (para el mensaje de recompra)</span><input class=\"input\" id=\"durationDays\" inputmode=\"numeric\" value=\"" + esc(prod.durationDays ?? "") + "\"></label><button class=\"btn primary\" data-act=\"save-product\">Guardar producto</button></section><div class=\"tiles\"><button class=\"tile\" data-act=\"form\" data-kind=\"venta\" data-product=\"" + esc(name) + "\"><b>Vender</b><span>A un cliente</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"compra\" data-product=\"" + esc(name) + "\"><b>Comprar</b><span>Otra factura</span></button><button class=\"tile\" data-act=\"form\" data-kind=\"consumo\" data-product=\"" + esc(name) + "\"><b>Usar en casa</b><span>Baja el stock</span></button></div><section class=\"card list-card\"><h3>Compras de este producto</h3>" + (lines || '<p class="help">Sin compras.</p>') + "</section>" + remove + "</section>";
+  }
+
+  function viewCatalog() {
+    var q = (ui.q || "").toLowerCase();
+    if (!db.products.length) {
+      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de productos</p><h2>Todavía no hay productos</h2><p class="help">Agrega cada producto una sola vez. Después lo eliges al vender o al comprar.</p></article><button class="btn primary" data-act="form" data-kind="producto">Agregar producto</button></section>';
+    }
+    var items = db.products.filter(function (p) {
+      if (!q) return true;
+      return p.name.toLowerCase().indexOf(q) >= 0 || (p.category || "").toLowerCase().indexOf(q) >= 0;
+    }).sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
+    var rows = items.map(function (p) {
+      var price = p.salePrice ? money(p.salePrice) : "Sin precio de venta";
+      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(p.category || "Sin categoría") + " · " + price + "</span></span></button>";
+    }).join("");
+    return '<section class="screen"><label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o categoría"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="producto">Agregar producto</button></section>';
   }
 
   function viewClients() {
     var s = snap();
     var q = (ui.q || "").toLowerCase();
+    if (!s.clients.length) {
+      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el número, la dirección y el celular. Al vender, eliges a la persona de esta lista.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
+    }
     var list = s.clients.filter(function (c) {
       if (!q) return true;
-      return c.name.toLowerCase().indexOf(q) >= 0;
+      var blob = (c.name + " " + (c.phone || "") + " " + (c.number || "") + " " + (c.address || "")).toLowerCase();
+      return blob.indexOf(q) >= 0;
     });
     var rows = list.map(function (c) {
-      return '<button type="button" class="row" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span><span class="d">' + (c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día") + "</span></span>" + pill(c.priority) + "</button>";
+      var bits = [];
+      if (c.phone) bits.push(c.phone);
+      if (c.address) bits.push(c.address);
+      bits.push(c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día");
+      return '<button type="button" class="row" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span><span class="d">' + esc(bits.join(" · ")) + "</span></span>" + pill(c.priority) + "</button>";
     }).join("");
-    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + rows + '</section><button class="btn primary" data-act="form" data-kind="venta">Nueva venta</button></section>';
+    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
   }
 
   function viewClient() {
@@ -499,6 +536,8 @@
     var c = s.clients.filter(function (x) { return x.name === name; })[0];
     if (!c) return '<section class="screen plain"><p>No encuentro ese cliente.</p></section>';
     var raw = db.clients.filter(function (x) { return x.name === name; })[0];
+    var usedClient = db.sales.some(function (s) { return s.client === name; }) || db.payments.some(function (p) { return p.client === name; });
+    var removeClient = usedClient ? "" : '<button class="btn danger" data-act="delete-client" data-name="' + esc(name) + '">Quitar de la lista</button>';
     var msg = L.collectionMessage(c);
     var sales = db.sales.filter(function (x) { return x.client === name; }).map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
@@ -506,7 +545,7 @@
     var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
     }).join("");
-    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn primary" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></section><section class="card"><label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label><label class="field"><span>Promesa de pago</span><input class="input" id="promise" value="' + esc((raw && raw.promise) || "") + '" placeholder="Ej. paga el viernes"></label><button class="btn ghost" data-act="save-client">Guardar</button><button class="btn primary" data-act="form" data-kind="pago" data-client="' + esc(name) + '">Registrar pago</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section></section>";
+    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Datos del cliente</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"clientName\" value=\"" + esc(name) + "\"></label><label class=\"field\"><span>Número</span><input class=\"input\" id=\"clientNumber\" value=\"" + esc((raw && raw.number) || "") + "\" placeholder=\"Cédula o código\"></label><label class=\"field\"><span>Dirección</span><input class=\"input\" id=\"clientAddress\" value=\"" + esc((raw && raw.address) || "") + "\"></label><label class=\"field\"><span>Celular</span><input class=\"input\" id=\"clientPhone\" inputmode=\"tel\" value=\"" + esc((raw && raw.phone) || "") + "\" placeholder=\"300 000 0000\"></label><label class=\"field\"><span>Nombre corto para los mensajes</span><input class=\"input\" id=\"shortName\" value=\"" + esc((raw && raw.shortName) || c.shortName) + "\"></label><label class=\"field\"><span>Promesa de pago</span><input class=\"input\" id=\"promise\" value=\"" + esc((raw && raw.promise) || "") + "\" placeholder=\"Ej. paga el viernes\"></label><button class=\"btn ghost\" data-act=\"save-client\">Guardar</button><button class=\"btn primary\" data-act=\"form\" data-kind=\"pago\" data-client=\"" + esc(name) + "\">Registrar pago</button></section><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section>" + removeClient + "</section>";
   }
 
   function viewAgenda() {
@@ -583,11 +622,20 @@
       ivaPct: "19",
       who: "Hogar",
       personalKind: "Gasto",
-      category: "Mercado",
       totalTouched: false,
       ivaTouched: false,
+      name: "",
+      category: "",
+      salePrice: "",
+      publicPrice: "",
+      minStock: "1",
+      durationDays: "",
+      number: "",
+      address: "",
+      phone: "",
     };
     if (preset) Object.assign(d, preset);
+    if (kind === "personal" && !d.category) d.category = "Mercado";
     if (d.product && kind === "venta" && !d.totalTouched) {
       var prod = findProduct(d.product);
       if (prod && prod.salePrice) d.total = String(L.num(prod.salePrice) * (L.num(d.qty) || 1));
@@ -619,7 +667,11 @@
   function viewForm() {
     var kind = draft.kind;
     var body = "";
-    if (kind === "venta") {
+    if (kind === "producto") {
+      body = field("Nombre del producto", "name", "text", "Ej. Crema dental 200 g") + field("Categoría", "category", "text", "Ej. Higiene, Hogar") + field("Precio de venta", "salePrice", "decimal", "Lo que cobras") + field("Precio público", "publicPrice", "decimal", "Opcional") + field("Stock mínimo", "minStock", "decimal") + field("Días que dura", "durationDays", "numeric", "Para avisar la recompra") + '<p class="help">Con esto queda en la lista. El stock sube cuando registras una compra.</p>';
+    } else if (kind === "cliente") {
+      body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
+    } else if (kind === "venta") {
       var cost = draft.product ? L.receivedCost(db, draft.product).unit : 0;
       if (draft.costOverride) cost = parseMoney(draft.costOverride);
       var profit = parseMoney(draft.total) - cost * (parseMoney(draft.qty) || 0);
@@ -659,11 +711,14 @@
         var extra = "";
         if (n !== L.HOUSE) {
           var c = snap().clients.filter(function (x) { return x.name === n; })[0];
-          extra = c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día";
+          extra = [c && c.phone, c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día"].filter(Boolean).join(" · ");
         } else extra = "Abono de la casa al negocio";
         return '<button type="button" class="row" data-act="pick" data-value="' + esc(n) + '"><span><span class="t">' + esc(n) + '</span><span class="d">' + esc(extra) + "</span></span></button>";
       }).join("");
-      rows += '<label class="field"><span>Cliente nuevo</span><input class="input" id="newName" placeholder="Nombre y apellido"></label><button type="button" class="btn ghost" data-act="pick-new">Usar este nombre</button>';
+      if (!names.filter(function (n) { return n !== L.HOUSE; }).length) {
+        rows = '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
+      }
+      rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
     } else {
       var s = snap();
       rows = s.items.filter(function (it) {
@@ -671,9 +726,8 @@
       }).map(function (it) {
         return '<button type="button" class="row" data-act="pick" data-value="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + '</span><span class="d">Stock ' + trimNum(it.stock) + " · " + esc(it.category) + "</span></span>" + pill(it.status) + "</button>";
       }).join("");
-      if (draft && draft.kind === "compra") {
-        rows += '<label class="field"><span>Producto que no está en la lista</span><input class="input" id="newName" placeholder="Nombre del producto"></label><button type="button" class="btn ghost" data-act="pick-new">Usar este producto</button>';
-      }
+      if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
+      rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="producto">Crear producto</button>';
     }
     return '<section class="screen plain"><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Escribe para filtrar"></label><section class="card list-card">' + rows + "</section></section>";
   }
@@ -742,6 +796,7 @@
     if (r.name === "register") return viewRegister();
     if (r.name === "money") return viewMoney();
     if (r.name === "inventory") return viewInventory();
+    if (r.name === "catalog") return viewCatalog();
     if (r.name === "product") return viewProduct();
     if (r.name === "clients") return viewClients();
     if (r.name === "client") return viewClient();
@@ -879,11 +934,66 @@
     db.products.push({ id: L.uid("p"), name: name, category: "Sin categoría", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false });
   }
 
+  function optionalMoney(s) {
+    if (!String(s ?? "").trim()) return null;
+    var n = parseMoney(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function renameProduct(from, to) {
+    ["sales", "purchases", "consumption"].forEach(function (bucket) {
+      (db[bucket] || []).forEach(function (row) {
+        if (row.product === from) row.product = to;
+      });
+    });
+  }
+
+  function renameClient(from, to) {
+    ["sales", "payments"].forEach(function (bucket) {
+      (db[bucket] || []).forEach(function (row) {
+        if (row.client === from) row.client = to;
+      });
+    });
+  }
+
   function saveForm() {
     pullDraft();
     ui.error = "";
     var d = draft;
-    if (d.kind === "venta") {
+    if (d.kind === "producto") {
+      var pname = String(d.name || "").trim();
+      if (!pname) return fail("Escribe el nombre del producto.");
+      if (db.products.some(function (p) { return p.name.toLowerCase() === pname.toLowerCase(); })) return fail("Ese producto ya está en la lista.");
+      db.products.push({
+        id: L.uid("p"),
+        name: pname,
+        category: String(d.category || "").trim() || "Sin categoría",
+        publicPrice: optionalMoney(d.publicPrice),
+        salePrice: optionalMoney(d.salePrice),
+        minStock: String(d.minStock ?? "").trim() === "" ? 1 : parseMoney(d.minStock),
+        durationDays: optionalMoney(d.durationDays),
+        legacy: false,
+      });
+      d._savedName = pname;
+      afterSave("Producto guardado. Ya puedes elegirlo al vender o comprar.");
+    } else if (d.kind === "cliente") {
+      var cname = String(d.name || "").trim();
+      if (!cname) return fail("Escribe el nombre.");
+      if (cname === L.HOUSE) return fail("Ese nombre está reservado para la casa.");
+      if (db.clients.some(function (c) { return c.name.toLowerCase() === cname.toLowerCase(); })) return fail("Ese cliente ya está en la lista.");
+      db.clients.push({
+        id: L.uid("c"),
+        name: cname,
+        shortName: cname.split(" ")[0],
+        number: String(d.number || "").trim(),
+        address: String(d.address || "").trim(),
+        phone: String(d.phone || "").trim(),
+        promise: "",
+        legacy: false,
+      });
+      d._savedName = cname;
+      afterSave("Cliente guardado. Ya puedes elegirlo en una venta.");
+    } else if (d.kind === "venta") {
       if (!d.client || !d.product) return fail("Elige cliente y producto.");
       var qty = parseMoney(d.qty);
       var total = parseMoney(d.total);
@@ -947,10 +1057,34 @@
     return false;
   }
   function afterSave(msg) {
+    var kind = draft.kind;
+    var savedName = draft._savedName || "";
+    if (resume && (kind === "producto" || kind === "cliente")) {
+      var backDraft = resume.draft;
+      var backStack = resume.stack.slice();
+      resume = null;
+      draft = backDraft;
+      if (kind === "producto") draft.product = savedName;
+      if (kind === "cliente") draft.client = savedName;
+      if (draft.kind === "venta" && draft.product && !draft.totalTouched) {
+        var prod = findProduct(draft.product);
+        if (prod && prod.salePrice) draft.total = String(L.num(prod.salePrice) * (L.num(draft.qty) || 1));
+      }
+      if (backStack.length && backStack[backStack.length - 1].name === "picker") backStack.pop();
+      ui.q = "";
+      persist();
+      stack = backStack;
+      toast(msg);
+      render();
+      return;
+    }
+    resume = null;
     draft = null;
     ui.q = "";
     persist();
-    stack = [{ name: "home" }];
+    if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
+    else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
+    else stack = [{ name: "home" }];
     toast(msg);
     render();
   }
@@ -1005,6 +1139,14 @@
       if (t.dataset.product) preset.product = t.dataset.product;
       if (t.dataset.client) preset.client = t.dataset.client;
       draft = defaultDraft(t.dataset.kind, preset);
+      ui.q = "";
+      push({ name: "form", kind: t.dataset.kind });
+      return;
+    }
+    if (act === "create-base") {
+      pullDraft();
+      resume = { draft: clone(draft), stack: stack.slice() };
+      draft = defaultDraft(t.dataset.kind, {});
       ui.q = "";
       push({ name: "form", kind: t.dataset.kind });
       return;
@@ -1065,9 +1207,45 @@
       if (debt) { debt.paid = true; persist(); toast("Deuda marcada como pagada."); render(); }
       return;
     }
+    if (act === "delete-client") {
+      var dropClientName = t.dataset.name;
+      var dropClient = db.clients.filter(function (c) { return c.name === dropClientName; })[0];
+      var clientUsed = db.sales.some(function (s) { return s.client === dropClientName; }) || db.payments.some(function (p) { return p.client === dropClientName; });
+      if (!dropClient || clientUsed) { toast("Este cliente ya tiene movimientos."); return; }
+      db.clients = db.clients.filter(function (c) { return c !== dropClient; });
+      persist();
+      toast("Cliente quitado de la lista.");
+      stack = [{ name: "home" }, { name: "clients" }];
+      render();
+      return;
+    }
+    if (act === "delete-product") {
+      var dropName = t.dataset.name;
+      var drop = findProduct(dropName);
+      var dropUsed = db.sales.some(function (s) { return s.product === dropName; }) || db.purchases.some(function (p) { return p.product === dropName; }) || db.consumption.some(function (c) { return c.product === dropName; });
+      if (!drop || dropUsed) { toast("Este producto ya tiene movimientos."); return; }
+      db.products = db.products.filter(function (p) { return p !== drop; });
+      persist();
+      toast("Producto quitado de la lista.");
+      stack = [{ name: "home" }, { name: "catalog" }];
+      render();
+      return;
+    }
     if (act === "save-product") {
       var prod = findProduct(route().product);
       if (!prod) return;
+      var nextProduct = document.getElementById("productName").value.trim();
+      if (!nextProduct) { toast("Escribe el nombre del producto."); return; }
+      if (nextProduct !== prod.name && db.products.some(function (p) { return p !== prod && p.name.toLowerCase() === nextProduct.toLowerCase(); })) {
+        toast("Ya hay un producto con ese nombre.");
+        return;
+      }
+      if (nextProduct !== prod.name) {
+        renameProduct(prod.name, nextProduct);
+        prod.name = nextProduct;
+        route().product = nextProduct;
+      }
+      prod.category = document.getElementById("productCategory").value.trim() || "Sin categoría";
       prod.salePrice = blankNum(document.getElementById("salePrice"));
       prod.publicPrice = blankNum(document.getElementById("publicPrice"));
       prod.minStock = parseMoney(document.getElementById("minStock").value);
@@ -1075,6 +1253,7 @@
       prod.durationDays = dur ? parseMoney(dur) : null;
       persist();
       toast("Producto actualizado.");
+      render();
       return;
     }
     if (act === "save-client") {
@@ -1084,7 +1263,22 @@
         client = { id: L.uid("c"), name: cname, legacy: false };
         db.clients.push(client);
       }
-      client.shortName = document.getElementById("shortName").value.trim() || cname;
+      var nextClient = document.getElementById("clientName").value.trim();
+      if (!nextClient) { toast("Escribe el nombre."); return; }
+      if (nextClient === L.HOUSE) { toast("Ese nombre está reservado para la casa."); return; }
+      if (nextClient !== client.name && db.clients.some(function (c) { return c !== client && c.name.toLowerCase() === nextClient.toLowerCase(); })) {
+        toast("Ya hay un cliente con ese nombre.");
+        return;
+      }
+      if (nextClient !== client.name) {
+        renameClient(client.name, nextClient);
+        client.name = nextClient;
+        route().client = nextClient;
+      }
+      client.number = document.getElementById("clientNumber").value.trim();
+      client.address = document.getElementById("clientAddress").value.trim();
+      client.phone = document.getElementById("clientPhone").value.trim();
+      client.shortName = document.getElementById("shortName").value.trim() || nextClient;
       client.promise = document.getElementById("promise").value.trim();
       persist();
       toast("Cliente actualizado.");

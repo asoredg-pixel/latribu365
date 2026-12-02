@@ -234,6 +234,8 @@ textarea.input { min-height: 90px; resize: vertical; }
 }
 .nav button.on { color: var(--teal); }
 .nav svg { width: 22px; height: 22px; }
+.nav button.mark-only { justify-content: center; }
+.nav button.mark-only svg { width: 28px; height: 28px; }
 
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%);

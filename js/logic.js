@@ -166,13 +166,16 @@
   function clientsView(db, today) {
     var map = {};
     function row(name) {
-      if (!map[name]) map[name] = { name: name, shortName: name, sold: 0, paid: 0, first: null, promise: "" };
+      if (!map[name]) map[name] = { name: name, shortName: name, sold: 0, paid: 0, first: null, promise: "", phone: "", address: "", number: "" };
       return map[name];
     }
     (db.clients || []).forEach(function (c) {
       var r = row(c.name);
       r.shortName = c.shortName || c.name;
       r.promise = c.promise || "";
+      r.phone = c.phone || "";
+      r.address = c.address || "";
+      r.number = c.number || "";
       r.id = c.id;
     });
     db.sales.forEach(function (s) {
