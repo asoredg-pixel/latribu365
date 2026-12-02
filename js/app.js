@@ -128,25 +128,35 @@
     return db && ((db.sales && db.sales.length) || (db.purchases && db.purchases.length));
   }
 
+  function booksIn(state) {
+    return !!(state && ((state.sales && state.sales.length) || (state.purchases && state.purchases.length)));
+  }
+
+  function adoptCloud(remote) {
+    db = remote.state;
+    rev = remote.rev || 0;
+    mode = "cloud";
+    ensureShape();
+    writeLocal({ baseRev: rev, state: db, dirty: false });
+    watchCloud();
+    render();
+  }
+
   function startCloudSession() {
     return window.AvanzaCloud.load().then(function (remote) {
-      if (remote && remote.state) {
-        db = remote.state;
-        rev = remote.rev || 0;
-        mode = "cloud";
-        ensureShape();
-        writeLocal({ baseRev: rev, state: db, dirty: false });
-        watchCloud();
-        render();
+      if (remote && booksIn(remote.state)) {
+        adoptCloud(remote);
         return;
       }
+      var remoteRev = remote && remote.state ? (remote.rev || 0) : 0;
       return loadLocalState().then(function () {
         mode = "cloud";
         if (!hasBooks()) {
-          render();
+          if (remote && remote.state) adoptCloud(remote);
+          else render();
           return;
         }
-        return window.AvanzaCloud.save(0, db).then(function (next) {
+        return window.AvanzaCloud.save(remoteRev, db).then(function (next) {
           rev = next;
           ignoreCloudRev = next;
           writeLocal({ baseRev: rev, state: db, dirty: false });
@@ -288,13 +298,15 @@
       coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
       box: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 8v8l9 4 9-4V8"/><path d="M12 12v8"/>',
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+      book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V19"/>',
+      people: '<circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.3"/><path d="M3.5 19c.6-2.6 2.8-4 5.5-4s4.9 1.4 5.5 4"/><path d="M14 15.2c1.6-.4 3.2.2 4.2 1.6.6.8 1 1.6 1.2 2.2"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
 
   function header() {
     var r = route();
-    if (r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory" || r.name === "day") {
+    if (r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory" || r.name === "day" || r.name === "lead") {
       var menu = "";
       if (ui.menu) {
         menu = '<div class="people-menu">' + db.settings.people.map(function (p) {
@@ -316,23 +328,29 @@
       history: "Movimientos",
       settings: "Ajustes",
       product: r.product || "Producto",
-      day: "El día",
+      day: "Educación",
+      lead: "Liderazgo",
       move: "Movimiento",
     };
     return map[r.name] || "La Tribu 365";
   }
 
-  function nav() {
+  function sectionName() {
     var name = route().name;
+    if (name === "day") return "day";
+    if (name === "lead") return "lead";
+    return "home";
+  }
+
+  function nav() {
+    var section = sectionName();
     var items = [
-      ["home", "Inicio", "home"],
-      ["register", "Anotar", "plus"],
-      ["money", "Dinero", "coin"],
-      ["inventory", "Stock", "box"],
-      ["day", "Día", "sun"],
+      ["home", "Ventas", "coin"],
+      ["day", "Educación", "book"],
+      ["lead", "Liderazgo", "people"],
     ];
     return '<nav class="nav">' + items.map(function (it) {
-      var on = name === it[0] ? " on" : "";
+      var on = section === it[0] ? " on" : "";
       return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '">' + icon(it[2]) + esc(it[1]) + "</button>";
     }).join("") + "</nav>";
   }
@@ -347,7 +365,6 @@
 
   function viewHome() {
     var s = snap();
-    var streak = L.streakCount(db.checkins, s.today);
     var alerts = "";
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " clientes para cobrar ya</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " productos agotados</button>";
@@ -362,9 +379,10 @@
       var width = Math.max(0, w.value) / maxWhere * 100;
       return '<div class="bar"><em>' + esc(w.label) + '</em><strong>' + money(w.value) + '</strong><div class="track"><div class="fill ' + (colors[i] || "") + '" style="width:' + width + '%"></div></div></div>';
     }).join("");
+    var actions = '<div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Registrar la venta</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago</span></button><button class="tile" data-act="tab" data-to="inventory"><b>Stock</b><span>Lo que hay y lo que falta</span></button><button class="tile" data-act="push" data-to="clients"><b>Clientes</b><span>Saldos y cobros</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Casa</b><span>Lo que se usó en casa</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button><button class="tile" data-act="tab" data-to="money"><b>Caja</b><span>Nequi y efectivo</span></button></div>';
     var feed = movements().slice(0, 5).map(rowHtml).join("") || '<p class="help">Todavía no hay movimientos.</p>';
     var control = Math.abs(s.control) < 2 ? "Esto cuadra con lo invertido en compras." : "Hay una diferencia de " + money(s.control) + " contra las compras. Revisa una factura.";
-    return '<section class="screen"><article class="hero-card"><p class="kicker">' + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><button type="button" class="streak-pill" data-act="tab" data-to="day">' + icon("sun") + " Racha de " + streak + (streak === 1 ? " día" : " días") + "</button></article><div class=\"alerts\">" + alerts + '</div><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat\"><span>Utilidad neta</span><b>" + money(s.net) + "</b><small>Margen " + pct(s.margin) + "</small></article></div><section class=\"card\"><h3>Ventas y cobros</h3><div class=\"split\"><i style=\"width:" + collectedPct + '%\"></i><b style=\"width:' + pendingPct + '%\"></b></div><div class="legend"><span>Cobrado ' + money(s.collected) + "</span><span>Por cobrar " + money(s.receivable) + '</span></div><p class="help">Vendido ' + money(s.sold) + ". La casa le debe al negocio " + money(s.houseDue) + '.</p></section><section class="card"><h3>Dónde está la plata</h3>' + bars + '<p class="help">' + esc(control) + "</p></section><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + '<button class="more" data-act="push" data-to="history">Ver todos los movimientos</button></section><section class="card"><button class="more" data-act="push" data-to="clients">Clientes y saldos</button><button class="more" data-act="push" data-to="agenda">Agenda de recompra</button><button class="more" data-act="push" data-to="settings">Ajustes, respaldo e instalar</button></section></section>';
+    return '<section class="screen"><article class="hero-card"><p class="kicker">Ventas · ' + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><p class="help" style="margin:0">Caja, cobros, stock y lo que anotaste hoy.</p></article>' + actions + '<div class="alerts">' + alerts + '</div><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat\"><span>Utilidad neta</span><b>" + money(s.net) + "</b><small>Margen " + pct(s.margin) + "</small></article></div><section class=\"card\"><h3>Ventas y cobros</h3><div class=\"split\"><i style=\"width:" + collectedPct + '%\"></i><b style=\"width:' + pendingPct + '%\"></b></div><div class="legend"><span>Cobrado ' + money(s.collected) + "</span><span>Por cobrar " + money(s.receivable) + '</span></div><p class="help">Vendido ' + money(s.sold) + ". La casa le debe al negocio " + money(s.houseDue) + '.</p></section><section class="card"><h3>Dónde está la plata</h3>' + bars + '<p class="help">' + esc(control) + "</p></section><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + '<button class="more" data-act="push" data-to="history">Ver todos los movimientos</button></section><section class="card"><button class="more" data-act="push" data-to="clients">Clientes y saldos</button><button class="more" data-act="push" data-to="agenda">Agenda de recompra</button><button class="more" data-act="push" data-to="settings">Ajustes, respaldo e instalar</button></section></section>';
   }
 
   function viewRegister() {
@@ -534,7 +552,11 @@
     }).join("");
     var done = L.isCheckinDone(db.checkins[dayDraft.date]);
     var audioBtn = safeUrl(dayDraft.audioUrl) ? '<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="' + esc(safeUrl(dayDraft.audioUrl)) + '" target="_blank" rel="noopener">Abrir el audio</a>' : "";
-    return '<section class="screen"><article class="hero-card day-head"><div><p class="kicker">Devocional del negocio</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Empieza tu racha") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">🔥</div></article><section class="card"><p class="kicker">Frase</p><p class="phrase">' + esc(item.phrase) + '</p></section><section class="card"><p class="kicker">Lectura</p><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí la frase y la lectura</span></label></section><section class="card"><h3>Audio del día</h3><p class="help">Pega el enlace que te compartió tu línea. No guardamos audios de Amway dentro de la app: el enlace es tuyo.</p><label class="field"><span>Enlace</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + "><span>Ya lo escuché</span></label></section><section class=\"card\"><h3>Meta de hoy</h3><label class=\"field\"><span>La puedes cambiar</span><textarea class=\"input\" data-day=\"goal\">" + esc(dayDraft.goal) + '</textarea></label><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn gold" data-act="close-day">' + (done ? "Día cerrado · guardar cambios" : "Cerrar el día") + '</button><p class="help">La racha sube cuando lees y marcas la meta. El audio es un extra.</p></section></section>';
+    var chips = '<div class="filters"><button type="button" class="chip' + (ui.edu === "eventos" ? "" : " on") + '" data-act="edu" data-to="hoy">Hoy</button><button type="button" class="chip' + (ui.edu === "eventos" ? " on" : "") + '" data-act="edu" data-to="eventos">Eventos</button></div>';
+    if (ui.edu === "eventos") {
+      return '<section class="screen">' + chips + '<article class="hero-card"><p class="kicker">Más adelante</p><h2>Eventos de la línea</h2><p class="help">Aquí se van a publicar los eventos para que el grupo los vea. En una fase siguiente se podrá mirar la fecha y comprar la entrada. Hoy este espacio solo reserva el lugar.</p></article></section>';
+    }
+    return '<section class="screen">' + chips + '<article class="hero-card day-head"><div><p class="kicker">Devocional de hoy</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Empieza tu racha") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">🔥</div></article><section class="card"><p class="kicker">1 · Frase</p><p class="phrase">' + esc(item.phrase) + '</p></section><section class="card"><p class="kicker">2 · Lectura</p><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí la frase y la lectura</span></label></section><section class="card"><p class="kicker">3 · Audio</p><p class="help">Pega el enlace que te compartió tu línea. No guardamos audios dentro de la app.</p><label class="field"><span>Enlace</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + "><span>Ya lo escuché</span></label></section><section class=\"card\"><p class=\"kicker\">4 · Meta</p><label class=\"field\"><span>La puedes cambiar</span><textarea class=\"input\" data-day=\"goal\">" + esc(dayDraft.goal) + '</textarea></label><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn gold" data-act="close-day">' + (done ? "Día cerrado · guardar cambios" : "Cerrar el día") + '</button><p class="help">La racha sube cuando lees y marcas la meta. El audio es un extra.</p></section></section>';
   }
 
   function viewSettings() {
@@ -664,6 +686,56 @@
     return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(m.kind) + "</p><h2>" + money(m.amount) + '</h2><p>' + esc(m.title) + "</p><p class=\"help\">" + esc(L.formatLong(m.date)) + " · " + esc(m.detail) + '</p></article><section class="card"><p class="help">' + esc(warn) + '</p><button class="btn danger" data-act="delete" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Eliminar registro</button></section></section>';
   }
 
+  function leadLine() {
+    var lines = [
+      "Liderar hoy es escribirle a una persona, no esperar el discurso perfecto.",
+      "Un avance reconocido se repite. Un avance ignorado se apaga.",
+      "El siguiente paso claro vale más que una charla larga.",
+      "Tu grupo copia lo que haces esta semana, no lo que prometes para el mes.",
+      "Preguntar cómo va alguien ya es liderazgo.",
+      "Una cita en el calendario es un compromiso. Un luego no lo es.",
+      "Reconoce el esfuerzo antes de pedir el siguiente resultado.",
+    ];
+    var day = Number(String(L.todayISO()).slice(8)) || 1;
+    return lines[(day - 1) % lines.length];
+  }
+
+  function leadStreak(today) {
+    var n = 0;
+    var cursor = today;
+    function done(iso) {
+      var row = db.checkins[iso] && db.checkins[iso].lead;
+      return !!(row && row.wrote && row.recognized && row.next);
+    }
+    if (!done(cursor)) {
+      cursor = L.addDays(cursor, -1);
+      if (!done(cursor)) return 0;
+    }
+    while (done(cursor)) {
+      n += 1;
+      cursor = L.addDays(cursor, -1);
+      if (n > 4000) break;
+    }
+    return n;
+  }
+
+  function viewLead() {
+    var today = L.todayISO();
+    var lead = (db.checkins[today] && db.checkins[today].lead) || {};
+    var streak = leadStreak(today);
+    var days = L.recentDays(today, 7);
+    var dots = days.map(function (d) {
+      var row = db.checkins[d] && db.checkins[d].lead;
+      var on = row && row.wrote && row.recognized && row.next;
+      return '<i class="dot ' + (on ? "on" : "") + '"></i>';
+    }).join("");
+    function step(key, title, text) {
+      var on = lead[key] ? " on" : "";
+      return '<button type="button" class="lead-step' + on + '" data-act="lead-check" data-key="' + key + '"><span class="mark">' + (lead[key] ? "✓" : "") + '</span><span><b>' + title + '</b><small>' + text + '</small></span></button>';
+    }
+    return '<section class="screen"><article class="hero-card day-head"><div><p class="kicker">Práctica de hoy</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Tres pasos de hoy") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">👥</div></article><section class="card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">Marca cada paso cuando lo hagas. La racha de liderazgo sube si completas los tres el mismo día. No cambia la racha de educación.</p></section><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + '</div></section>';
+  }
+
   function view() {
     var r = route();
     if (r.name === "home") return viewHome();
@@ -675,6 +747,7 @@
     if (r.name === "client") return viewClient();
     if (r.name === "agenda") return viewAgenda();
     if (r.name === "day") return viewDay();
+    if (r.name === "lead") return viewLead();
     if (r.name === "settings") return viewSettings();
     if (r.name === "history") return viewHistory();
     if (r.name === "form") return viewForm();
@@ -895,6 +968,17 @@
     if (!t) return;
     var act = t.dataset.act;
     if (act === "tab") { ui.q = ""; goTab(t.dataset.to); return; }
+    if (act === "edu") { ui.edu = t.dataset.to; render(); return; }
+    if (act === "lead-check") {
+      var today = L.todayISO();
+      var row = db.checkins[today] || {};
+      row.lead = row.lead || {};
+      row.lead[t.dataset.key] = !row.lead[t.dataset.key];
+      db.checkins[today] = row;
+      persist();
+      render();
+      return;
+    }
     if (act === "push") { ui.q = ""; push({ name: t.dataset.to }); return; }
     if (act === "back") { back(); return; }
     if (act === "menu") { ui.menu = !ui.menu; render(); return; }
@@ -1024,20 +1108,24 @@
     }
     if (act === "close-day") {
       pullDay();
-      if (!dayDraft.read || !dayDraft.goalDone || !String(dayDraft.goal || "").trim()) {
-        toast("Para cerrar el día, marca la lectura y la meta.");
-        db.checkins[dayDraft.date] = {
-          read: !!dayDraft.read, goal: dayDraft.goal, goalDone: !!dayDraft.goalDone,
+      var prevLead = (db.checkins[dayDraft.date] && db.checkins[dayDraft.date].lead) || null;
+      function storeDay(goalDone) {
+        var next = {
+          read: !!dayDraft.read, goal: dayDraft.goal, goalDone: !!goalDone,
           audioUrl: dayDraft.audioUrl, listened: !!dayDraft.listened,
         };
+        if (prevLead) next.lead = prevLead;
+        db.checkins[dayDraft.date] = next;
+      }
+      if (!dayDraft.read || !dayDraft.goalDone || !String(dayDraft.goal || "").trim()) {
+        toast("Para cerrar el día, marca la lectura y la meta.");
+        storeDay(dayDraft.goalDone);
         persist();
         render();
         return;
       }
-      db.checkins[dayDraft.date] = {
-        read: true, goal: dayDraft.goal.trim(), goalDone: true,
-        audioUrl: dayDraft.audioUrl, listened: !!dayDraft.listened,
-      };
+      dayDraft.goal = dayDraft.goal.trim();
+      storeDay(true);
       persist();
       toast("Día cerrado. Racha de " + L.streakCount(db.checkins, dayDraft.date) + ".");
       render();
@@ -1160,5 +1248,14 @@
     navigator.serviceWorker.register("sw.js").catch(function () {});
   }
 
+  window.addEventListener("avanza-auth", function (ev) {
+    cloudUser = ev.detail || null;
+    if (!authReady) return;
+    if (!cloudUser) {
+      render();
+      return;
+    }
+    startCloudSession();
+  });
   boot();
 })();
