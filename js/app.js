@@ -15,6 +15,7 @@
     { line: "Maquillaje", items: ["Rostro", "Ojos", "Labios"] },
     { line: "Cuidado Personal", items: ["Cabello", "Cuerpo", "Higiene Bucal"] },
     { line: "Hogar", items: ["Lavandería", "Superficies", "Lavaplatos", "Accesorios"] },
+    { line: "Otros", items: ["Bolsas y Accesorios", "Otros"] },
   ];
   var toastText = "";
   var toastTimer = null;
@@ -263,6 +264,7 @@
     if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
     installOfficialCatalog();
     applyUsageDefaults();
+    applyMarket();
     db.products.forEach(placeProduct);
   }
 
@@ -317,6 +319,66 @@
     var prev = db.settings.usageVersion;
     db.settings.usageVersion = version;
     if (changed || prev !== version) catalogPending = true;
+  }
+
+  function marketKeys(code) {
+    var raw = String(code || "").toUpperCase();
+    if (!raw) return [];
+    var keys = [raw];
+    var base = raw.replace(/(SP|CO|S|V|D|E)$/, "");
+    if (base && base !== raw && base.length >= 4) keys.push(base);
+    return keys;
+  }
+
+  function applyMarket() {
+    var market = window.TRIBU_MARKET;
+    if (!market || !market.items || !market.items.length) return;
+    var byKey = {};
+    var byName = {};
+    db.products.forEach(function (p) {
+      marketKeys(p.code).forEach(function (key) { byKey[key] = p; });
+      byName[String(p.name || "").toLowerCase()] = p;
+    });
+    var changed = false;
+    market.items.forEach(function (item) {
+      var keys = marketKeys(item.code);
+      var existing = null;
+      keys.forEach(function (key) { if (!existing && byKey[key]) existing = byKey[key]; });
+      if (!existing) existing = byName[String(item.name || "").toLowerCase()] || null;
+      if (existing) {
+        if (existing.suggestedPrice !== item.price) {
+          existing.suggestedPrice = item.price;
+          changed = true;
+        }
+        return;
+      }
+      var created = {
+        id: "mkt-" + item.code,
+        name: item.name,
+        code: item.code,
+        line: item.line || "",
+        item: item.item || "",
+        category: item.item || "Sin ubicar",
+        status: "activo",
+        filed: true,
+        custom: true,
+        suggestedPrice: item.price,
+        publicPrice: null,
+        salePrice: null,
+        minStock: 0,
+        durationDays: null,
+        legacy: false,
+      };
+      db.products.push(created);
+      keys.forEach(function (key) { byKey[key] = created; });
+      byName[String(item.name).toLowerCase()] = created;
+      changed = true;
+    });
+    if (db.settings.marketMonth !== market.month) {
+      db.settings.marketMonth = market.month;
+      changed = true;
+    }
+    if (changed) catalogPending = true;
   }
 
   function placeProduct(p) {
@@ -685,6 +747,7 @@
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
       if (p.durationDays) detail += " · " + p.durationDays + " días";
+      if (p.suggestedPrice) detail += " · Público " + money(p.suggestedPrice);
       var mark = statusLabel(p.status);
       var letter = String(p.name || "?").trim().charAt(0).toUpperCase();
       return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '">' + shot(p.code, letter, false, p.photo) + '<span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
@@ -723,9 +786,12 @@
     var useHelp = editDays
       ? "Una unidad alcanza cerca de " + editDays + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
       : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
+    var suggest = prod.suggestedPrice
+      ? '<p class="help">Precio sugerido al público ' + money(prod.suggestedPrice) + ". Es la referencia de Amway de este mes. El precio de tu venta se escribe al vender.</p>"
+      : "";
     var shownPhoto = ui.pendingPhoto !== undefined ? ui.pendingPhoto : prod.photo;
     var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, shownPhoto);
-    return '<section class="screen plain">' + face + '<section class="card">' + photoActions(!!shownPhoto) + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
+    return '<section class="screen plain">' + face + '<section class="card">' + photoActions(!!shownPhoto) + suggest + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
   }
 
   function viewCatalog() {
@@ -752,7 +818,9 @@
     }
     var loose = db.products.filter(function (p) { return !p.item; });
     var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home" };
-    var menu = '<div class="shortcuts lines">' + CATALOG.map(function (group) {
+    var menu = '<div class="shortcuts lines">' + CATALOG.filter(function (group) {
+      return db.products.some(function (p) { return p.line === group.line; });
+    }).map(function (group) {
       var n = db.products.filter(function (p) { return p.line === group.line; }).length;
       return '<button type="button" class="shortcut" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="sc-ico">' + icon(lineIcon[group.line] || "box") + "</span><b>" + esc(group.line) + "</b><small>" + n + " productos</small></button>";
     }).join("") + "</div>";

@@ -1,0 +1,31 @@
+# El día 1 de cada mes, a las 8 de la mañana en Colombia, lee el precio
+# público de amway.com.co y lo deja en js/market.js. El push publica el sitio.
+name: Precios del mes
+
+on:
+  schedule:
+    - cron: "0 13 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Leer precios de Amway
+        run: node scripts/amway-market.mjs
+
+      - name: Guardar el mes
+        run: |
+          git add js/market.js
+          if git diff --cached --quiet; then
+            echo "Los precios no cambiaron."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Actualiza el precio sugerido al público de este mes."
+          git push
