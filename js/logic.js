@@ -203,16 +203,20 @@
     var clients = {};
     (db.clients || []).forEach(function (c) { clients[c.name] = c.shortName || c.name; });
     var lead = num(db.settings.reorderLeadDays) || 5;
-    var rows = [];
+    var latest = {};
     db.sales.forEach(function (s) {
       if (!s.date || !s.product || s.client === HOUSE) return;
       var prod = prods[s.product];
-      var dur = prod && prod.durationDays ? num(prod.durationDays) : 0;
-      if (!dur) return;
+      var perUnit = prod && prod.durationDays ? num(prod.durationDays) : 0;
+      if (!perUnit) return;
+      var units = num(s.qty) > 0 ? num(s.qty) : 1;
+      var dur = Math.round(perUnit * units);
       var end = addDays(s.date, dur);
-      var write = addDays(s.date, dur - lead);
-      var st = repurchaseStatus(write, end, today);
-      rows.push({
+      var write = addDays(s.date, Math.max(dur - lead, 0));
+      var key = s.client + "\n" + s.product;
+      var prev = latest[key];
+      if (prev && String(prev.bought) > String(s.date)) return;
+      latest[key] = {
         saleId: s.id,
         client: s.client,
         shortName: clients[s.client] || s.client,
@@ -220,10 +224,12 @@
         bought: s.date,
         ends: end,
         writeOn: write,
-        status: st,
-        qty: num(s.qty),
-      });
+        status: repurchaseStatus(write, end, today),
+        qty: units,
+        days: dur,
+      };
     });
+    var rows = Object.keys(latest).map(function (k) { return latest[k]; });
     var rank = { "Vencido: escribir": 0, "Escribir ya": 1, "Esta semana": 2, "Programado": 3 };
     rows.sort(function (a, b) {
       if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];

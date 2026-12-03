@@ -262,6 +262,7 @@
     if (!db.settings.people || !db.settings.people.length) db.settings.people = ["Charles", "Esposa"];
     if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
     installOfficialCatalog();
+    applyUsageDefaults();
     db.products.forEach(placeProduct);
   }
 
@@ -297,6 +298,25 @@
     }).concat(custom);
     db.settings.catalogVersion = CATALOG_VERSION;
     catalogPending = true;
+  }
+
+  function applyUsageDefaults() {
+    var version = "uso-2026-1";
+    if (db.settings.usageVersion === version) return;
+    var byCode = window.TRIBU_USAGE || {};
+    var changed = false;
+    db.products.forEach(function (p) {
+      if (p.durationCustom) return;
+      var days = byCode[String(p.code || "")];
+      if (!days) return;
+      if (p.durationDays !== days) {
+        p.durationDays = days;
+        changed = true;
+      }
+    });
+    var prev = db.settings.usageVersion;
+    db.settings.usageVersion = version;
+    if (changed || prev !== version) catalogPending = true;
   }
 
   function placeProduct(p) {
@@ -610,6 +630,7 @@
     return list.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); }).map(function (p) {
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
+      if (p.durationDays) detail += " · " + p.durationDays + " días";
       var mark = statusLabel(p.status);
       return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '"><span class="ava">' + esc(String(p.name || "?").trim().charAt(0).toUpperCase()) + '</span><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
     }).join("");
@@ -637,7 +658,12 @@
     var items = group ? group.items.map(function (item) {
       return '<button type="button" class="chip' + (ui.editItem === item ? " on" : "") + '" data-act="set-item" data-item="' + esc(item) + '">' + esc(item) + "</button>";
     }).join("") : "";
-    return '<section class="screen plain"><section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
+    var lead = db.settings.reorderLeadDays || 5;
+    var daysNow = prod.durationDays || "";
+    var useHelp = daysNow
+      ? "Una unidad alcanza cerca de " + daysNow + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
+      : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
+    return '<section class="screen plain"><section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(daysNow) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
   }
 
   function viewCatalog() {
@@ -726,8 +752,8 @@
       }).join("");
       return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
     }).join("");
-    if (!s.agenda.length) html = '<p class="help">Cuando vendas un producto con días de duración, aquí aparece a quién escribirle.</p>';
-    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + " días antes de que se acabe el producto.</p>" + html + "</section>";
+    if (!s.agenda.length) html = '<p class="help">Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
+    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Ese tiempo está en cada producto y lo puedes cambiar.</p>' + html + "</section>";
   }
 
   function loadDayDraft() {
@@ -849,7 +875,14 @@
       var cost = draft.product ? L.receivedCost(db, draft.product).unit : 0;
       if (draft.costOverride) cost = parseMoney(draft.costOverride);
       var profit = parseMoney(draft.total) - cost * (parseMoney(draft.qty) || 0);
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
+      var sold = findProduct(draft.product);
+      var useNote = "";
+      if (sold && sold.durationDays && draft.date) {
+        var useDays = Math.round(L.num(sold.durationDays) * (parseMoney(draft.qty) || 1));
+        var remind = L.addDays(draft.date, Math.max(useDays - (db.settings.reorderLeadDays || 5), 0));
+        useNote = '<p class="help">Dura cerca de ' + useDays + " días. El recordatorio de recompra queda para el " + esc(L.formatLong(remind)) + ".</p>";
+      }
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo.";
@@ -1483,6 +1516,15 @@
         route().product = nextProduct;
       }
       prod.code = document.getElementById("productCode").value.trim();
+      var rawDays = document.getElementById("durationDays").value.trim();
+      if (!rawDays) {
+        prod.durationDays = null;
+      } else {
+        var days = Math.round(parseMoney(rawDays));
+        if (!(days > 0)) { toast("Los días de uso tienen que ser un número mayor que cero, o déjalo vacío."); return; }
+        prod.durationDays = days;
+      }
+      prod.durationCustom = true;
       prod.status = ui.editStatus || "activo";
       prod.line = ui.editLine || "";
       prod.item = ui.editItem || "";
