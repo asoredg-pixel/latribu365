@@ -459,9 +459,19 @@ textarea.input { min-height: 90px; resize: vertical; }
 .biz-ico.pay { background: #fff3d6; color: #8a5a00; }
 .biz-ico.buy { background: #e7f0ff; color: #1d4e89; }
 .biz-ico.house { background: #f6e8dc; color: #8a4b2a; }
+.shot { width: 56px; height: 56px; flex: 0 0 auto; }
+.shot img { width: 100%; height: 100%; object-fit: contain; border-radius: 14px; background: #fff; display: block; }
+.shot .ava { display: none; width: 100%; height: 100%; }
+.shot.empty .ava { display: grid; }
+.shot.big {
+  display: grid; place-items: center;
+  width: 100%; height: 240px; margin: 8px 0 12px;
+  background: #fff; border-radius: 22px; overflow: hidden;
+}
+.shot.big img { width: auto; height: auto; max-width: 100%; max-height: 240px; border-radius: 0; }
 .ava {
   width: 40px; height: 40px; border-radius: 14px; flex: 0 0 auto;
   display: grid; place-items: center; background: #fff4cc; color: #1a2332; font-weight: 800;
 }
 .row.person { align-items: center; }
-.row.person > span:not(.ava):not(.amt) { flex: 1; min-width: 0; text-align: left; }
+.row.person > span:not(.ava):not(.amt):not(.shot) { flex: 1; min-width: 0; text-align: left; }
