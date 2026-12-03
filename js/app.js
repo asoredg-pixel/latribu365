@@ -620,10 +620,59 @@
     return String(v).replace(".", ",");
   }
 
-  function shot(code, letter, big) {
+  function shot(code, letter, big, photo) {
     var mark = esc(letter || "?");
-    if (!code) return '<span class="ava">' + mark + "</span>";
-    return '<span class="shot' + (big ? " big" : "") + '"><img src="img/p/' + esc(code) + '.png?v=web" alt="" onerror="this.parentNode.classList.add(\'empty\');this.remove()"><span class="ava">' + mark + "</span></span>";
+    var src = "";
+    if (photo && String(photo).indexOf("data:image/jpeg;base64,") === 0) src = photo;
+    else if (code) src = "img/p/" + esc(code) + ".png?v=web";
+    if (!src) return '<span class="ava">' + mark + "</span>";
+    return '<span class="shot' + (big ? " big" : "") + '"><img src="' + src + '" alt="" onerror="this.parentNode.classList.add(\'empty\');this.remove()"><span class="ava">' + mark + "</span></span>";
+  }
+  function photoActions(hasPhoto) {
+    return '<h3>Foto</h3><div class="photo-actions"><label class="btn ghost">Tomar foto<input type="file" accept="image/*" capture="environment" data-photo="pick"></label><label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-photo="pick"></label></div>' + (hasPhoto ? '<button type="button" class="btn danger" data-act="clear-photo">Quitar foto</button>' : "") + '<p class="help">Toma la foto del empaque o elige una que ya tengas. Se guarda con el producto.</p>';
+  }
+  function rememberEdits() {
+    var nameEl = document.getElementById("productName");
+    var codeEl = document.getElementById("productCode");
+    var daysEl = document.getElementById("durationDays");
+    if (!nameEl && !daysEl) return;
+    ui.editBuffer = {
+      name: nameEl ? nameEl.value : "",
+      code: codeEl ? codeEl.value : "",
+      days: daysEl ? daysEl.value : "",
+    };
+  }
+  function squeezePhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("lectura")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var max = 480;
+          var scale = Math.min(max / img.width, max / img.height, 1);
+          var w = Math.max(1, Math.round(img.width * scale));
+          var h = Math.max(1, Math.round(img.height * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          var q = 0.72;
+          var url = canvas.toDataURL("image/jpeg", q);
+          while (url.length > 80000 && q > 0.42) {
+            q -= 0.08;
+            url = canvas.toDataURL("image/jpeg", q);
+          }
+          resolve(url);
+        };
+        img.onerror = function () { reject(new Error("imagen")); };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
   function statusLabel(status) {
     if (status === "agotado") return "Agotado";
@@ -638,7 +687,7 @@
       if (p.durationDays) detail += " · " + p.durationDays + " días";
       var mark = statusLabel(p.status);
       var letter = String(p.name || "?").trim().charAt(0).toUpperCase();
-      return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '">' + shot(p.code, letter) + '<span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '">' + shot(p.code, letter, false, p.photo) + '<span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
     }).join("");
   }
 
@@ -651,6 +700,8 @@
       ui.editLine = prod.line || "";
       ui.editItem = prod.item || "";
       ui.editStatus = prod.status || "activo";
+      ui.pendingPhoto = undefined;
+      ui.editBuffer = null;
     }
     var used = db.sales.some(function (s) { return s.product === name; }) || db.purchases.some(function (p) { return p.product === name; }) || db.consumption.some(function (c) { return c.product === name; });
     var states = [["activo", "Activo"], ["agotado", "Agotado"], ["descontinuado", "Descontinuado"]].map(function (pair) {
@@ -666,11 +717,15 @@
     }).join("") : "";
     var lead = db.settings.reorderLeadDays || 5;
     var daysNow = prod.durationDays || "";
-    var useHelp = daysNow
-      ? "Una unidad alcanza cerca de " + daysNow + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
+    var editName = ui.editBuffer ? ui.editBuffer.name : (prod.name || name);
+    var editCode = ui.editBuffer ? ui.editBuffer.code : (prod.code || "");
+    var editDays = ui.editBuffer ? ui.editBuffer.days : daysNow;
+    var useHelp = editDays
+      ? "Una unidad alcanza cerca de " + editDays + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
       : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
-    var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true);
-    return '<section class="screen plain">' + face + '<section class="card"><h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(prod.name || name) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(prod.code || "") + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(daysNow) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
+    var shownPhoto = ui.pendingPhoto !== undefined ? ui.pendingPhoto : prod.photo;
+    var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, shownPhoto);
+    return '<section class="screen plain">' + face + '<section class="card">' + photoActions(!!shownPhoto) + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
   }
 
   function viewCatalog() {
@@ -835,6 +890,7 @@
       publicPrice: "",
       minStock: "1",
       durationDays: "",
+      photo: "",
       number: "",
       address: "",
       phone: "",
@@ -875,7 +931,8 @@
     var body = "";
     if (kind === "producto") {
       var where = ui.catalogItem ? "Queda en " + ui.catalogItem + "." : "Después lo ubicas en una categoría.";
-      body = field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + '<p class="help">' + esc(where) + " El precio se escribe al vender o al comprar.</p>";
+      var preview = draft.photo ? shot("", String(draft.name || "?").trim().charAt(0).toUpperCase() || "?", true, draft.photo) : "";
+      body = preview + photoActions(!!draft.photo) + field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + field("Días que dura una unidad", "durationDays", "numeric", "Ej. 60") + '<p class="help">' + esc(where) + " El precio se escribe al vender o al comprar. Los días son un aproximado: al vender se multiplican por la cantidad y el aviso de recompra sale unos días antes. Si es un accesorio que no se gasta, deja los días vacíos.</p>";
     } else if (kind === "cliente") {
       body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
     } else if (kind === "venta") {
@@ -943,7 +1000,7 @@
         var prod = findProduct(it.name) || {};
         var detail = [prod.code, it.category, "Stock " + trimNum(it.stock)].filter(Boolean).join(" · ");
         var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-        return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + pill(it.status) + "</button>";
+        return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + pill(it.status) + "</button>";
       }).join("");
       if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
       rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="producto">Crear producto</button>';
@@ -1184,6 +1241,12 @@
       var pname = String(d.name || "").trim();
       if (!pname) return fail("Escribe el nombre del producto.");
       if (db.products.some(function (p) { return p.name.toLowerCase() === pname.toLowerCase(); })) return fail("Ese producto ya está en la lista.");
+      var rawDays = String(d.durationDays || "").trim();
+      var days = null;
+      if (rawDays) {
+        days = Math.round(parseMoney(rawDays));
+        if (!(days > 0)) return fail("Los días de uso tienen que ser un número mayor que cero, o déjalo vacío.");
+      }
       var item = ui.catalogItem || "";
       var line = item ? ui.catalogLine : "";
       db.products.push({
@@ -1196,7 +1259,9 @@
         publicPrice: null,
         salePrice: null,
         minStock: 1,
-        durationDays: null,
+        durationDays: days,
+        durationCustom: !!rawDays,
+        photo: d.photo || "",
         legacy: false,
         filed: true,
         custom: true,
@@ -1362,17 +1427,20 @@
       return;
     }
     if (act === "set-line") {
+      rememberEdits();
       ui.editLine = t.dataset.line;
       ui.editItem = "";
       render();
       return;
     }
     if (act === "set-item") {
+      rememberEdits();
       ui.editItem = t.dataset.item;
       render();
       return;
     }
     if (act === "set-status") {
+      rememberEdits();
       ui.editStatus = t.dataset.status;
       render();
       return;
@@ -1509,6 +1577,17 @@
       render();
       return;
     }
+    if (act === "clear-photo") {
+      if (draft && draft.kind === "producto") {
+        pullDraft();
+        draft.photo = "";
+      } else {
+        rememberEdits();
+        ui.pendingPhoto = "";
+      }
+      render();
+      return;
+    }
     if (act === "save-product") {
       var prod = findProduct(route().product);
       if (!prod) return;
@@ -1533,6 +1612,11 @@
         prod.durationDays = days;
       }
       prod.durationCustom = true;
+      if (ui.pendingPhoto !== undefined) {
+        prod.photo = ui.pendingPhoto || "";
+        ui.pendingPhoto = undefined;
+      }
+      ui.editBuffer = null;
       prod.status = ui.editStatus || "activo";
       prod.line = ui.editLine || "";
       prod.item = ui.editItem || "";
@@ -1702,6 +1786,22 @@
     }
   });
   app.addEventListener("change", function (e) {
+    if (e.target.dataset.photo === "pick" && e.target.files && e.target.files[0]) {
+      var picture = e.target.files[0];
+      squeezePhoto(picture).then(function (url) {
+        if (draft && draft.kind === "producto") {
+          pullDraft();
+          draft.photo = url;
+        } else {
+          rememberEdits();
+          ui.pendingPhoto = url;
+        }
+        render();
+      }).catch(function () {
+        toast("No pude leer esa foto. Prueba con otra imagen.");
+      });
+      return;
+    }
     if (e.target.id === "importFile" && e.target.files && e.target.files[0]) {
       var file = e.target.files[0];
       var reader = new FileReader();
