@@ -268,6 +268,31 @@
     applyMarket();
     db.products.forEach(placeProduct);
     foldStock();
+    foldAccounts();
+  }
+
+  function foldAccounts() {
+    var version = "cuentas-2026-12";
+    if (db.settings.accountsVersion === version) return;
+    db.sales = (db.sales || []).filter(function (s) {
+      return !(s.id === "vmx7easr8f6na" && s.product === "Proteína Vegetal");
+    });
+    var juanLeft = db.sales.some(function (s) { return s.client === "Juan Manuel"; }) || db.payments.some(function (p) { return p.client === "Juan Manuel"; });
+    if (!juanLeft) db.clients = (db.clients || []).filter(function (c) { return c.name !== "Juan Manuel"; });
+    var jeiverPaid = db.payments.some(function (p) { return p.client === "Jeiver" && L.num(p.amount) === 10000; });
+    if (!jeiverPaid) {
+      db.payments.push({
+        id: "g13",
+        date: "2026-11-13",
+        client: "Jeiver",
+        amount: 10000,
+        method: "Efectivo",
+        note: "Abono que ya estaba en el Excel",
+        legacy: true,
+      });
+    }
+    db.settings.accountsVersion = version;
+    catalogPending = true;
   }
 
   function foldStock() {
