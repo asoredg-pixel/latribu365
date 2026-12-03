@@ -4,7 +4,7 @@
   var db = null;
   var rev = 0;
   var mode = "local";
-  var stack = [{ name: "home" }];
+  var stack = [{ name: "day" }];
   var draft = null;
   var resume = null;
   var dayDraft = null;
@@ -406,6 +406,14 @@
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
       book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V19"/>',
       people: '<circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.3"/><path d="M3.5 19c.6-2.6 2.8-4 5.5-4s4.9 1.4 5.5 4"/><path d="M14 15.2c1.6-.4 3.2.2 4.2 1.6.6.8 1 1.6 1.2 2.2"/>',
+      bag: '<path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+      cardpay: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/>',
+      shelves: '<path d="M4 4h16M4 12h16M4 20h16"/><path d="M8 4v16M16 4v16"/>',
+      wallet: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M3 11h18"/><path d="M15 15h3"/>',
+      bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+      leaf: '<path d="M5 19s1-9 8-13c6-3 7-1 7-1s1 8-3 12-12 2-12 2z"/><path d="M9 15c2-2 4-5 6-8"/>',
+      drop: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+      spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
@@ -419,7 +427,8 @@
           return '<button type="button" data-act="person" data-name="' + esc(p) + '" class="' + (p === person() ? "on" : "") + '">' + esc(p) + "</button>";
         }).join("") + '<button type="button" class="add-person" data-act="add-person">+ Alguien más</button></div>';
       }
-      return '<header class="topband"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M4 15l4.5-5 3 3L18 6" stroke="#1a2332" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>La Tribu 365</strong><small>' + esc(db.settings.businessName || "Tu negocio") + '</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+      var hello = r.name === "day" ? "Hoy" : (r.name === "lead" ? "Liderazgo" : "Mi tienda");
+      return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -455,14 +464,13 @@
   function nav() {
     var section = sectionName();
     var items = [
-      ["home", "", "shop", "Empresa"],
-      ["day", "Educación", "book", "Educación"],
-      ["lead", "Liderazgo", "people", "Liderazgo"],
+      ["home", "Tienda", "shop", "Mi tienda", ""],
+      ["day", "Hoy", "sun", "Hoy", " center"],
+      ["lead", "Liderazgo", "people", "Liderazgo", ""],
     ];
     return '<nav class="nav">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
-      var mark = it[1] ? "" : " mark-only";
-      return '<button type="button" class="' + (on + mark).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '">' + icon(it[2]) + (it[1] ? esc(it[1]) : "") + "</button>";
+      return '<button type="button" class="' + (on + it[4]).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '"><span class="bubble">' + icon(it[2]) + "</span>" + esc(it[1]) + "</button>";
     }).join("") + "</nav>";
   }
 
@@ -474,27 +482,30 @@
     return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
   }
 
+  function palette(tone, act, extra, iconName, title, sub) {
+    return '<button type="button" class="palette ' + tone + '" data-act="' + act + '"' + (extra || "") + '><span class="pico">' + icon(iconName) + '</span><span><b>' + title + '</b><small>' + sub + '</small></span></button>';
+  }
+
   function viewHome() {
     var s = snap();
     var nProd = db.products.length;
     var nCli = db.clients.length;
-    var fresh = !nProd && !nCli && !db.sales.length && !db.purchases.length;
-    var hero = fresh
-      ? '<article class="hero-card"><p class="kicker">Tu empresa</p><h2>Empieza por la base</h2><p class="help" style="margin:0">Primero crea los productos y los clientes. Después, al vender o comprar, los eliges de esa lista.</p></article>'
-      : '<article class="hero-card"><p class="kicker">' + esc(db.settings.businessName || "Tu empresa") + " · " + esc(L.formatLong(s.today)) + '</p><h2>Hola, ' + esc(person()) + '</h2><p class="help" style="margin:0">La base son los productos y los clientes. La venta solo los elige.</p></article>';
-    var base = '<div class="tiles"><button class="tile main" data-act="push" data-to="catalog"><b>Productos</b><span>' + (nProd ? nProd + " en la lista" : "Agrega el primero") + '</span></button><button class="tile" data-act="push" data-to="clients"><b>Clientes</b><span>' + (nCli ? nCli + " guardados" : "Nombre, número, dirección y celular") + "</span></button></div>";
-    var ops = '<div class="tiles"><button class="tile" data-act="form" data-kind="venta"><b>Vender</b><span>Cliente y producto</span></button><button class="tile" data-act="form" data-kind="pago"><b>Cobrar</b><span>Abono o pago</span></button><button class="tile" data-act="form" data-kind="compra"><b>Comprar</b><span>Entra al stock</span></button><button class="tile" data-act="tab" data-to="inventory"><b>Stock</b><span>Lo que hay</span></button></div>';
-    var more = '<section class="card"><button class="more" data-act="tab" data-to="money">Caja</button><button class="more" data-act="form" data-kind="consumo">Consumo de la casa</button><button class="more" data-act="push" data-to="agenda">Recompra</button><button class="more" data-act="push" data-to="history">Movimientos</button><button class="more" data-act="push" data-to="settings">Ajustes</button></section>';
-    if (fresh) {
-      return '<section class="screen">' + hero + base + '<section class="card"><h3>Cuando ya tengas la base</h3><p class="help">Vender elige un cliente y un producto. Comprar usa el mismo producto y sube el stock. Cobrar baja lo que esa persona debe.</p></section>' + ops + more + "</section>";
-    }
     var alerts = "";
-    if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " clientes para cobrar ya</button>";
-    if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " productos agotados</button>";
-    if (s.restock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="Reponer">' + s.restock.length + (s.restock.length === 1 ? " producto para reponer" : " productos para reponer") + "</button>";
-    if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " mensajes de recompra para hoy</button>";
-    var feed = movements().slice(0, 4).map(rowHtml).join("") || '<p class="help">Todavía no hay movimientos.</p>';
-    return '<section class="screen">' + hero + base + ops + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + '<div class="stat-grid"><article class="stat"><span>Caja</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + "</b><small>" + s.owing.length + " clientes</small></article><article class=\"stat wide\"><span>Vendido</span><b>" + money(s.sold) + "</b><small>Utilidad " + money(s.net) + "</small></article></div><section class=\"card list-card\"><h3>Últimos movimientos</h3>" + feed + "</section>" + more + "</section>";
+    if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
+    if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " sin stock</button>";
+    if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " recompras</button>";
+    var boards = '<div class="palettes">'
+      + palette("p-orange", "push", ' data-to="catalog"', "box", "Productos", nProd ? nProd + " en la lista" : "Crea el primero")
+      + palette("p-peach", "push", ' data-to="clients"', "people", "Clientes", nCli ? nCli + " guardados" : "Nombre y celular")
+      + palette("p-green wide", "form", ' data-kind="venta"', "bag", "Vender", "Cliente y producto")
+      + palette("p-gold", "form", ' data-kind="pago"', "cardpay", "Cobrar", "Abono o pago")
+      + palette("p-ink", "form", ' data-kind="compra"', "plus", "Comprar", "Entra al stock")
+      + palette("p-lilac", "tab", ' data-to="inventory"', "shelves", "Stock", "Lo que hay")
+      + palette("p-cream", "tab", ' data-to="money"', "wallet", "Caja", money(s.cash))
+      + palette("p-sand", "form", ' data-kind="consumo"', "home", "Casa", "Consumo del hogar")
+      + "</div>";
+    var more = '<section class="card quiet"><button class="more" data-act="push" data-to="agenda">Recompra</button><button class="more" data-act="push" data-to="history">Movimientos</button><button class="more" data-act="push" data-to="settings">Ajustes</button></section>';
+    return '<section class="screen flat"><p class="today-date">' + esc(L.formatLong(s.today)) + '</p><h2 class="store-title">Mi tienda</h2><p class="help">Compra, venta, pagos y stock, cada uno en su paleta.</p>' + boards + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + '<div class="stat-grid"><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Vendido</span><b>' + money(s.sold) + "</b></article></div>" + more + "</section>";
   }
 
   function viewRegister() {
@@ -635,22 +646,22 @@
     if (ui.catalogLine) {
       var inLine = db.products.filter(function (p) { return p.line === ui.catalogLine; });
       var group = CATALOG.filter(function (g) { return g.line === ui.catalogLine; })[0];
-      var jumps = group ? group.items.map(function (item) {
+      var jumps = group ? '<div class="palettes">' + group.items.map(function (item, i) {
         var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
-        return '<button type="button" class="item-link" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span>' + esc(item) + "</span><small>" + n + "</small></button>";
-      }).join("") : "";
-      return '<section class="screen"><section class="card line-card">' + jumps + "</section>" + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
+        var tone = ["p-sand", "p-peach", "p-gold", "p-cream", "p-lilac", "p-ink"][i % 6];
+        return '<button type="button" class="palette ' + tone + '" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span class="pico">' + icon("box") + '</span><span><b>' + esc(item) + '</b><small>' + n + '</small></span></button>';
+      }).join("") + "</div>" : "";
+      return '<section class="screen flat">' + jumps + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
     }
     var loose = db.products.filter(function (p) { return !p.item; });
-    var menu = CATALOG.map(function (group) {
-      var links = group.items.map(function (item) {
-        var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
-        return '<button type="button" class="item-link" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span>' + esc(item) + "</span><small>" + n + "</small></button>";
-      }).join("");
-      return '<section class="card line-card"><button type="button" class="line-title" data-act="catalog-line" data-line="' + esc(group.line) + '">' + esc(group.line) + "</button>" + links + "</section>";
-    }).join("");
+    var tones = ["p-orange", "p-peach", "p-gold", "p-lilac", "p-ink"];
+    var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home" };
+    var menu = '<div class="palettes">' + CATALOG.map(function (group, i) {
+      var n = db.products.filter(function (p) { return p.line === group.line; }).length;
+      return '<button type="button" class="palette ' + tones[i % tones.length] + '" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="pico">' + icon(lineIcon[group.line] || "box") + '</span><span><b>' + esc(group.line) + "</b><small>" + n + " productos</small></span></button>";
+    }).join("") + "</div>";
     var looseHtml = loose.length ? '<section class="card list-card"><h3>Sin ubicar</h3>' + productRows(loose) + "</section>" : "";
-    return '<section class="screen">' + menu + looseHtml + "</section>";
+    return '<section class="screen flat">' + menu + looseHtml + "</section>";
   }
 
   function viewClients() {
@@ -725,21 +736,30 @@
     };
   }
 
+  function weekLetter(iso) {
+    var p = String(iso || "").split("-");
+    var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    return "DLMMJVS".charAt(dt.getDay());
+  }
+
   function viewDay() {
     if (!dayDraft || dayDraft.date !== L.todayISO()) loadDayDraft();
     var item = lesson();
     var streak = L.streakCount(db.checkins, dayDraft.date);
     var days = L.recentDays(dayDraft.date, 7);
-    var dots = days.map(function (d) {
-      return '<i class="dot ' + (L.isCheckinDone(db.checkins[d]) ? "on" : "") + '"></i>';
+    var week = days.map(function (d) {
+      var on = L.isCheckinDone(db.checkins[d]);
+      var today = d === dayDraft.date ? " today" : "";
+      return '<span class="wday' + (on ? " on" : "") + today + '"><b>' + weekLetter(d) + '</b>' + (on ? icon("bolt") : "<i></i>") + "</span>";
     }).join("");
+    var steps = (dayDraft.read ? 1 : 0) + (String(dayDraft.goal || "").trim() ? 1 : 0) + (dayDraft.goalDone ? 1 : 0);
+    var fill = Math.round(steps / 3 * 100);
     var done = L.isCheckinDone(db.checkins[dayDraft.date]);
-    var audioBtn = safeUrl(dayDraft.audioUrl) ? '<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="' + esc(safeUrl(dayDraft.audioUrl)) + '" target="_blank" rel="noopener">Abrir el audio</a>' : "";
-    var chips = '<div class="filters"><button type="button" class="chip' + (ui.edu === "eventos" ? "" : " on") + '" data-act="edu" data-to="hoy">Hoy</button><button type="button" class="chip' + (ui.edu === "eventos" ? " on" : "") + '" data-act="edu" data-to="eventos">Eventos</button></div>';
+    var audioBtn = safeUrl(dayDraft.audioUrl) ? '<a class="btn dark" href="' + esc(safeUrl(dayDraft.audioUrl)) + '" target="_blank" rel="noopener">Escuchar</a>' : "";
     if (ui.edu === "eventos") {
-      return '<section class="screen">' + chips + '<article class="hero-card"><p class="kicker">Más adelante</p><h2>Eventos de la línea</h2><p class="help">Aquí se van a publicar los eventos para que el grupo los vea. En una fase siguiente se podrá mirar la fecha y comprar la entrada. Hoy este espacio solo reserva el lugar.</p></article></section>';
+      return '<section class="screen flat"><button type="button" class="text-link" data-act="edu" data-to="hoy">Volver a hoy</button><article class="hero-card"><p class="kicker">Más adelante</p><h2>Eventos</h2><p class="help">Aquí se van a publicar los eventos del grupo. La compra de entradas queda para otra fase.</p></article></section>';
     }
-    return '<section class="screen">' + chips + '<article class="hero-card day-head"><div><p class="kicker">Devocional de hoy</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Empieza tu racha") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">🔥</div></article><section class="card"><p class="kicker">1 · Frase</p><p class="phrase">' + esc(item.phrase) + '</p></section><section class="card"><p class="kicker">2 · Lectura</p><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí la frase y la lectura</span></label></section><section class="card"><p class="kicker">3 · Audio</p><p class="help">Pega el enlace que te compartió tu línea. No guardamos audios dentro de la app.</p><label class="field"><span>Enlace</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + "><span>Ya lo escuché</span></label></section><section class=\"card\"><p class=\"kicker\">4 · Meta</p><label class=\"field\"><span>La puedes cambiar</span><textarea class=\"input\" data-day=\"goal\">" + esc(dayDraft.goal) + '</textarea></label><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn gold" data-act="close-day">' + (done ? "Día cerrado · guardar cambios" : "Cerrar el día") + '</button><p class="help">La racha sube cuando lees y marcas la meta. El audio es un extra.</p></section></section>';
+    return '<section class="screen flat"><div class="week">' + week + '</div><div class="daybar" aria-label="Avance del día"><i style="width:' + fill + '%"></i></div><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p><p class=\"today-date\">" + esc(L.formatLong(dayDraft.date)) + '</p><h2 class="day-title">Devocional de hoy</h2><article class="g-card"><div class="g-top"><span>Frase</span>' + (dayDraft.read ? '<em class="okmark">✓</em>' : "") + '</div><p class="phrase">' + esc(item.phrase) + '</p></article><article class="g-card passage"><div class="g-top"><span>Lectura</span><small>2 min</small></div><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí</span></label></article><article class="g-card"><div class="g-top"><span>Audio</span><small>opcional</small></div><label class="field"><span>Enlace del audio</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + '><span>Ya lo escuché</span></label></article><article class="g-card"><div class="g-top"><span>Meta del día</span></div><textarea class="input" data-day="goal">' + esc(dayDraft.goal) + '</textarea><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn dark" data-act="close-day">' + (done ? "Día completo" : "Cerrar el día") + '</button></article><button type="button" class="text-link" data-act="edu" data-to="eventos">Eventos de la línea</button></section>';
   }
 
   function viewSettings() {
@@ -928,16 +948,17 @@
     var lead = (db.checkins[today] && db.checkins[today].lead) || {};
     var streak = leadStreak(today);
     var days = L.recentDays(today, 7);
-    var dots = days.map(function (d) {
+    var week = days.map(function (d) {
       var row = db.checkins[d] && db.checkins[d].lead;
       var on = row && row.wrote && row.recognized && row.next;
-      return '<i class="dot ' + (on ? "on" : "") + '"></i>';
+      return '<span class="wday' + (on ? " on" : "") + (d === today ? " today" : "") + '"><b>' + weekLetter(d) + "</b>" + (on ? icon("bolt") : "<i></i>") + "</span>";
     }).join("");
     function step(key, title, text) {
       var on = lead[key] ? " on" : "";
       return '<button type="button" class="lead-step' + on + '" data-act="lead-check" data-key="' + key + '"><span class="mark">' + (lead[key] ? "✓" : "") + '</span><span><b>' + title + '</b><small>' + text + '</small></span></button>';
     }
-    return '<section class="screen"><article class="hero-card day-head"><div><p class="kicker">Práctica de hoy</p><h2 style="margin:0">' + (streak ? "Racha de " + streak : "Tres pasos de hoy") + '</h2><div class="dots">' + dots + '</div></div><div class="flame" aria-hidden="true">👥</div></article><section class="card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">Marca cada paso cuando lo hagas. La racha de liderazgo sube si completas los tres el mismo día. No cambia la racha de educación.</p></section><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + '</div></section>';
+    var parts = (lead.wrote ? 1 : 0) + (lead.recognized ? 1 : 0) + (lead.next ? 1 : 0);
+    return '<section class="screen flat"><div class="week">' + week + '</div><div class="daybar" aria-label="Avance de liderazgo"><i style="width:' + Math.round(parts / 3 * 100) + '%"></i></div><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Tres pasos de hoy") + '</p><h2 class="day-title">Liderazgo</h2><article class="g-card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">La comunidad del grupo, con avances de cada persona, queda para más adelante. Hoy solo marcas tu práctica.</p></article><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + "</div></section>";
   }
 
   function view() {
