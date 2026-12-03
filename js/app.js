@@ -420,15 +420,19 @@
 
   function header() {
     var r = route();
-    if (r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory" || r.name === "day" || r.name === "lead") {
+    if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
       var menu = "";
       if (ui.menu) {
         menu = '<div class="people-menu">' + db.settings.people.map(function (p) {
           return '<button type="button" data-act="person" data-name="' + esc(p) + '" class="' + (p === person() ? "on" : "") + '">' + esc(p) + "</button>";
         }).join("") + '<button type="button" class="add-person" data-act="add-person">+ Alguien más</button></div>';
       }
-      var hello = r.name === "day" ? "Hoy" : (r.name === "lead" ? "Liderazgo" : "Mi tienda");
-      return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+      if (r.name === "day" || r.name === "lead") {
+        var hello = r.name === "day" ? "Hoy" : "Liderazgo";
+        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+      }
+      var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
+      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + '</small></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -482,8 +486,12 @@
     return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
   }
 
-  function palette(tone, act, extra, iconName, title, sub) {
-    return '<button type="button" class="palette ' + tone + '" data-act="' + act + '"' + (extra || "") + '><span class="pico">' + icon(iconName) + '</span><span><b>' + title + '</b><small>' + sub + '</small></span></button>';
+  function shortcut(act, extra, iconName, title, sub) {
+    return '<button type="button" class="shortcut" data-act="' + act + '"' + (extra || "") + '><span class="sc-ico">' + icon(iconName) + "</span><b>" + title + "</b><small>" + sub + "</small></button>";
+  }
+
+  function biz(act, extra, tone, iconName, title, sub) {
+    return '<button type="button" class="biz" data-act="' + act + '"' + (extra || "") + '><span class="biz-ico ' + tone + '">' + icon(iconName) + "</span><span><b>" + title + "</b><small>" + sub + "</small></span></button>";
   }
 
   function viewHome() {
@@ -494,18 +502,20 @@
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " sin stock</button>";
     if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " recompras</button>";
-    var boards = '<div class="palettes">'
-      + palette("p-orange", "push", ' data-to="catalog"', "box", "Productos", nProd ? nProd + " en la lista" : "Crea el primero")
-      + palette("p-peach", "push", ' data-to="clients"', "people", "Clientes", nCli ? nCli + " guardados" : "Nombre y celular")
-      + palette("p-green wide", "form", ' data-kind="venta"', "bag", "Vender", "Cliente y producto")
-      + palette("p-gold", "form", ' data-kind="pago"', "cardpay", "Cobrar", "Abono o pago")
-      + palette("p-ink", "form", ' data-kind="compra"', "plus", "Comprar", "Entra al stock")
-      + palette("p-lilac", "tab", ' data-to="inventory"', "shelves", "Stock", "Lo que hay")
-      + palette("p-cream", "tab", ' data-to="money"', "wallet", "Caja", money(s.cash))
-      + palette("p-sand", "form", ' data-kind="consumo"', "home", "Casa", "Consumo del hogar")
+    var icons = '<div class="shortcuts">'
+      + shortcut("push", ' data-to="catalog"', "box", "Productos", nProd ? String(nProd) : "Nuevo")
+      + shortcut("push", ' data-to="clients"', "people", "Clientes", nCli ? String(nCli) : "Nuevo")
+      + shortcut("tab", ' data-to="inventory"', "shelves", "Stock", "Ver")
+      + shortcut("tab", ' data-to="money"', "wallet", "Caja", "Ver")
+      + "</div>";
+    var actions = '<div class="biz-list">'
+      + biz("form", ' data-kind="venta"', "sell", "bag", "Vender", "Cliente, producto y valor")
+      + biz("form", ' data-kind="pago"', "pay", "cardpay", "Cobrar", "Abono o pago de un cliente")
+      + biz("form", ' data-kind="compra"', "buy", "plus", "Comprar", "Entra mercancía al stock")
+      + biz("form", ' data-kind="consumo"', "house", "home", "Casa", "Lo que se usa en el hogar")
       + "</div>";
     var more = '<section class="card quiet"><button class="more" data-act="push" data-to="agenda">Recompra</button><button class="more" data-act="push" data-to="history">Movimientos</button><button class="more" data-act="push" data-to="settings">Ajustes</button></section>';
-    return '<section class="screen flat"><p class="today-date">' + esc(L.formatLong(s.today)) + '</p><h2 class="store-title">Mi tienda</h2><p class="help">Compra, venta, pagos y stock, cada uno en su paleta.</p>' + boards + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + '<div class="stat-grid"><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Vendido</span><b>' + money(s.sold) + "</b></article></div>" + more + "</section>";
+    return '<section class="screen shop"><p class="shop-label">Gestiona tu negocio</p>' + icons + '<article class="shop-summary"><div><span>Vendido</span><b class="in">' + money(s.sold) + '</b></div><div><span>Por cobrar</span><b class="due">' + money(s.receivable) + '</b></div><div><span>Caja</span><b>' + money(s.cash) + "</b></div></article>" + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + actions + more + "</section>";
   }
 
   function viewRegister() {
@@ -601,7 +611,7 @@
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
       var mark = statusLabel(p.status);
-      return '<button type="button" class="row" data-act="product" data-name="' + esc(p.name) + '"><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '"><span class="ava">' + esc(String(p.name || "?").trim().charAt(0).toUpperCase()) + '</span><span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
     }).join("");
   }
 
@@ -646,22 +656,20 @@
     if (ui.catalogLine) {
       var inLine = db.products.filter(function (p) { return p.line === ui.catalogLine; });
       var group = CATALOG.filter(function (g) { return g.line === ui.catalogLine; })[0];
-      var jumps = group ? '<div class="palettes">' + group.items.map(function (item, i) {
+      var jumps = group ? '<div class="shortcuts lines">' + group.items.map(function (item) {
         var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
-        var tone = ["p-sand", "p-peach", "p-gold", "p-cream", "p-lilac", "p-ink"][i % 6];
-        return '<button type="button" class="palette ' + tone + '" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span class="pico">' + icon("box") + '</span><span><b>' + esc(item) + '</b><small>' + n + '</small></span></button>';
+        return '<button type="button" class="shortcut" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span class="sc-ico">' + icon("box") + "</span><b>" + esc(item) + "</b><small>" + n + "</small></button>";
       }).join("") + "</div>" : "";
-      return '<section class="screen flat">' + jumps + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
+      return '<section class="screen shop">' + jumps + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
     }
     var loose = db.products.filter(function (p) { return !p.item; });
-    var tones = ["p-orange", "p-peach", "p-gold", "p-lilac", "p-ink"];
     var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home" };
-    var menu = '<div class="palettes">' + CATALOG.map(function (group, i) {
+    var menu = '<div class="shortcuts lines">' + CATALOG.map(function (group) {
       var n = db.products.filter(function (p) { return p.line === group.line; }).length;
-      return '<button type="button" class="palette ' + tones[i % tones.length] + '" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="pico">' + icon(lineIcon[group.line] || "box") + '</span><span><b>' + esc(group.line) + "</b><small>" + n + " productos</small></span></button>";
+      return '<button type="button" class="shortcut" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="sc-ico">' + icon(lineIcon[group.line] || "box") + "</span><b>" + esc(group.line) + "</b><small>" + n + " productos</small></button>";
     }).join("") + "</div>";
     var looseHtml = loose.length ? '<section class="card list-card"><h3>Sin ubicar</h3>' + productRows(loose) + "</section>" : "";
-    return '<section class="screen flat">' + menu + looseHtml + "</section>";
+    return '<section class="screen shop">' + menu + looseHtml + "</section>";
   }
 
   function viewClients() {
@@ -679,8 +687,8 @@
       var bits = [];
       if (c.phone) bits.push(c.phone);
       if (c.address) bits.push(c.address);
-      bits.push(c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día");
-      return '<button type="button" class="row" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span><span class="d">' + esc(bits.join(" · ")) + "</span></span>" + pill(c.priority) + "</button>";
+      var due = c.balance > 0.5;
+      return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span class="ava">' + esc(String(c.name || "?").trim().charAt(0).toUpperCase()) + '</span><span><span class="t">' + esc(c.name) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt ' + (due ? "out" : "in") + '">' + (due ? money(c.balance) : "Al día") + "</span></button>";
     }).join("");
     return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
   }
