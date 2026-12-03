@@ -623,7 +623,7 @@
   function shot(code, letter, big) {
     var mark = esc(letter || "?");
     if (!code) return '<span class="ava">' + mark + "</span>";
-    return '<span class="shot' + (big ? " big" : "") + '"><img src="img/p/' + esc(code) + '.png" alt="" onerror="this.parentNode.classList.add(\'empty\');this.remove()"><span class="ava">' + mark + "</span></span>";
+    return '<span class="shot' + (big ? " big" : "") + '"><img src="img/p/' + esc(code) + '.png?v=web" alt="" onerror="this.parentNode.classList.add(\'empty\');this.remove()"><span class="ava">' + mark + "</span></span>";
   }
   function statusLabel(status) {
     if (status === "agotado") return "Agotado";
