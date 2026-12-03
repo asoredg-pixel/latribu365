@@ -133,13 +133,14 @@
         arriving += num(p.qty);
         arrivingCost += costOfPurchase(p);
       });
-      var stock = recv.qty - soldQty - usedQty;
-      var stockValue = recv.cost - soldCost - usedCost;
+      var stock = recv.qty + arriving - soldQty - usedQty;
+      var stockValue = recv.cost + arrivingCost - soldCost - usedCost;
+      var bought = recv.qty + arriving > 0 || soldQty > 0 || usedQty > 0;
       var status = "Sin compras";
-      if (recv.qty > 0) {
-        if (stock <= 0) status = "AGOTADO";
-        else if (stock <= num(prod.minStock)) status = "Reponer";
-        else status = "OK";
+      if (bought) {
+        if (stock <= 0) status = "Agotado";
+        else if (stock < 2) status = "Por acabarse";
+        else status = "";
       }
       return {
         id: prod.id,
@@ -293,7 +294,6 @@
     var arrivingCost = sum(items, function (i) { return i.arrivingCost; });
     var where = [
       { key: "bodega", label: "En bodega", value: stockValue },
-      { key: "llegar", label: "Por llegar", value: arrivingCost },
       { key: "vendido", label: "Costo de lo vendido", value: cogs },
       { key: "casa", label: "Consumo de la casa", value: consumoCost },
       { key: "envio", label: "Envíos", value: shipping },
@@ -307,8 +307,8 @@
     var writeNow = agenda.filter(function (a) {
       return a.status === "Escribir ya" || a.status === "Vencido: escribir";
     });
-    var outOfStock = items.filter(function (i) { return i.status === "AGOTADO"; });
-    var restock = items.filter(function (i) { return i.status === "Reponer"; });
+    var outOfStock = items.filter(function (i) { return i.status === "Agotado"; });
+    var restock = items.filter(function (i) { return i.status === "Por acabarse"; });
 
     var debts = (db.debts || []).filter(function (d) { return !d.paid && num(d.amount) > 0; });
     var debtTotal = sum(debts, function (d) { return num(d.amount); });

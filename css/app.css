@@ -180,6 +180,7 @@ button { cursor: pointer; }
 .row .t { font-weight: 680; display: block; }
 .row .d { color: var(--muted); font-size: .85rem; margin-top: 2px; display: block; }
 .row .amt { font-variant-numeric: tabular-nums; font-weight: 720; white-space: nowrap; }
+.row .pill { flex: 0 0 auto; }
 .amt.in { color: var(--green); }
 .amt.out { color: var(--red); }
 

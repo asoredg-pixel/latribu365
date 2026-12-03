@@ -267,6 +267,86 @@
     applyUsageDefaults();
     applyMarket();
     db.products.forEach(placeProduct);
+    foldStock();
+  }
+
+  function foldStock() {
+    var version = "bodega-2026-12";
+    if (db.settings.stockVersion === version) return;
+    var kit = "Kit Glister + LOC + B Complex";
+    if (!db.products.some(function (p) { return p.name === kit; })) {
+      db.products.push({
+        id: "premio-glister",
+        name: kit,
+        code: "",
+        line: "Promociones",
+        item: "Paquetes",
+        category: "Paquetes",
+        status: "activo",
+        filed: true,
+        custom: true,
+        suggestedPrice: null,
+        publicPrice: null,
+        salePrice: null,
+        minStock: 0,
+        durationDays: null,
+        legacy: false,
+      });
+    }
+    var alias = {
+      "Crema dental 50 g": "Pasta de Dientes Multiacción 50 g",
+      "Crema dental 200 g": "Pasta de Dientes Multiacción 200 g",
+      "Refrescante bucal en spray": "Refrescante Bucal en Spray",
+      "Enjuague bucal multiacción": "Enjuague Bucal Multiacción",
+      "Cepillo dental (unidad)": "Cepillo Dental Suave Multiacción",
+      "Roll-on desodorante": "Desodorante y Antitranspirante Roll-On",
+      "Shampoo anticaída Satinique": "Shampoo Anticaída",
+      "Shampoo anticaspa": "Shampoo Anticaspa",
+      "Crema para manos G&H": "Crema para Manos Nutritiva",
+      "Barra de jabón nutritiva": "Barra de Jabón Nutritiva",
+      "Limpiador nivelador en gel": "Limpiador Nivelador en Gel",
+      "LOC limpiador multiusos": "L.O.C. Concentrado Multiusos",
+      "LOC limpiador de cocina": "L.O.C. Limpiador Concentrado para Cocina",
+      "Dish Drops lavaplatos": "Dish Drops Lavaplatos Líquido Concentrado",
+      "SA8 detergente líquido ropa": "SA8 Detergente Líquido Concentrado para Ropa",
+      "SA8 suavizante": "SA8 Suavizante Concentrado para Ropa",
+      "SA8 blanqueador": "SA8 Blanqueador para Múltiples Telas",
+      "SA8 detergente en polvo 3 kg": "SA8 Premium Detergente en Polvo Concentrado para Ropa",
+      "Limpiador desinfectante": "Pursue Limpiador Desinfectante",
+      "Botella oprimible con tapa": "Envase Flexible con Tapa",
+      "Botella con pistola rociadora": "Botella con Pistola Rociadora",
+      "Tapa vertedora y medidora": "Tapa Vertedora y Medidora",
+      "Bomba dosificadora": "Dosificador de Bombeo",
+      "Suplemento Vit. D, Ca y Mg": "Cal Mag D",
+      "C Plus Extended Release": "C Plus 60 tabletas",
+      "Daily Plus 30": "Daily Plus 30 tabletas",
+      "Omega 3 Plus 30": "Omega 3 Plus 30 cápsulas",
+      "Omega 3 Plus 90": "Omega 3 Plus 90 cápsulas",
+      "Fibra en polvo": "Fibra en Polvo",
+      "Slimmetry Advanced (premio)": "Slimmetry Advanced",
+      "Proteína Vegetal (premio)": "Proteína Vegetal",
+      "Crema hidratante Artistry 50 g": "Crema Hidratante",
+      "Máscara + sérum de pestañas": "Máscara + Suero de Pestañas Natural Black",
+      "Loción corporal refrescante": "Loción Corporal Refrescante",
+      "Kit Glister + LOC + B Complex (premio)": kit,
+    };
+    function rename(list) {
+      (list || []).forEach(function (row) {
+        var next = alias[row.product];
+        if (!next || row.product === next) return;
+        if (!db.products.some(function (p) { return p.name === next; })) return;
+        row.product = next;
+      });
+    }
+    rename(db.purchases);
+    rename(db.sales);
+    rename(db.consumption);
+    db.purchases.forEach(function (p) {
+      if (p.type === "Envío") return;
+      if (p.arrival === "Por llegar") p.arrival = "Recibida";
+    });
+    db.settings.stockVersion = version;
+    catalogPending = true;
   }
 
   function installOfficialCatalog() {
@@ -568,7 +648,7 @@
   function pill(status) {
     var kind = "mute";
     if (status === "AGOTADO" || status === "Agotado" || status === "Descontinuado" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir") kind = "bad";
-    else if (status === "Reponer" || status === "Recordar" || status === "Esta semana") kind = "warn";
+    else if (status === "Por acabarse" || status === "Reponer" || status === "Recordar" || status === "Esta semana") kind = "warn";
     else if (status === "OK" || status === "Al día" || status === "Recibida") kind = "good";
     return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
   }
@@ -587,7 +667,8 @@
     var nCli = db.clients.length;
     var alerts = "";
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
-    if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock" data-filter="AGOTADO">' + s.outOfStock.length + " sin stock</button>";
+    if (s.restock.length) alerts += '<button class="alert warn" data-act="stock">' + s.restock.length + " por acabarse</button>";
+    if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock">' + s.outOfStock.length + " sin stock</button>";
     if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " recompras</button>";
     var icons = '<div class="shortcuts">'
       + shortcut("push", ' data-to="catalog"', "box", "Productos", nProd ? String(nProd) : "Nuevo")
@@ -618,7 +699,7 @@
       rows.push({ date: p.date, kind: p.client === L.HOUSE ? "Abono de la casa" : "Pago", title: p.client, detail: p.method + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy });
     });
     db.purchases.forEach(function (p) {
-      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + (p.arrival || "") + " · " + p.qty, amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
+      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty, amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
     });
     db.consumption.forEach(function (c) {
       rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy });
@@ -665,21 +746,29 @@
 
   function viewInventory() {
     var s = snap();
-    var filters = ["Todos", "AGOTADO", "Reponer", "OK", "Por llegar"];
-    var chips = filters.map(function (f) {
-      return '<button type="button" class="chip ' + (ui.stockFilter === f ? "on" : "") + '" data-act="stockfilter" data-value="' + esc(f) + '">' + esc(f === "Todos" ? "Todos" : f) + "</button>";
-    }).join("");
     var q = (ui.q || "").toLowerCase();
     var items = s.items.filter(function (it) {
-      if (q && it.name.toLowerCase().indexOf(q) < 0 && (it.category || "").toLowerCase().indexOf(q) < 0) return false;
-      if (ui.stockFilter === "Por llegar") return it.arriving > 0;
-      if (ui.stockFilter && ui.stockFilter !== "Todos") return it.status === ui.stockFilter;
-      return true;
+      if (it.status === "Sin compras") return false;
+      if (!q) return true;
+      return it.name.toLowerCase().indexOf(q) >= 0 || (it.category || "").toLowerCase().indexOf(q) >= 0;
+    });
+    function rank(it) {
+      if (it.status === "Por acabarse") return 0;
+      if (it.status === "Agotado") return 2;
+      return 1;
+    }
+    items.sort(function (a, b) {
+      var d = rank(a) - rank(b);
+      if (d) return d;
+      return a.name.localeCompare(b.name, "es");
     });
     var rows = items.map(function (it) {
-      return '<button type="button" class="row" data-act="product" data-name="' + esc(it.name) + '"><span><span class="t">' + esc(it.name) + "</span><span class=\"d\">" + esc(it.category) + " · stock " + trimNum(it.stock) + (it.arriving ? " · vienen " + trimNum(it.arriving) : "") + "</span></span>" + pill(it.status) + "</button>";
+      var prod = findProduct(it.name) || {};
+      var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
+      var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="amt">' + trimNum(it.stock) + "</span>" + tag + "</button>";
     }).join("");
-    return '<section class="screen"><div class="filters">' + chips + '</div><label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o categoría"></label><section class="card list-card">' + (rows || '<p class="help">Nada con ese filtro.</p>') + "</section></section>";
+    return '<section class="screen"><p class="help">Solo lo comprado. El número es lo que hay en bodega.</p><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
   }
 
   function trimNum(n) {
@@ -1075,7 +1164,7 @@
       body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
-      body = field("Fecha", "date", "text") + field("Factura o documento", "document", "text", "WN…") + pickButton("Producto", "product", "Elegir o crear") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + field("Cantidad", "qty", "decimal") + field("Total de la línea sin IVA", "lineNoTax", "decimal") + field("IVA %", "ivaPct", "decimal") + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + '<span class="field"><span>Llegada</span></span>' + choices("arrival", ["Recibida", "Por llegar"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí, en compras nuevas.</p></div>';
+      body = field("Fecha", "date", "text") + field("Factura o documento", "document", "text", "WN…") + pickButton("Producto", "product", "Elegir o crear") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + field("Cantidad", "qty", "decimal") + field("Total de la línea sin IVA", "lineNoTax", "decimal") + field("IVA %", "ivaPct", "decimal") + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA</span><b>' + money(cost) + '</b><p class="help">Entra directo a la bodega. Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí, en compras nuevas.</p></div>';
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
@@ -1119,9 +1208,10 @@
         return !q || blob.indexOf(q) >= 0;
       }).map(function (it) {
         var prod = findProduct(it.name) || {};
-        var detail = [prod.code, it.category, "Stock " + trimNum(it.stock)].filter(Boolean).join(" · ");
+        var detail = [prod.code, it.category, it.status === "Sin compras" ? "" : trimNum(it.stock) + " en bodega"].filter(Boolean).join(" · ");
         var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-        return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + pill(it.status) + "</button>";
+        var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
+        return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
       }).join("");
       if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
       rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="producto">Crear producto</button>';
@@ -1432,9 +1522,9 @@
       db.purchases.push({
         id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
         qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
-        paidWith: d.paidWith || "Nequi", arrival: d.arrival || "Recibida", by: person(), legacy: false,
+        paidWith: d.paidWith || "Nequi", arrival: "Recibida", by: person(), legacy: false,
       });
-      afterSave(d.arrival === "Por llegar" ? "Pedido anotado. El stock sube cuando marques que llegó." : "Compra guardada.");
+      afterSave("Compra guardada.");
     } else if (d.kind === "consumo") {
       if (!d.product) return fail("Elige el producto.");
       var q3 = parseMoney(d.qty);
@@ -1638,12 +1728,10 @@
       return;
     }
     if (act === "stock") {
-      ui.stockFilter = t.dataset.filter;
       ui.q = "";
       goTab("inventory");
       return;
     }
-    if (act === "stockfilter") { ui.stockFilter = t.dataset.value; render(); return; }
     if (act === "histfilter") { ui.histFilter = t.dataset.value; render(); return; }
     if (act === "product") { push({ name: "product", product: t.dataset.name }); return; }
     if (act === "client") { push({ name: "client", client: t.dataset.name }); return; }
