@@ -6,7 +6,6 @@ const SKIP = new Set([
   "libros-fundadores",
   "negocio",
   "kit-de-inicio-y-catalogo",
-  "amway-promociones",
   "frequentbuyersop",
 ]);
 
@@ -45,6 +44,7 @@ const PLACE = {
   "hogar": ["Hogar", "Superficies", 2],
   "bolsas-y-accesorios": ["Otros", "Bolsas y Accesorios", 1],
   "otros": ["Otros", "Otros", 2],
+  "amway-promociones": ["Promociones", "Paquetes", 3],
 };
 
 async function text(url) {
@@ -96,6 +96,21 @@ for (const loc of categories) {
   }
 }
 
+const solutions = locs.filter((u) => /products\.xml\?solution=/i.test(u));
+for (const loc of solutions) {
+  let xml = "";
+  try {
+    xml = await text(loc);
+  } catch (err) {
+    console.log("SOLUTION", err.message);
+    continue;
+  }
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  for (const url of urls) {
+    if (!found.has(url)) found.set(url, { url, line: "Promociones", item: "Paquetes", rank: 3 });
+  }
+}
+
 const jobs = [...found.values()];
 console.log("PAGES", jobs.length);
 const items = [];
@@ -135,8 +150,8 @@ if (list.length < 40) {
   console.error("Pocas referencias:", list.length);
   process.exit(1);
 }
-const now = new Date();
-const month = now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
-const body = "/* Precio sugerido al público, en pesos, tomado de amway.com.co. Se actualiza el día 1. */\nwindow.TRIBU_MARKET = " + JSON.stringify({ month: month, items: list }) + ";\n";
+const bogota = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const month = bogota.slice(0, 7);
+const body = "/* Precio sugerido al público, en pesos, tomado de amway.com.co. Se revisa el día 1 y los domingos a la 1 a. m. */\nwindow.TRIBU_MARKET = " + JSON.stringify({ month: month, updated: bogota, items: list }) + ";\n";
 fs.writeFileSync(new URL("../js/market.js", import.meta.url), body);
 console.log("WROTE", list.length, month);

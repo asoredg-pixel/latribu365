@@ -16,6 +16,7 @@
     { line: "Cuidado Personal", items: ["Cabello", "Cuerpo", "Higiene Bucal"] },
     { line: "Hogar", items: ["Lavandería", "Superficies", "Lavaplatos", "Accesorios"] },
     { line: "Otros", items: ["Bolsas y Accesorios", "Otros"] },
+    { line: "Promociones", items: ["Paquetes"] },
   ];
   var toastText = "";
   var toastTimer = null;
@@ -376,6 +377,10 @@
     });
     if (db.settings.marketMonth !== market.month) {
       db.settings.marketMonth = market.month;
+      changed = true;
+    }
+    if (market.updated && db.settings.marketUpdated !== market.updated) {
+      db.settings.marketUpdated = market.updated;
       changed = true;
     }
     if (changed) catalogPending = true;
@@ -787,7 +792,7 @@
       ? "Una unidad alcanza cerca de " + editDays + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
       : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
     var suggest = prod.suggestedPrice
-      ? '<p class="help">Precio sugerido al público ' + money(prod.suggestedPrice) + ". Es la referencia de Amway de este mes. El precio de tu venta se escribe al vender.</p>"
+      ? '<p class="help">Precio sugerido al público ' + money(prod.suggestedPrice) + ". Es la referencia de Amway. El precio de tu venta se escribe al vender.</p>"
       : "";
     var shownPhoto = ui.pendingPhoto !== undefined ? ui.pendingPhoto : prod.photo;
     var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, shownPhoto);
@@ -817,7 +822,7 @@
       return '<section class="screen shop">' + jumps + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
     }
     var loose = db.products.filter(function (p) { return !p.item; });
-    var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home" };
+    var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home", "Promociones": "bag" };
     var menu = '<div class="shortcuts lines">' + CATALOG.filter(function (group) {
       return db.products.some(function (p) { return p.line === group.line; });
     }).map(function (group) {
@@ -825,7 +830,8 @@
       return '<button type="button" class="shortcut" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="sc-ico">' + icon(lineIcon[group.line] || "box") + "</span><b>" + esc(group.line) + "</b><small>" + n + " productos</small></button>";
     }).join("") + "</div>";
     var looseHtml = loose.length ? '<section class="card list-card"><h3>Sin ubicar</h3>' + productRows(loose) + "</section>" : "";
-    return '<section class="screen shop">' + menu + looseHtml + "</section>";
+    var refresh = '<button type="button" class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Actualizando…" : "Actualizar precios de Amway") + "</button>";
+    return '<section class="screen shop">' + menu + refresh + looseHtml + "</section>";
   }
 
   function viewClients() {
@@ -926,6 +932,53 @@
     return '<section class="screen flat"><div class="week">' + week + '</div><div class="daybar" aria-label="Avance del día"><i style="width:' + fill + '%"></i></div><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p><p class=\"today-date\">" + esc(L.formatLong(dayDraft.date)) + '</p><h2 class="day-title">Devocional de hoy</h2><article class="g-card"><div class="g-top"><span>Frase</span>' + (dayDraft.read ? '<em class="okmark">✓</em>' : "") + '</div><p class="phrase">' + esc(item.phrase) + '</p></article><article class="g-card passage"><div class="g-top"><span>Lectura</span><small>2 min</small></div><p class="reading">' + esc(item.reading) + '</p><label class="check"><input type="checkbox" data-day="read" ' + (dayDraft.read ? "checked" : "") + '><span>Ya leí</span></label></article><article class="g-card"><div class="g-top"><span>Audio</span><small>opcional</small></div><label class="field"><span>Enlace del audio</span><input class="input" data-day="audioUrl" value="' + esc(dayDraft.audioUrl) + '" placeholder="https://"></label>' + audioBtn + '<label class="check"><input type="checkbox" data-day="listened" ' + (dayDraft.listened ? "checked" : "") + '><span>Ya lo escuché</span></label></article><article class="g-card"><div class="g-top"><span>Meta del día</span></div><textarea class="input" data-day="goal">' + esc(dayDraft.goal) + '</textarea><label class="check"><input type="checkbox" data-day="goalDone" ' + (dayDraft.goalDone ? "checked" : "") + '><span>Cumplí la meta</span></label><button class="btn dark" data-act="close-day">' + (done ? "Día completo" : "Cerrar el día") + '</button></article><button type="button" class="text-link" data-act="edu" data-to="eventos">Eventos de la línea</button></section>';
   }
 
+  function marketWhen() {
+    var raw = (window.TRIBU_MARKET && window.TRIBU_MARKET.updated) || (db.settings && db.settings.marketUpdated) || "";
+    var m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return db.settings.marketMonth ? "Mes " + db.settings.marketMonth : "";
+    var months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    return Number(m[3]) + " de " + months[Number(m[2]) - 1] + " de " + m[1];
+  }
+
+  function marketCard() {
+    var when = marketWhen();
+    return '<section class="card"><h3>Precio sugerido</h3><p class="help">El día 1 y cada domingo, a la 1 de la mañana, se revisa Amway: precios, productos nuevos y paquetes de promoción. Quien abra la app ve esa lista. No cambia el precio que tú cobras.</p>' + (when ? '<p class="help">Última lista: ' + esc(when) + ".</p>" : "") + (ui.marketNote ? '<p class="help">' + esc(ui.marketNote) + "</p>" : "") + '<button class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Buscando…" : "Actualizar precios") + "</button></section>";
+  }
+
+  function pullMarket() {
+    if (ui.marketBusy) return;
+    ui.marketBusy = true;
+    ui.marketNote = "";
+    render();
+    var before = db.products.length;
+    fetch("js/market.js?v=" + Date.now(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("status");
+        return res.text();
+      })
+      .then(function (text) {
+        var start = text.indexOf("{");
+        var end = text.lastIndexOf("}");
+        if (start < 0 || end <= start) throw new Error("forma");
+        var data = JSON.parse(text.slice(start, end + 1));
+        if (!data.items || !data.items.length) throw new Error("vacia");
+        window.TRIBU_MARKET = data;
+        applyMarket();
+        if (catalogPending) persist();
+        var added = db.products.length - before;
+        ui.marketNote = added > 0
+          ? "Listo. Entré " + added + (added === 1 ? " producto nuevo." : " productos nuevos.")
+          : "Listo. Los precios sugeridos ya están al día.";
+      })
+      .catch(function () {
+        ui.marketNote = "No pude traer la lista. Revisa la conexión y vuelve a intentar.";
+      })
+      .then(function () {
+        ui.marketBusy = false;
+        render();
+      });
+  }
+
   function viewSettings() {
     var st = db.settings;
     var urls = (info.urls || []).map(function (u) {
@@ -935,7 +988,7 @@
       ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
       : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
     var session = "";
-    return '<section class="screen plain"><section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section><section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
+    return '<section class="screen plain"><section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
   }
 
   function defaultDraft(kind, preset) {
@@ -1722,6 +1775,10 @@
       persist();
       toast("Cliente actualizado.");
       render();
+      return;
+    }
+    if (act === "refresh-market") {
+      pullMarket();
       return;
     }
     if (act === "save-settings") {
