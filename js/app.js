@@ -1372,36 +1372,36 @@
   }
 
   var PHRASES = [
-    { line: "Haz que tu dinero trabaje, y tu tiempo vuelve a ser tuyo.", book: "Padre rico, padre pobre" },
-    { line: "El negocio se aprende poniéndolo en marcha, no solo leyéndolo.", book: "La escuela de negocios" },
-    { line: "La libertad empieza cuando dejas de cambiar todas tus horas por un cheque.", book: "El cuadrante del flujo de dinero" },
-    { line: "Un deseo claro, repetido cada día, termina abriendo el camino.", book: "Piense y hágase rico" },
-    { line: "Tu cuenta crece hasta donde te permites merecer.", book: "Los secretos de la mente millonaria" },
-    { line: "Aparta una parte de cada peso antes de decidir en qué gastarlo.", book: "El hombre más rico de Babilonia" },
-    { line: "La riqueza es lo que no se va y el tiempo que eso te devuelve.", book: "La psicología del dinero" },
-    { line: "Quien decide el futuro primero deja de improvisar el presente.", book: "Dinero: domina el juego" },
-    { line: "La gente se abre cuando se siente escuchada de verdad.", book: "Cómo ganar amigos e influir sobre las personas" },
-    { line: "La confianza se gana en lo pequeño y se nota en lo grande.", book: "Las 21 leyes irrefutables del liderazgo" },
-    { line: "Liderar es ayudar a otros a ver lo que todavía no ven en sí mismos.", book: "Desarrolle el líder que está en usted" },
-    { line: "Empieza por lo que sí depende de ti. Ahí nace el resultado.", book: "Los 7 hábitos de la gente altamente efectiva" },
-    { line: "Una causa clara hace que la gente camine contigo.", book: "Líderes con una causa" },
-    { line: "La oportunidad pasa. La libertad se elige a tiempo.", book: "Libertad y oportunidad" },
-    { line: "Este negocio premia a quien sirve y no se rinde.", book: "Las maravillas de este negocio" },
-    { line: "El tamaño de tu sueño pone el techo de tu esfuerzo.", book: "La magia de pensar en grande" },
-    { line: "Lo pequeño, repetido, cambia la vida que todavía nadie ve.", book: "Hábitos atómicos" },
-    { line: "El que escucha lo que de verdad quiere empieza a encontrar el camino.", book: "El alquimista" },
-    { line: "Suelta la excusa que ya te sabes de memoria.", book: "Tus zonas erróneas" },
-    { line: "Un para qué claro sostiene los días difíciles.", book: "El hombre en busca de sentido" },
-    { line: "Tu ánimo decide la calidad del siguiente paso.", book: "Poder sin límites" },
-    { line: "La idea vale cuando tus pies se mueven.", book: "Tienes que tomar acción" },
-    { line: "Trata tu negocio como una profesión y la gente lo va a notar.", book: "Go Pro" },
-    { line: "El primer año se gana con constancia, no con un golpe de suerte.", book: "Su primer año en el network marketing" },
-    { line: "Quien se toma esto en serio construye una profesión.", book: "Los nuevos profesionales" },
-    { line: "La ola favorece a quien aprende a nadar antes de quedarse mirando.", book: "Ola 4" },
-    { line: "El rango llega después de la persona en la que te conviertes.", book: "Tú puedes ser Diamante" },
-    { line: "Si alguien abrió el camino aquí, también existe para ti.", book: "Primer Diamante en Colombia" },
-    { line: "Ayudar a otros a construir es la idea que se multiplica.", book: "La idea de Amway" },
-    { line: "Ganas de verdad cuando la persona de al lado también gana.", book: "Capitalismo solidario" },
+    { line: "Haz que tu dinero trabaje, y tu tiempo vuelve a ser tuyo.", book: "Padre rico, padre pobre", author: "Robert T. Kiyosaki" },
+    { line: "El negocio se aprende poniéndolo en marcha, no solo leyéndolo.", book: "La escuela de negocios", author: "Robert T. Kiyosaki" },
+    { line: "La libertad empieza cuando dejas de cambiar todas tus horas por un cheque.", book: "El cuadrante del flujo de dinero", author: "Robert T. Kiyosaki" },
+    { line: "Un deseo claro, repetido cada día, termina abriendo el camino.", book: "Piense y hágase rico", author: "Napoleon Hill" },
+    { line: "Tu cuenta crece hasta donde te permites merecer.", book: "Los secretos de la mente millonaria", author: "T. Harv Eker" },
+    { line: "Aparta una parte de cada peso antes de decidir en qué gastarlo.", book: "El hombre más rico de Babilonia", author: "George S. Clason" },
+    { line: "La riqueza es lo que no se va y el tiempo que eso te devuelve.", book: "La psicología del dinero", author: "Morgan Housel" },
+    { line: "Quien decide el futuro primero deja de improvisar el presente.", book: "Dinero: domina el juego", author: "Tony Robbins" },
+    { line: "La gente se abre cuando se siente escuchada de verdad.", book: "Cómo ganar amigos e influir sobre las personas", author: "Dale Carnegie" },
+    { line: "La confianza se gana en lo pequeño y se nota en lo grande.", book: "Las 21 leyes irrefutables del liderazgo", author: "John C. Maxwell" },
+    { line: "Liderar es ayudar a otros a ver lo que todavía no ven en sí mismos.", book: "Desarrolle el líder que está en usted", author: "John C. Maxwell" },
+    { line: "Empieza por lo que sí depende de ti. Ahí nace el resultado.", book: "Los 7 hábitos de la gente altamente efectiva", author: "Stephen R. Covey" },
+    { line: "Una causa clara hace que la gente camine contigo.", book: "Líderes con una causa", author: "Alba Luz González" },
+    { line: "La oportunidad pasa. La libertad se elige a tiempo.", book: "Libertad y oportunidad", author: "Catalina Cortés y Fernando Palacio" },
+    { line: "Este negocio premia a quien sirve y no se rinde.", book: "Las maravillas de este negocio", author: "Mary Flor y Edio Aray" },
+    { line: "El tamaño de tu sueño pone el techo de tu esfuerzo.", book: "La magia de pensar en grande", author: "David J. Schwartz" },
+    { line: "Lo pequeño, repetido, cambia la vida que todavía nadie ve.", book: "Hábitos atómicos", author: "James Clear" },
+    { line: "El que escucha lo que de verdad quiere empieza a encontrar el camino.", book: "El alquimista", author: "Paulo Coelho" },
+    { line: "Suelta la excusa que ya te sabes de memoria.", book: "Tus zonas erróneas", author: "Wayne Dyer" },
+    { line: "Un para qué claro sostiene los días difíciles.", book: "El hombre en busca de sentido", author: "Viktor Frankl" },
+    { line: "Tu ánimo decide la calidad del siguiente paso.", book: "Poder sin límites", author: "Anthony Robbins" },
+    { line: "La idea vale cuando tus pies se mueven.", book: "Tienes que tomar acción", author: "Tim Foley" },
+    { line: "Trata tu negocio como una profesión y la gente lo va a notar.", book: "Go Pro", author: "Eric Worre" },
+    { line: "El primer año se gana con constancia, no con un golpe de suerte.", book: "Su primer año en el network marketing", author: "Mark Yarnell y Rene Reid Yarnell" },
+    { line: "Quien se toma esto en serio construye una profesión.", book: "Los nuevos profesionales", author: "Charles W. King y James W. Robinson" },
+    { line: "La ola favorece a quien aprende a nadar antes de quedarse mirando.", book: "Ola 4", author: "Richard Poe" },
+    { line: "El rango llega después de la persona en la que te conviertes.", book: "Tú puedes ser Diamante", author: "Bob Andrews" },
+    { line: "Si alguien abrió el camino aquí, también existe para ti.", book: "Primer Diamante en Colombia", author: "Alejandro Illera" },
+    { line: "Ayudar a otros a construir es la idea que se multiplica.", book: "La idea de Amway", author: "Ron Ball" },
+    { line: "Ganas de verdad cuando la persona de al lado también gana.", book: "Capitalismo solidario", author: "Rich DeVos" },
   ];
 
   function flagMark(id) {
@@ -1442,14 +1442,52 @@
   function sparkField() {
     var bits = "";
     var i;
-    for (i = 0; i < 18; i++) {
-      var x = (i * 53) % 100;
-      var delay = (i * 0.42).toFixed(2);
-      var dur = (3.6 + (i % 6) * 0.55).toFixed(2);
-      var drift = (i % 2 ? 16 : -18) + (i % 5) * 5;
-      bits += '<i class="spark' + (i % 3 === 0 ? " chip" : "") + '" style="--x:' + x + "%;--d:-" + delay + "s;--dur:" + dur + "s;--drift:" + drift + 'px"></i>';
+    for (i = 0; i < 46; i++) {
+      var x = (i * 17 + 4) % 100;
+      var delay = (i * 0.16).toFixed(2);
+      var dur = (2.2 + (i % 8) * 0.32).toFixed(2);
+      var drift = (i % 2 ? 1 : -1) * (4 + (i % 6) * 3);
+      var h = 6 + (i % 5) * 4;
+      bits += '<i class="spark' + (i % 5 === 0 ? " mote" : "") + '" style="--x:' + x + "%;--d:-" + delay + "s;--dur:" + dur + "s;--drift:" + drift + "px;--h:" + h + 'px"></i>';
     }
     return '<div class="sparks" aria-hidden="true">' + bits + "</div>";
+  }
+
+  function hearth() {
+    var bits = "";
+    var i;
+    for (i = 0; i < 16; i++) bits += '<i style="--h:' + (46 + (i % 4) * 8) + "px;--d:" + ((i % 6) * 0.07).toFixed(2) + 's"></i>';
+    return '<div class="hearth" aria-hidden="true">' + bits + "</div>";
+  }
+
+  var audioCtx = null;
+  var clickBuf = null;
+  function typeClick() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (!clickBuf) {
+        var len = Math.floor(audioCtx.sampleRate * 0.018);
+        clickBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        var data = clickBuf.getChannelData(0);
+        var n;
+        for (n = 0; n < len; n++) data[n] = (Math.random() * 2 - 1) * Math.pow(1 - n / len, 2.4);
+      }
+      var src = audioCtx.createBufferSource();
+      src.buffer = clickBuf;
+      var filter = audioCtx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1400;
+      filter.Q.value = 0.7;
+      var gain = audioCtx.createGain();
+      gain.gain.value = 0.22;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      src.start();
+    } catch (e) {}
   }
 
   function typePhrase() {
@@ -1471,6 +1509,7 @@
       if (!node) { clearInterval(typeTimer); typeTimer = 0; return; }
       i += 1;
       node.textContent = text.slice(0, i);
+      typeClick();
       if (i >= text.length) {
         clearInterval(typeTimer);
         typeTimer = 0;
@@ -1482,9 +1521,6 @@
 
   function welcomeScreen() {
     var country = currentCountry();
-    var note = country.ready
-      ? "Productos de Amway " + country.name + ", precios en " + country.currency + "."
-      : "El catálogo de Amway " + country.name + " en " + country.currency + " se conecta después. Hoy entras con los productos de Colombia, en pesos.";
     var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var globe = '<svg class="globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 12h16M12 4c2.2 2.4 3.2 5 3.2 8s-1 5.6-3.2 8c-2.2-2.4-3.2-5-3.2-8s1-5.6 3.2-8z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
     var list = "";
@@ -1501,8 +1537,8 @@
       + '<div class="ring" style="--t:28s"><span class="sat west flame">' + tribeArt("flame") + '</span><span class="sat east box">' + tribeArt("box") + '</span><span class="sat south pie">' + tribeArt("pie") + "</span></div>"
       + '<div class="ring mid" style="--t:19s"><span class="sat cash">' + tribeArt("cash") + '</span><span class="sat east wallet">' + tribeArt("wallet") + '</span><span class="sat south hand">' + tribeArt("hand") + "</span></div>"
       + '<div class="ring in"></div>'
-      + '<div class="nucleus"><div class="pass"><div class="mark">' + tribeArt("flame") + "</div><b></b><b></b><i></i></div></div></div>";
-    return '<div class="gate">' + sparkField() + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art" aria-hidden="true">' + orbit + '</section><section class="gate-panel"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from">' + esc(ui.phrase.book) + '</p><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>Tu empresa, tu sueño, tu libertad</h1><p class="lead">En un solo lugar.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
+      + '<div class="nucleus"><div class="blaze" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div></div>';
+    return '<div class="gate">' + sparkField() + hearth() + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art" aria-hidden="true">' + orbit + '</section><section class="gate-panel"><div class="type-row"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + '</span></p></div><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>El futuro que sueñas se construye aquí cada día.</h1><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button></section></div>';
   }
 
   function modalHtml() {
