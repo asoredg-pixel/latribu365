@@ -1465,26 +1465,18 @@
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var FRONTALS = 6;
-    var BRANCH = 3;
-    var MAX_GEN = 5;
     var nodes = [];
     var edges = [];
     var pulses = [];
     var wait = 0;
-    var spin = 0;
-    var tilt = 0;
+    var spin = 0.4;
+    var bob = 0;
     var viewW = 320;
     var viewH = 240;
     var sizedW = 0;
     var sizedH = 0;
-
-    function countKids(i) {
-      var n = 0;
-      var k;
-      for (k = 0; k < nodes.length; k++) if (nodes[k].parent === i) n++;
-      return n;
-    }
+    var MAX = 110;
+    var LINK = 1.05;
 
     function dist3(a, b) {
       var dx = a.x - b.x;
@@ -1501,86 +1493,94 @@
       return false;
     }
 
-    function addEdge(a, b, hot) {
-      if (a === b || hasEdge(a, b)) return;
-      edges.push({ a: a, b: b, flash: hot || 1, kind: hot ? "tree" : "mesh" });
-      pulses.push({ a: a, b: b, t: 0, life: 1 });
-    }
-
-    function placeChild(parent, slot, total) {
-      var gen = parent.gen + 1;
-      var ang;
-      var nx;
-      var ny;
-      var nz;
-      if (gen === 1) {
-        ang = slot * ((Math.PI * 2) / FRONTALS) + 0.2;
-        var radius = 1.15;
-        nx = Math.cos(ang) * radius;
-        ny = 0.15;
-        nz = Math.sin(ang) * radius;
-      } else {
-        ang = parent.ang + (slot - (total - 1) / 2) * 0.7 + (Math.random() - 0.5) * 0.25;
-        var step = 0.55 + Math.random() * 0.2;
-        nx = parent.x + Math.cos(ang) * step + (Math.random() - 0.5) * 0.18;
-        ny = parent.y + 0.52 + Math.random() * 0.12;
-        nz = parent.z + Math.sin(ang) * step + (Math.random() - 0.5) * 0.18;
-      }
-      return {
-        x: nx,
-        y: ny,
-        z: nz,
-        ang: ang,
-        gen: gen,
-        parent: nodes.indexOf(parent),
-        flash: 1,
-        hue: 0
-      };
-    }
-
-    function meshAround(idx) {
-      var n = nodes[idx];
-      var i;
-      for (i = 0; i < nodes.length; i++) {
-        if (i === idx) continue;
-        var d = dist3(n, nodes[i]);
-        if (d > 0.28 && d < 1.35 && Math.random() < 0.72) addEdge(idx, i, 0.9);
-      }
-    }
-
-    function addUnder(parentIdx) {
-      var parent = nodes[parentIdx];
-      if (!parent) return false;
-      var kids = countKids(parentIdx);
-      var maxKids = parent.gen === 0 ? FRONTALS : BRANCH;
-      if (kids >= maxKids || parent.gen >= MAX_GEN) return false;
-      var child = placeChild(parent, kids, maxKids);
-      nodes.push(child);
-      var idx = nodes.length - 1;
-      addEdge(parentIdx, idx, 1);
-      if (kids > 0 || parent.gen > 0) meshAround(idx);
+    function addEdge(a, b) {
+      if (a === b || hasEdge(a, b)) return false;
+      edges.push({ a: a, b: b, flash: 1 });
+      pulses.push({ a: a, b: b, t: 0 });
+      nodes[a].flash = Math.max(nodes[a].flash, 0.85);
+      nodes[b].flash = Math.max(nodes[b].flash, 0.85);
       return true;
     }
 
-    function pickGrow() {
-      var rootKids = countKids(0);
-      if (rootKids < FRONTALS) return 0;
-      var best = -1;
-      var bestScore = 1e9;
+    function randPoint(spread) {
+      var u = Math.random();
+      var v = Math.random();
+      var theta = 6.2832 * u;
+      var phi = Math.acos(2 * v - 1);
+      var r = Math.pow(Math.random(), 0.55) * spread;
+      return {
+        x: r * Math.sin(phi) * Math.cos(theta),
+        y: r * Math.cos(phi) * 0.72,
+        z: r * Math.sin(phi) * Math.sin(theta),
+        flash: 1,
+        born: performance.now()
+      };
+    }
+
+    function nearPoint(base, spread) {
+      var p = randPoint(spread * 0.55);
+      return {
+        x: base.x + p.x * 0.85,
+        y: base.y + p.y * 0.85,
+        z: base.z + p.z * 0.85,
+        flash: 1,
+        born: performance.now()
+      };
+    }
+
+    function linkNearest(idx, maxLinks) {
+      var list = [];
       var i;
       for (i = 0; i < nodes.length; i++) {
-        var n = nodes[i];
-        if (n.gen >= MAX_GEN) continue;
-        var kids = countKids(i);
-        var maxKids = n.gen === 0 ? FRONTALS : BRANCH;
-        if (kids >= maxKids) continue;
-        var score = n.gen * 35 + kids * 7 + i;
-        if (score < bestScore) {
-          bestScore = score;
-          best = i;
+        if (i === idx) continue;
+        list.push({ i: i, d: dist3(nodes[idx], nodes[i]) });
+      }
+      list.sort(function (a, b) { return a.d - b.d; });
+      var made = 0;
+      for (i = 0; i < list.length && made < maxLinks; i++) {
+        if (list[i].d > 0.18 && list[i].d < LINK && addEdge(idx, list[i].i)) made++;
+      }
+      return made;
+    }
+
+    function spawnNode() {
+      var p;
+      if (!nodes.length) p = { x: 0, y: 0, z: 0, flash: 1, born: performance.now() };
+      else if (nodes.length < 8) p = randPoint(0.55 + nodes.length * 0.08);
+      else {
+        var base = nodes[Math.floor(Math.random() * nodes.length)];
+        p = nearPoint(base, 0.7 + Math.min(1.2, nodes.length * 0.012));
+      }
+      nodes.push(p);
+      var idx = nodes.length - 1;
+      linkNearest(idx, nodes.length < 12 ? 2 : 3);
+      return idx;
+    }
+
+    function dropOldestLeaf() {
+      if (nodes.length < 20) return;
+      var cut = -1;
+      var oldest = Infinity;
+      var i;
+      for (i = 0; i < nodes.length; i++) {
+        var deg = 0;
+        var e;
+        for (e = 0; e < edges.length; e++) if (edges[e].a === i || edges[e].b === i) deg++;
+        if (deg <= 2 && nodes[i].born < oldest) {
+          oldest = nodes[i].born;
+          cut = i;
         }
       }
-      return best;
+      if (cut < 0) cut = 0;
+      edges = edges.filter(function (e) { return e.a !== cut && e.b !== cut; });
+      edges.forEach(function (e) {
+        if (e.a > cut) e.a--;
+        if (e.b > cut) e.b--;
+      });
+      pulses = pulses.filter(function (p) { return p.a !== cut && p.b !== cut; }).map(function (p) {
+        return { a: p.a > cut ? p.a - 1 : p.a, b: p.b > cut ? p.b - 1 : p.b, t: p.t };
+      });
+      nodes.splice(cut, 1);
     }
 
     function project(nx, ny, nz) {
@@ -1588,32 +1588,38 @@
       var s = Math.sin(spin);
       var x1 = nx * c - nz * s;
       var z1 = nx * s + nz * c;
-      var y1 = ny;
-      var pitch = 0.48 + Math.sin(tilt) * 0.08;
+      var y1 = ny + Math.sin(bob + nx * 1.4) * 0.04;
+      var pitch = 0.55;
       var cp = Math.cos(pitch);
       var sp = Math.sin(pitch);
       var ry = y1 * cp - z1 * sp;
       var rz = y1 * sp + z1 * cp;
       var rx = x1;
-      var persp = 3.2 / (3.2 + rz);
-      var scale = Math.min(viewW, viewH) * 0.4;
+      var persp = 3.6 / (3.6 + rz);
+      var scale = Math.min(viewW, viewH) * 0.48;
       return {
         x: viewW * 0.5 + rx * scale * persp,
-        y: viewH * 0.5 + ry * scale * persp,
+        y: viewH * 0.52 + ry * scale * persp,
         z: rz,
         p: persp
       };
     }
 
-    function tone(n, p) {
-      var t = (n.x + 1.6) / 3.2;
-      var r = Math.round(160 + t * 60 + (1 - t) * 40);
-      var g = Math.round(90 + t * 140);
-      var b = Math.round(210 - t * 90 + p * 30);
+    function tone(n) {
+      var t = (n.x + 1.8) / 3.6;
+      var u = (n.y + 1.2) / 2.4;
+      var r = Math.round(120 + t * 90 + (1 - u) * 50);
+      var g = Math.round(70 + t * 150 + u * 40);
+      var b = Math.round(200 - t * 120 + (1 - u) * 40);
       return [r, g, b];
     }
 
-    nodes.push({ x: 0, y: -0.95, z: 0, ang: 0, gen: 0, parent: -1, flash: 0.9, hue: 0 });
+    spawnNode();
+    if (reduce) {
+      while (nodes.length < 42) spawnNode();
+      var ri;
+      for (ri = 0; ri < nodes.length; ri++) linkNearest(ri, 3);
+    }
 
     function tick() {
       if (!document.getElementById("net")) { stopNet(); return; }
@@ -1631,65 +1637,33 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       if (!reduce) {
-        spin += 0.0088;
-        tilt += 0.004;
-      }
-      if (reduce && nodes.length < 16) {
-        while (nodes.length < 16) {
-          var g = pickGrow();
-          if (g < 0 || !addUnder(g)) break;
-        }
+        spin += 0.0075;
+        bob += 0.012;
       }
       wait++;
-      if (!reduce && wait % 36 === 0 && nodes.length > 3) {
-        var ma = Math.floor(Math.random() * nodes.length);
-        var mb = Math.floor(Math.random() * nodes.length);
-        if (ma !== mb && dist3(nodes[ma], nodes[mb]) < 1.25) addEdge(ma, mb, 0.75);
-      }
-      if (!reduce && wait > (countKids(0) < FRONTALS ? 40 : 58)) {
-        wait = 0;
-        var target = pickGrow();
-        if (target >= 0) addUnder(target);
-        else if (Math.random() < 0.7 && nodes.length > 4) {
-          var a = 1 + Math.floor(Math.random() * (nodes.length - 1));
-          var b = 1 + Math.floor(Math.random() * (nodes.length - 1));
-          if (a !== b && dist3(nodes[a], nodes[b]) < 1.35) addEdge(a, b, 0.9);
-        } else {
-          var deep = -1;
-          var di;
-          for (di = nodes.length - 1; di > 0; di--) if (countKids(di) === 0 && nodes[di].gen >= 3) { deep = di; break; }
-          if (deep > 0) {
-            edges = edges.filter(function (e) { return e.a !== deep && e.b !== deep; });
-            edges.forEach(function (e) {
-              if (e.a > deep) e.a--;
-              if (e.b > deep) e.b--;
-            });
-            nodes.splice(deep, 1);
-            var j;
-            for (j = 0; j < nodes.length; j++) if (nodes[j].parent >= deep) nodes[j].parent--;
+      if (!reduce) {
+        if (wait % 12 === 0) {
+          if (nodes.length < MAX) spawnNode();
+          else {
+            dropOldestLeaf();
+            spawnNode();
           }
-          target = pickGrow();
-          if (target >= 0) addUnder(target);
         }
-        if (nodes.length > 48) {
-          var cut = -1;
-          var ci;
-          for (ci = 1; ci < nodes.length; ci++) if (countKids(ci) === 0 && nodes[ci].gen >= 2) { cut = ci; break; }
-          if (cut > 0) {
-            edges = edges.filter(function (e) { return e.a !== cut && e.b !== cut; });
-            edges.forEach(function (e) {
-              if (e.a > cut) e.a--;
-              if (e.b > cut) e.b--;
-            });
-            nodes.splice(cut, 1);
-            for (ci = 0; ci < nodes.length; ci++) if (nodes[ci].parent >= cut) nodes[ci].parent--;
-          }
+        if (wait % 8 === 0 && nodes.length > 4) {
+          var a = Math.floor(Math.random() * nodes.length);
+          var b = Math.floor(Math.random() * nodes.length);
+          if (a !== b && dist3(nodes[a], nodes[b]) < LINK * 1.15) addEdge(a, b);
+        }
+        if (wait % 29 === 0 && nodes.length > 8) {
+          var c = Math.floor(Math.random() * nodes.length);
+          linkNearest(c, 2);
         }
       }
 
       ctx.clearRect(0, 0, viewW, viewH);
-      var fog = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.55);
-      fog.addColorStop(0, "rgba(40, 90, 110, 0.12)");
+      var fog = ctx.createRadialGradient(viewW * 0.5, viewH * 0.55, 10, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.62);
+      fog.addColorStop(0, "rgba(30, 70, 110, 0.18)");
+      fog.addColorStop(0.45, "rgba(90, 40, 120, 0.08)");
       fog.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = fog;
       ctx.fillRect(0, 0, viewW, viewH);
@@ -1697,36 +1671,34 @@
       var pts = [];
       var i;
       for (i = 0; i < nodes.length; i++) {
-        var n = nodes[i];
-        if (!reduce) n.flash *= 0.985;
-        pts.push({ n: n, p: project(n.x, n.y, n.z), i: i });
+        if (!reduce) nodes[i].flash *= 0.978;
+        pts.push({ n: nodes[i], p: project(nodes[i].x, nodes[i].y, nodes[i].z), i: i });
       }
 
       var drawn = [];
       for (i = 0; i < edges.length; i++) {
         var e = edges[i];
-        if (!reduce) e.flash *= 0.992;
+        if (!reduce) e.flash *= 0.99;
         if (!pts[e.a] || !pts[e.b]) continue;
         drawn.push({
           a: pts[e.a].p,
           b: pts[e.b].p,
           na: pts[e.a].n,
-          nb: pts[e.b].n,
-          hot: Math.max(0.12, e.flash),
+          hot: Math.max(0.14, e.flash),
           z: (pts[e.a].p.z + pts[e.b].p.z) * 0.5
         });
       }
       drawn.sort(function (a, b) { return a.z - b.z; });
       for (i = 0; i < drawn.length; i++) {
         var L = drawn[i];
-        var midP = (L.a.p + L.b.p) * 0.5;
-        var rgb = tone(L.na, midP);
-        var alpha = (0.22 + L.hot * 0.6) * Math.min(1, Math.min(L.a.p, L.b.p) + 0.25);
+        var rgb = tone(L.na);
+        var depth = Math.min(L.a.p, L.b.p);
+        var alpha = (0.18 + L.hot * 0.55) * (0.35 + depth * 0.65);
         ctx.save();
         ctx.strokeStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
-        ctx.lineWidth = 0.9 + L.hot * 1.6;
-        ctx.shadowColor = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (0.25 + L.hot * 0.5) + ")";
-        ctx.shadowBlur = 8 + L.hot * 10;
+        ctx.lineWidth = 0.65 + L.hot * 1.15;
+        ctx.shadowColor = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (0.2 + L.hot * 0.45) + ")";
+        ctx.shadowBlur = 6 + L.hot * 8;
         ctx.beginPath();
         ctx.moveTo(L.a.x, L.a.y);
         ctx.lineTo(L.b.x, L.b.y);
@@ -1737,7 +1709,7 @@
       if (!reduce) {
         for (i = pulses.length - 1; i >= 0; i--) {
           var pu = pulses[i];
-          pu.t += 0.028;
+          pu.t += 0.03;
           if (pu.t > 1 || !pts[pu.a] || !pts[pu.b]) {
             pulses.splice(i, 1);
             continue;
@@ -1747,11 +1719,11 @@
           var px = pa.x + (pb.x - pa.x) * pu.t;
           var py = pa.y + (pb.y - pa.y) * pu.t;
           ctx.save();
-          ctx.fillStyle = "rgba(255,255,255," + (0.85 * (1 - pu.t)) + ")";
-          ctx.shadowColor = "rgba(180,255,240,0.9)";
-          ctx.shadowBlur = 14;
+          ctx.fillStyle = "rgba(255,255,255," + (0.9 * (1 - pu.t)) + ")";
+          ctx.shadowColor = "rgba(200,255,255,0.95)";
+          ctx.shadowBlur = 16;
           ctx.beginPath();
-          ctx.arc(px, py, 2.2 + (1 - pu.t) * 2, 0, 6.2832);
+          ctx.arc(px, py, 1.8 + (1 - pu.t) * 2.4, 0, 6.2832);
           ctx.fill();
           ctx.restore();
         }
@@ -1760,22 +1732,22 @@
       pts.sort(function (a, b) { return a.p.z - b.p.z; });
       for (i = 0; i < pts.length; i++) {
         var item = pts[i];
-        var rgbN = tone(item.n, item.p.p);
-        var hot = item.i === 0 ? 0.95 : Math.max(0.2, item.n.flash);
-        var r = (item.i === 0 ? 4.2 : 2.1 + (1 - item.n.gen * 0.18)) * item.p.p;
-        var alpha = 0.35 + item.p.p * 0.65;
+        var rgbN = tone(item.n);
+        var hot = Math.max(0.18, item.n.flash);
+        var r = (1.6 + hot * 1.4) * item.p.p;
+        var alpha = 0.25 + item.p.p * 0.75;
         ctx.save();
         ctx.globalAlpha = alpha;
-        var glow = ctx.createRadialGradient(item.p.x, item.p.y, 0, item.p.x, item.p.y, r * 4.5);
-        glow.addColorStop(0, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + "," + (0.35 + hot * 0.45) + ")");
+        var glow = ctx.createRadialGradient(item.p.x, item.p.y, 0, item.p.x, item.p.y, r * 5);
+        glow.addColorStop(0, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + "," + (0.4 + hot * 0.4) + ")");
         glow.addColorStop(1, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + ",0)");
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(item.p.x, item.p.y, r * 4.5, 0, 6.2832);
+        ctx.arc(item.p.x, item.p.y, r * 5, 0, 6.2832);
         ctx.fill();
-        ctx.fillStyle = hot > 0.55 ? "#ffffff" : "rgb(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + ")";
-        ctx.shadowColor = "rgba(255,255,255,0.8)";
-        ctx.shadowBlur = 6 + hot * 10;
+        ctx.fillStyle = hot > 0.5 ? "#ffffff" : "rgb(" + Math.min(255, rgbN[0] + 40) + "," + Math.min(255, rgbN[1] + 40) + "," + Math.min(255, rgbN[2] + 20) + ")";
+        ctx.shadowColor = "rgba(255,255,255,0.75)";
+        ctx.shadowBlur = 5 + hot * 9;
         ctx.beginPath();
         ctx.arc(item.p.x, item.p.y, r, 0, 6.2832);
         ctx.fill();
