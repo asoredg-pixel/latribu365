@@ -2195,7 +2195,7 @@
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
-      + '<div class="gate-foot"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + "</span></p></div>"
+      + '<div class="gate-foot"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong></p></div>"
       + '<div class="pin-sheet" id="pin-sheet" hidden>'
       + '<div class="pin-card" role="dialog" aria-label="Clave de acceso">'
       + '<p class="pin-title">Clave de acceso</p>'
