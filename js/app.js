@@ -12,6 +12,7 @@
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
+  var rimFrame = 0;
   var COUNTRIES = [
     { id: "AR", name: "Argentina", currency: "ARS" },
     { id: "BO", name: "Bolivia", currency: "BOB" },
@@ -1456,7 +1457,196 @@
 
   function stopNet() {
     if (netFrame) cancelAnimationFrame(netFrame);
+    if (rimFrame) cancelAnimationFrame(rimFrame);
     netFrame = 0;
+    rimFrame = 0;
+  }
+
+
+  function startRim() {
+    if (rimFrame) cancelAnimationFrame(rimFrame);
+    rimFrame = 0;
+    var canvas = document.getElementById("rim");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var particles = [];
+    var sparks = [];
+    var t = 0;
+    var sizedW = 0;
+    var sizedH = 0;
+    var viewW = 320;
+    var viewH = 240;
+    var pad = 10;
+
+    function perimeter(w, h) {
+      var rw = Math.max(40, w - pad * 2);
+      var rh = Math.max(40, h - pad * 2);
+      return 2 * (rw + rh);
+    }
+
+    function pointOnEdge(u, w, h) {
+      var rw = Math.max(40, w - pad * 2);
+      var rh = Math.max(40, h - pad * 2);
+      var len = 2 * (rw + rh);
+      var d = ((u % 1) + 1) % 1 * len;
+      var x0 = pad;
+      var y0 = pad;
+      if (d < rw) return { x: x0 + d, y: y0, nx: 0, ny: -1 };
+      d -= rw;
+      if (d < rh) return { x: x0 + rw, y: y0 + d, nx: 1, ny: 0 };
+      d -= rh;
+      if (d < rw) return { x: x0 + rw - d, y: y0 + rh, nx: 0, ny: 1 };
+      d -= rw;
+      return { x: x0, y: y0 + rh - d, nx: -1, ny: 0 };
+    }
+
+    function seed() {
+      particles = [];
+      var i;
+      var count = Math.min(160, Math.floor(perimeter(viewW, viewH) / 9));
+      for (i = 0; i < count; i++) {
+        particles.push({
+          u: i / count,
+          speed: 0.00035 + Math.random() * 0.00055,
+          size: 1.2 + Math.random() * 2.4,
+          bright: 0.45 + Math.random() * 0.55,
+          wobble: Math.random() * 6.28
+        });
+      }
+    }
+
+    function tick() {
+      if (!document.getElementById("rim")) { rimFrame = 0; return; }
+      var box = canvas.parentElement.getBoundingClientRect();
+      var w = Math.max(280, Math.floor(box.width));
+      var h = Math.max(220, Math.floor(box.height));
+      viewW = w;
+      viewH = h;
+      if (sizedW !== w || sizedH !== h) {
+        sizedW = w;
+        sizedH = h;
+        var dpr = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 2) / 2));
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        seed();
+      }
+      t += 0.016;
+      if (!reduce) {
+        var i;
+        for (i = 0; i < particles.length; i++) {
+          particles[i].u += particles[i].speed;
+          if (particles[i].u > 1) particles[i].u -= 1;
+        }
+        if (Math.random() < 0.35) {
+          var u = Math.random();
+          var p = pointOnEdge(u, w, h);
+          sparks.push({
+            x: p.x,
+            y: p.y,
+            vx: p.nx * (0.4 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.4,
+            vy: p.ny * (0.4 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.4,
+            life: 1,
+            size: 1 + Math.random() * 2.2
+          });
+        }
+      }
+
+      ctx.clearRect(0, 0, w, h);
+
+      // soft fire halo along the frame
+      var g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, "rgba(255,170,40,0)");
+      g.addColorStop(0.5, "rgba(255,200,80,0.12)");
+      g.addColorStop(1, "rgba(255,170,40,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, 18);
+      ctx.fillRect(0, h - 18, w, 18);
+      var g2 = ctx.createLinearGradient(0, 0, 0, h);
+      g2.addColorStop(0, "rgba(255,170,40,0)");
+      g2.addColorStop(0.5, "rgba(255,190,70,0.1)");
+      g2.addColorStop(1, "rgba(255,170,40,0)");
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, 18, h);
+      ctx.fillRect(w - 18, 0, 18, h);
+
+      // energy ribbon
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 210, 110, 0.28)";
+      ctx.lineWidth = 3;
+      ctx.shadowColor = "rgba(255, 180, 40, 0.85)";
+      ctx.shadowBlur = 18;
+      var rr = Math.min(36, w * 0.04);
+      function strokeFrame(lineW, color, blur) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineW;
+        ctx.shadowColor = "rgba(255, 180, 40, 0.85)";
+        ctx.shadowBlur = blur;
+        ctx.beginPath();
+        ctx.moveTo(pad + rr, pad);
+        ctx.lineTo(w - pad - rr, pad);
+        ctx.quadraticCurveTo(w - pad, pad, w - pad, pad + rr);
+        ctx.lineTo(w - pad, h - pad - rr);
+        ctx.quadraticCurveTo(w - pad, h - pad, w - pad - rr, h - pad);
+        ctx.lineTo(pad + rr, h - pad);
+        ctx.quadraticCurveTo(pad, h - pad, pad, h - pad - rr);
+        ctx.lineTo(pad, pad + rr);
+        ctx.quadraticCurveTo(pad, pad, pad + rr, pad);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      strokeFrame(3, "rgba(255, 210, 110, 0.28)", 18);
+      strokeFrame(1.2, "rgba(255, 245, 200, 0.55)", 8);
+      ctx.restore();
+
+      // traveling particles on border
+      var i;
+      for (i = 0; i < particles.length; i++) {
+        var part = particles[i];
+        var pt = pointOnEdge(part.u + Math.sin(t * 2 + part.wobble) * 0.002, w, h);
+        var pulse = 0.65 + Math.sin(t * 3 + part.wobble) * 0.35;
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 236, 170, " + (part.bright * pulse) + ")";
+        ctx.shadowColor = "rgba(255, 170, 40, 0.95)";
+        ctx.shadowBlur = 12 + part.size * 3;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, part.size * pulse, 0, 6.2832);
+        ctx.fill();
+        // short trail
+        var back = pointOnEdge(part.u - 0.012, w, h);
+        ctx.strokeStyle = "rgba(255, 210, 120, " + (0.25 * part.bright) + ")";
+        ctx.lineWidth = Math.max(1, part.size * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(back.x, back.y);
+        ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (i = sparks.length - 1; i >= 0; i--) {
+        var s = sparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.life -= 0.02;
+        if (s.life <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = s.life;
+        ctx.fillStyle = "#fff3c4";
+        ctx.shadowColor = "#ffb000";
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size * s.life, 0, 6.2832);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (!reduce) rimFrame = requestAnimationFrame(tick);
+    }
+    tick();
   }
 
   function startNet() {
@@ -1596,7 +1786,7 @@
       var rz = y1 * sp + z1 * cp;
       var rx = x1;
       var persp = 3.6 / (3.6 + rz);
-      var scale = Math.min(viewW, viewH) * 0.48;
+      var scale = Math.min(viewW, viewH) * 0.55;
       return {
         x: viewW * 0.5 + rx * scale * persp,
         y: viewH * 0.52 + ry * scale * persp,
@@ -1803,9 +1993,20 @@
     }
     if (!ui.phrase) ui.phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     var spoken = ui.phraseTyped ? esc(ui.phrase.line) : "";
-    var art = '<canvas id="net" aria-hidden="true"></canvas><div class="net-quote"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + '</strong><span>' + esc(ui.phrase.book) + '</span></p></div>';
-    return '<div class="gate"><div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art">' + moteField() + art + '</section><section class="gate-panel"><div class="gate-logo"><span class="core-mark logo-flame">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>El futuro que sueñas se construye aquí cada día.</h1><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button></section></div>';
+    return '<div class="gate fire-gate">'
+      + '<canvas id="rim" class="gate-rim" aria-hidden="true"></canvas>'
+      + '<canvas id="net" aria-hidden="true"></canvas>'
+      + moteField()
+      + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
+      + '<div class="gate-hero">'
+      + '<div class="gate-logo"><span class="core-mark logo-flame">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div>'
+      + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
+      + '<button type="button" class="btn enter" data-act="welcome-enter">Ingresar</button>'
+      + "</div>"
+      + '<div class="gate-foot"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + "</span></p></div>"
+      + "</div>";
   }
+
   function modalHtml() {
     if (!modal) return "";
     return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + '</h3><p>' + esc(modal.text) + '</p><div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
@@ -1873,6 +2074,7 @@
       app.innerHTML = welcomeScreen();
       typePhrase();
       startNet();
+      startRim();
       return;
     }
     var r = route();
