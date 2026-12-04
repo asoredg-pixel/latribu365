@@ -297,11 +297,21 @@
     db.settings.ownerCountry = db.settings.ownerCountry || "";
     if (!db.settings.country) db.settings.country = "CO";
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
+    db.clients.forEach(function (c) {
+      if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
+      if (c.shortName === "Casa") c.shortName = "Hogar";
+    });
+    db.sales.forEach(function (s) {
+      if (s.client === "Nosotros (casa)") s.client = L.HOUSE;
+    });
+    db.payments.forEach(function (p) {
+      if (p.client === "Nosotros (casa)") p.client = L.HOUSE;
+    });
     if (!db.clients.some(function (c) { return c.name === L.HOUSE; })) {
       db.clients.push({
         id: L.uid("c"),
         name: L.HOUSE,
-        shortName: "Casa",
+        shortName: "Hogar",
         number: "",
         address: "",
         phone: "",
@@ -605,7 +615,7 @@
     render();
   }
   function clientLabel(name) {
-    return name === L.HOUSE ? "Casa" : name;
+    return name === L.HOUSE ? "Hogar" : name;
   }
   function unitCharge(prod, client) {
     if (!prod) return 0;
@@ -1006,7 +1016,7 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de la casa", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
       picker: "Elegir",
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
@@ -1129,7 +1139,7 @@
   }
 
   function viewRegister() {
-    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Usamos en casa</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button></div></section>';
+    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Hogar</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button></div></section>';
   }
 
   function movements() {
@@ -1167,7 +1177,7 @@
     var rows = movements().filter(function (m) {
       if (filter === "Todo") return true;
       if (filter === "Personal") return m.kind.indexOf("personal") >= 0;
-      if (filter === "Pagos") return m.kind === "Pago" || m.kind === "Abono de la casa";
+      if (filter === "Pagos") return m.kind === "Pago";
       if (filter === "Compras") return m.bucket === "purchases";
       return m.kind === map[filter];
     });
@@ -1183,7 +1193,7 @@
     var sources = (db.sources || []).map(function (f) {
       return '<div class="kv"><span>' + esc(f.name) + "</span><strong>" + money(f.amount) + "</strong></div>";
     }).join("");
-    return '<section class="screen"><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>La casa debe</span><b>' + money(s.houseDue) + "</b></article></div><section class=\"card\"><h3>Dinero personal</h3><div class=\"kv\"><span>Efectivo</span><strong>" + money(p.cash) + "</strong></div><div class=\"kv\"><span>Nequi personal</span><strong>" + money(p.nequi) + "</strong></div><div class=\"kv\"><span>Banco</span><strong>" + money(p.bank) + "</strong></div><p class=\"help\">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p><button class=\"btn primary\" data-act=\"form\" data-kind=\"personal\">Anotar gasto o ingreso</button></section><section class=\"card list-card\"><h3>Deudas</h3>" + (debts || '<p class="help">No hay deudas anotadas.</p>') + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p><button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section><section class="card"><h3>De dónde salió la inversión</h3>' + sources + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section><section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button><button class="more" data-act="form" data-kind="pago" data-client="Nosotros (casa)">Abono de la casa al negocio</button><button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
+    return '<section class="screen"><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Hogar debe</span><b>' + money(s.houseDue) + "</b></article></div><section class=\"card\"><h3>Dinero personal</h3><div class=\"kv\"><span>Efectivo</span><strong>" + money(p.cash) + "</strong></div><div class=\"kv\"><span>Nequi personal</span><strong>" + money(p.nequi) + "</strong></div><div class=\"kv\"><span>Banco</span><strong>" + money(p.bank) + "</strong></div><p class=\"help\">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p><button class=\"btn primary\" data-act=\"form\" data-kind=\"personal\">Anotar gasto o ingreso</button></section><section class=\"card list-card\"><h3>Deudas</h3>" + (debts || '<p class="help">No hay deudas anotadas.</p>') + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p><button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section><section class="card"><h3>De dónde salió la inversión</h3>' + sources + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section><section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button><button class="more" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button><button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
   }
 
   function viewInventory() {
@@ -1616,7 +1626,7 @@
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente o Casa") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
       var buyProd = findProduct(draft.product);
@@ -1633,7 +1643,7 @@
       var stockCasaNote = draft.product
         ? (stockCasa <= 0 ? '<p class="err">Sin stock para consumir.</p>' : '<p class="help">En bodega: ' + trimNum(stockCasa) + ".</p>")
         : "";
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">La casa quedará debiendo</span><b>' + money(owe) + "</b></div>";
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">Hogar quedará debiendo</span><b>' + money(owe) + "</b></div>";
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Nequi", "Banco"]) + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "deuda") {
@@ -2552,7 +2562,7 @@
   function ensureClient(name) {
     if (!name) return;
     if (db.clients.some(function (c) { return c.name === name; })) return;
-    var short = name === L.HOUSE ? "Casa" : name.split(" ")[0];
+    var short = name === L.HOUSE ? "Hogar" : name.split(" ")[0];
     db.clients.push({ id: L.uid("c"), name: name, shortName: short, promise: "", legacy: false });
   }
   function ensureProduct(name) {
@@ -2723,7 +2733,7 @@
         costUnit: rec.unit, dealerUnit: dealer,
         note: d.note || "", by: person(), legacy: false,
       });
-      afterSave("Consumo guardado. Casa quedó debiendo a precio Te sale.");
+      afterSave("Consumo guardado. Hogar quedó debiendo.");
     } else if (d.kind === "personal") {
       var amt = parseMoney(d.amount);
       if (!(amt > 0)) return fail("Escribe el valor.");

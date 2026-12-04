@@ -2,7 +2,14 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.AvanzaLogic = factory();
 })(typeof self !== "undefined" ? self : this, function () {
-  var HOUSE = "Nosotros (casa)";
+  var HOUSE = "Hogar";
+  var LEGACY_HOUSE = "Nosotros (casa)";
+  function isHouseName(name) {
+    return name === HOUSE || name === LEGACY_HOUSE;
+  }
+  function normalizeClient(name) {
+    return isHouseName(name) ? HOUSE : name;
+  }
 
   function num(v) {
     var n = Number(v);
@@ -171,8 +178,9 @@
       return map[name];
     }
     (db.clients || []).forEach(function (c) {
-      var r = row(c.name);
-      r.shortName = c.shortName || c.name;
+      var nm = normalizeClient(c.name);
+      var r = row(nm);
+      r.shortName = c.shortName || nm;
       r.promise = c.promise || "";
       r.phone = c.phone || "";
       r.address = c.address || "";
@@ -181,13 +189,18 @@
     });
     db.sales.forEach(function (s) {
       if (!s.client) return;
-      var r = row(s.client);
+      var r = row(normalizeClient(s.client));
       r.sold += num(s.total);
       if (s.date && (!r.first || s.date < r.first)) r.first = s.date;
     });
+    db.consumption.forEach(function (c) {
+      var r = row(HOUSE);
+      r.sold += num(c.dealerUnit) * num(c.qty);
+      if (c.date && (!r.first || c.date < r.first)) r.first = c.date;
+    });
     db.payments.forEach(function (p) {
       if (!p.client) return;
-      var r = row(p.client);
+      var r = row(normalizeClient(p.client));
       r.paid += num(p.amount);
     });
     return Object.keys(map).map(function (n) {
@@ -206,7 +219,7 @@
     var lead = num(db.settings.reorderLeadDays) || 5;
     var latest = {};
     db.sales.forEach(function (s) {
-      if (!s.date || !s.product) return;
+      if (!s.date || !s.product || isHouseName(s.client)) return;
       var prod = prods[s.product];
       var perUnit = prod && prod.durationDays ? num(prod.durationDays) : 0;
       if (!perUnit) return;
@@ -273,7 +286,7 @@
     var net = gross - shipping + consumoPay - consumoCost - ajustes;
     var collected = sum(payments, function (p) { return num(p.amount); });
     var receivable = sold - collected;
-    var housePaid = sum(payments.filter(function (p) { return p.client === HOUSE; }), function (p) { return num(p.amount); });
+    var housePaid = sum(payments.filter(function (p) { return isHouseName(p.client); }), function (p) { return num(p.amount); });
     var houseDue = consumoPay - housePaid;
 
     var cashIn = { Efectivo: 0, Nequi: 0 };
@@ -295,7 +308,7 @@
     var where = [
       { key: "bodega", label: "En bodega", value: stockValue },
       { key: "vendido", label: "Costo de lo vendido", value: cogs },
-      { key: "casa", label: "Consumo de la casa", value: consumoCost },
+      { key: "hogar", label: "Consumo de hogar", value: consumoCost },
       { key: "envio", label: "Envíos", value: shipping },
     ];
     var whereTotal = sum(where, function (w) { return w.value; });
