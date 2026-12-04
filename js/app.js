@@ -2069,7 +2069,15 @@
   });
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    navigator.serviceWorker.register("sw.js").then(function (reg) {
+      reg.update();
+    }).catch(function () {});
+    var refreshed = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (refreshed) return;
+      refreshed = true;
+      location.reload();
+    });
   }
 
   window.addEventListener("avanza-auth", function (ev) {

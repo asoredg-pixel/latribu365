@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v19";
+var CACHE = "latribu365-v20";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (event) {
@@ -17,7 +17,7 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(event.request.url);
   if (url.pathname.indexOf("/api/") === 0) return;
   event.respondWith(
-    fetch(event.request).then(function (res) {
+    fetch(event.request, { cache: "no-store" }).then(function (res) {
       var copy = res.clone();
       caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
       return res;
