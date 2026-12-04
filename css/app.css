@@ -615,6 +615,32 @@ textarea.input { min-height: 90px; resize: vertical; }
 }
 .drawer-link b { font-size: .95rem; }
 
+.sale-line { padding-top: 10px; }
+.sale-line-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.sale-line-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+}
+.sale-line-meta small {
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.35;
+}
+.sale-line-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.sale-pick { margin-bottom: 0; }
+
 .biz {
   width: 100%; display: flex; gap: 12px; align-items: center; text-align: left;
   background: #fff; border: 0; border-radius: 16px; padding: 12px; margin-bottom: 10px;

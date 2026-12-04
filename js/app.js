@@ -624,6 +624,193 @@
       return String(a.name || "").localeCompare(String(b.name || ""), "es");
     });
   }
+  function createSaleLine(base) {
+    var line = {
+      id: L.uid("sl"),
+      product: "",
+      qty: "1",
+      unitPrice: "",
+      total: "",
+      note: "",
+    };
+    if (base) Object.assign(line, base);
+    return line;
+  }
+  function saleLines() {
+    if (!draft || draft.kind !== "venta") return [];
+    draft.saleLines = draft.saleLines || [createSaleLine()];
+    return draft.saleLines;
+  }
+  function lineStockRemaining(product, lineIndex) {
+    if (!product) return 0;
+    var base = productStock(product);
+    var lines = saleLines();
+    var used = 0;
+    for (var i = 0; i < lines.length; i++) {
+      if (i === lineIndex) continue;
+      if (lines[i].product !== product) continue;
+      used += parseMoney(lines[i].qty);
+    }
+    return base - used;
+  }
+  function syncSaleLine(line, lineIndex) {
+    if (!line) return;
+    var prod = findProduct(line.product);
+    if (!prod) {
+      line.total = "";
+      return;
+    }
+    var qty = parseMoney(line.qty);
+    if (!(qty > 0)) qty = 1;
+    var unit = parseMoney(line.unitPrice);
+    if (!(unit > 0)) unit = unitCharge(prod, draft.client);
+    line.unitPrice = unit > 0 ? String(Math.round(unit)) : "";
+    line.total = unit > 0 ? String(Math.round(unit * qty)) : "";
+    var left = lineStockRemaining(line.product, lineIndex);
+    if (left < qty) line.qty = String(Math.max(0, left));
+  }
+  function saleTotals() {
+    var lines = saleLines();
+    var subtotal = 0;
+    for (var i = 0; i < lines.length; i++) subtotal += parseMoney(lines[i].total);
+    var abono = parseMoney(draft.abono);
+    if (abono < 0) abono = 0;
+    if (abono > subtotal) abono = subtotal;
+    var saldo = subtotal - abono;
+    return { subtotal: subtotal, abono: abono, saldo: saldo };
+  }
+  function linePhoto(productName) {
+    var prod = findProduct(productName) || {};
+    var letter = String(productName || "?").trim().charAt(0).toUpperCase();
+    return shot(prod.code, letter, false, prod.photo);
+  }
+  function saleLineCard(line, idx) {
+    var prod = findProduct(line.product);
+    var left = line.product ? lineStockRemaining(line.product, idx) : 0;
+    var hint = line.product
+      ? ("Stock disponible: " + trimNum(left))
+      : "Elige producto";
+    return '<article class="card sale-line"><div class="sale-line-head"><b>Producto ' + (idx + 1) + '</b><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
+      + '<button type="button" class="field pick sale-pick" data-act="picker" data-which="lineProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>"
+      + '<div class="sale-line-meta">' + (line.product ? linePhoto(line.product) : '<span class="ava">?</span>') + '<small>' + esc(hint) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
+      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="decimal" value="' + esc(line.qty || "1") + '"></label>'
+      + '<label class="field"><span>Precio venta</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="decimal" value="' + esc(line.unitPrice || "") + '"></label></div>'
+      + '<div class="kv"><span>Total línea</span><strong>' + money(parseMoney(line.total)) + "</strong></div></article>";
+  }
+  function statementRows(clientName) {
+    var rows = db.sales.filter(function (s) { return s.client === clientName; }).sort(function (a, b) {
+      return String(a.date || "").localeCompare(String(b.date || ""));
+    });
+    var list = rows.map(function (s) {
+      return { product: s.product, qty: L.num(s.qty), unit: L.num(s.qty) ? Math.round(L.num(s.total) / L.num(s.qty)) : 0, total: L.num(s.total), date: s.date };
+    });
+    var sold = 0;
+    for (var i = 0; i < list.length; i++) sold += list[i].total;
+    var paid = 0;
+    db.payments.forEach(function (p) { if (p.client === clientName) paid += L.num(p.amount); });
+    return { rows: list, sold: sold, paid: paid, due: Math.max(0, sold - paid) };
+  }
+  function drawStatementImage(clientName) {
+    var st = statementRows(clientName);
+    var canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1500;
+    var g = canvas.getContext("2d");
+    g.fillStyle = "#f6fbff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = "#153a6b";
+    g.fillRect(40, 40, 1000, 90);
+    g.fillStyle = "#fff";
+    g.font = "700 54px Segoe UI";
+    g.fillText("Estado de cuenta", 76, 98);
+    g.fillStyle = "#1a2332";
+    g.font = "700 46px Segoe UI";
+    g.fillText(clientLabel(clientName), 76, 186);
+    g.font = "600 30px Segoe UI";
+    g.fillText("Corte: " + L.formatLong(L.todayISO()), 76, 228);
+    g.fillStyle = "#153a6b";
+    g.fillRect(40, 250, 1000, 70);
+    g.fillStyle = "#fff";
+    g.font = "700 30px Segoe UI";
+    g.fillText("Producto", 64, 296);
+    g.fillText("Cant.", 620, 296);
+    g.fillText("Precio", 740, 296);
+    g.fillText("Valor", 915, 296);
+    var y = 340;
+    g.font = "500 29px Segoe UI";
+    st.rows.slice(-12).forEach(function (r) {
+      g.fillStyle = "#1a2332";
+      g.fillText(String(r.product).slice(0, 30), 64, y);
+      g.fillText(trimNum(r.qty), 628, y);
+      g.fillText(money(r.unit), 724, y);
+      g.fillText(money(r.total), 900, y);
+      g.strokeStyle = "#d9e3ef";
+      g.beginPath();
+      g.moveTo(40, y + 18);
+      g.lineTo(1040, y + 18);
+      g.stroke();
+      y += 56;
+    });
+    y += 26;
+    g.fillStyle = "#153a6b";
+    g.fillRect(40, y, 1000, 66);
+    g.fillStyle = "#fff";
+    g.font = "700 38px Segoe UI";
+    g.fillText("Resumen", 64, y + 44);
+    y += 94;
+    function row(label, value, color) {
+      g.fillStyle = "#1a2332";
+      g.font = "600 34px Segoe UI";
+      g.fillText(label, 64, y);
+      g.fillStyle = color || "#1a2332";
+      g.fillText(value, 820, y);
+      y += 56;
+    }
+    row("Total de la compra", money(st.sold));
+    row("Abonos", "− " + money(st.paid), "#2f8f5b");
+    g.fillStyle = "#dff2c7";
+    g.fillRect(40, y - 38, 1000, 66);
+    row("Saldo pendiente", money(st.due), "#0a2513");
+    g.fillStyle = "#153a6b";
+    g.font = "600 38px Segoe UI";
+    g.fillText("Gracias por tu confianza", 250, 1410);
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        resolve({ blob: blob, dataUrl: canvas.toDataURL("image/png"), due: st.due });
+      }, "image/png");
+    });
+  }
+  function shareStatement(clientName) {
+    if (!clientName || clientName === L.HOUSE) return;
+    toast("Generando estado de cuenta…");
+    drawStatementImage(clientName).then(function (pack) {
+      var file = null;
+      try {
+        if (pack.blob) file = new File([pack.blob], "estado-cuenta-" + clientName.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
+      } catch (e) {}
+      var text = "Hola " + clientName + ", te comparto tu estado de cuenta. Saldo pendiente: " + money(pack.due) + ". ¡Gracias por tu confianza!";
+      if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ title: "Estado de cuenta", text: text, files: [file] }).then(function () {
+          toast("Estado de cuenta listo para enviar.");
+        }).catch(function () {
+          toast("No se pudo compartir. Descargo la imagen para enviarla.");
+          var a0 = document.createElement("a");
+          a0.href = pack.dataUrl;
+          a0.download = "estado-cuenta-" + clientName + ".png";
+          a0.click();
+        });
+        return;
+      }
+      var a = document.createElement("a");
+      a.href = pack.dataUrl;
+      a.download = "estado-cuenta-" + clientName + ".png";
+      a.click();
+      var phone = clientPhone(clientName);
+      var wa = waUrl(phone, text);
+      if (wa) window.open(wa, "_blank", "noopener");
+      toast("Imagen generada. Enviala por WhatsApp.");
+    });
+  }
   function back() {
     ui.error = "";
     if (route().name === "catalog" && ui.catalogSearch) {
@@ -1165,7 +1352,7 @@
     var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
     }).join("");
-    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Datos del cliente</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"clientName\" value=\"" + esc(name) + "\"></label><label class=\"field\"><span>Número</span><input class=\"input\" id=\"clientNumber\" value=\"" + esc((raw && raw.number) || "") + "\" placeholder=\"Cédula o código\"></label><label class=\"field\"><span>Dirección</span><input class=\"input\" id=\"clientAddress\" value=\"" + esc((raw && raw.address) || "") + "\"></label><label class=\"field\"><span>Celular</span><input class=\"input\" id=\"clientPhone\" inputmode=\"tel\" value=\"" + esc((raw && raw.phone) || "") + "\" placeholder=\"300 000 0000\"></label><label class=\"field\"><span>Nombre corto para los mensajes</span><input class=\"input\" id=\"shortName\" value=\"" + esc((raw && raw.shortName) || c.shortName) + "\"></label><label class=\"field\"><span>Promesa de pago</span><input class=\"input\" id=\"promise\" value=\"" + esc((raw && raw.promise) || "") + "\" placeholder=\"Ej. paga el viernes\"></label><button class=\"btn ghost\" data-act=\"save-client\">Guardar</button><button class=\"btn primary\" data-act=\"form\" data-kind=\"pago\" data-client=\"" + esc(name) + "\">Registrar pago</button></section><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section>" + removeClient + "</section>";
+    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Datos del cliente</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"clientName\" value=\"" + esc(name) + "\"></label><label class=\"field\"><span>Número</span><input class=\"input\" id=\"clientNumber\" value=\"" + esc((raw && raw.number) || "") + "\" placeholder=\"Cédula o código\"></label><label class=\"field\"><span>Dirección</span><input class=\"input\" id=\"clientAddress\" value=\"" + esc((raw && raw.address) || "") + "\"></label><label class=\"field\"><span>Celular</span><input class=\"input\" id=\"clientPhone\" inputmode=\"tel\" value=\"" + esc((raw && raw.phone) || "") + "\" placeholder=\"300 000 0000\"></label><label class=\"field\"><span>Nombre corto para los mensajes</span><input class=\"input\" id=\"shortName\" value=\"" + esc((raw && raw.shortName) || c.shortName) + "\"></label><label class=\"field\"><span>Promesa de pago</span><input class=\"input\" id=\"promise\" value=\"" + esc((raw && raw.promise) || "") + "\" placeholder=\"Ej. paga el viernes\"></label><button class=\"btn ghost\" data-act=\"save-client\">Guardar</button><button class=\"btn primary\" data-act=\"form\" data-kind=\"pago\" data-client=\"" + esc(name) + "\">Registrar pago</button></section><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button><button class="btn primary" data-act="share-statement" data-client="' + esc(name) + '">Generar estado de cuenta</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section>" + removeClient + "</section>";
   }
 
   function viewAgenda() {
@@ -1294,6 +1481,8 @@
       kind: kind,
       date: L.todayISO(),
       qty: "1",
+      abono: "",
+      payMethod: "Nequi",
       method: "Nequi",
       type: "Producto",
       arrival: "Recibida",
@@ -1317,6 +1506,7 @@
     };
     if (preset) Object.assign(d, preset);
     if (kind === "personal" && !d.category) d.category = "Mercado";
+    if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
       var prod0 = findProduct(d.product);
       var unit0 = unitCharge(prod0, d.client);
@@ -1356,33 +1546,19 @@
     } else if (kind === "cliente") {
       body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
     } else if (kind === "venta") {
-      var cost = draft.product ? L.receivedCost(db, draft.product).unit : 0;
-      if (draft.costOverride) cost = parseMoney(draft.costOverride);
-      var profit = parseMoney(draft.total) - cost * (parseMoney(draft.qty) || 0);
-      var sold = findProduct(draft.product);
-      var useNote = "";
-      if (sold && sold.durationDays && draft.date) {
-        var useDays = Math.round(L.num(sold.durationDays) * (parseMoney(draft.qty) || 1));
-        var remind = L.addDays(draft.date, Math.max(useDays - (db.settings.reorderLeadDays || 5), 0));
-        useNote = '<p class="help">Dura cerca de ' + useDays + " días. El recordatorio de recompra queda para el " + esc(L.formatLong(remind)) + ".</p>";
-      }
-      var stockNow = draft.product ? productStock(draft.product) : null;
-      var stockNote = draft.product
-        ? (stockNow <= 0
-          ? '<p class="err">Sin stock. Registra una compra antes de vender.</p>'
-          : '<p class="help">En bodega: ' + trimNum(stockNow) + ". Solo aparecen productos con stock.</p>")
-        : '<p class="help">Solo se listan productos con unidades en bodega, primero los más vendidos.</p>';
-      var priceHint = "";
-      if (sold) {
-        var teSale = sold.suggestedPrice ? entrepreneurPrice(sold.suggestedPrice) : 0;
-        var publico = sold.suggestedPrice ? L.num(sold.suggestedPrice) : 0;
-        if (teSale || publico) {
-          priceHint = '<p class="help">Te sale ' + money(teSale) + " · Público " + money(publico)
-            + (draft.client === L.HOUSE ? ". Casa se cobra Te sale." : ". Sugerido al público; puedes cambiar el valor si la fiaste distinto.")
-            + "</p>";
-        }
-      }
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + priceHint + stockNote + '<p class="help">Si se fía, guarda la venta ahora y registra el pago después en Pago.</p><details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
+      var lines = saleLines();
+      for (var li = 0; li < lines.length; li++) syncSaleLine(lines[li], li);
+      var sums = saleTotals();
+      var lineCards = lines.map(function (line, idx) { return saleLineCard(line, idx); }).join("");
+      body = field("Fecha", "date", "text")
+        + pickButton("Cliente", "client", "Elegir cliente")
+        + '<p class="help">Puedes agregar varios productos. Solo salen con stock y primero los más vendidos.</p>'
+        + lineCards
+        + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
+        + '<label class="field"><span>Abono o pago recibido ahora</span><input class="input" data-field="abono" inputmode="decimal" value="' + esc(draft.abono || "") + '" placeholder="0"></label>'
+        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Nequi", "Ajuste"])
+        + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
+        + '<div class="preview"><span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p></div>';
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
@@ -1417,6 +1593,9 @@
 
   function viewPicker() {
     var which = route().which;
+    var linePick = /^lineProduct:(\d+)$/.exec(String(which || ""));
+    var lineIdx = linePick ? Number(linePick[1]) : -1;
+    var productPick = which === "product" || !!linePick;
     var q = (ui.q || "").toLowerCase();
     var rows = "";
     if (which === "client") {
@@ -1447,16 +1626,20 @@
       var selling = draft && (draft.kind === "venta" || draft.kind === "consumo");
       var buying = draft && draft.kind === "compra";
       var list = sortBySold(s.items).filter(function (it) {
-        if (selling && L.num(it.stock) <= 0) return false;
+        if (selling && productPick) {
+          var left = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
+          if (!(left > 0)) return false;
+        }
         var prod = findProduct(it.name) || {};
         var blob = (it.name + " " + (prod.code || "") + " " + (it.category || "")).toLowerCase();
         return !q || blob.indexOf(q) >= 0;
       });
       rows = list.map(function (it) {
         var prod = findProduct(it.name) || {};
+        var leftQty = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
         var stockBit = buying
           ? (it.status === "Sin compras" ? "Sin stock aún" : trimNum(it.stock) + " en bodega")
-          : trimNum(it.stock) + " en bodega";
+          : trimNum(leftQty) + " disponibles";
         var priceBit = "";
         if (prod.suggestedPrice) priceBit = "Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice);
         var detail = [prod.code, it.category, stockBit, priceBit].filter(Boolean).join(" · ");
@@ -2409,17 +2592,59 @@
       d._savedName = cname;
       afterSave("Cliente guardado. Ya puedes elegirlo en una venta.");
     } else if (d.kind === "venta") {
-      if (!d.client || !d.product) return fail("Elige cliente y producto.");
-      var qty = parseMoney(d.qty);
-      var total = parseMoney(d.total);
-      if (!(qty > 0) || !Number.isFinite(total)) return fail("Revisa cantidad y valor.");
-      var stockLeft = productStock(d.product);
-      if (stockLeft <= 0) return fail("Sin stock. Registra una compra antes de vender.");
-      if (qty > stockLeft) return fail("No hay suficiente stock. Solo hay " + trimNum(stockLeft) + " en bodega.");
+      if (!d.client) return fail("Elige el cliente.");
+      var lines = (d.saleLines || []).filter(function (line) { return line && line.product; });
+      if (!lines.length) return fail("Agrega al menos un producto.");
+      var subtotal = 0;
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        var qty = parseMoney(line.qty);
+        var unit = parseMoney(line.unitPrice);
+        if (!(qty > 0)) return fail("Revisa la cantidad del producto " + (i + 1) + ".");
+        if (!(unit >= 0)) return fail("Revisa el precio del producto " + (i + 1) + ".");
+        var left = lineStockRemaining(line.product, i);
+        if (left <= 0) return fail("Sin stock para " + line.product + ".");
+        if (qty > left) return fail("No hay suficiente stock para " + line.product + ". Solo hay " + trimNum(left) + ".");
+        var totalLine = Math.round(unit * qty);
+        line.total = String(totalLine);
+        subtotal += totalLine;
+      }
+      if (!(subtotal > 0)) return fail("La venta debe tener valor mayor a cero.");
       ensureClient(d.client);
-      var cost = d.costOverride ? parseMoney(d.costOverride) : L.receivedCost(db, d.product).unit;
-      db.sales.push({ id: L.uid("v"), date: d.date, client: d.client, product: d.product, qty: qty, total: total, costUnit: cost, note: d.note || "", by: person(), legacy: false });
-      afterSave("Venta guardada.");
+      lines.forEach(function (line) {
+        var qty = parseMoney(line.qty);
+        var totalLine = parseMoney(line.total);
+        var cost = L.receivedCost(db, line.product).unit;
+        db.sales.push({
+          id: L.uid("v"),
+          date: d.date,
+          client: d.client,
+          product: line.product,
+          qty: qty,
+          total: totalLine,
+          costUnit: cost,
+          note: [d.note, line.note].filter(Boolean).join(" · "),
+          by: person(),
+          legacy: false,
+        });
+      });
+      var paid = parseMoney(d.abono);
+      if (paid < 0) paid = 0;
+      if (paid > subtotal) paid = subtotal;
+      if (paid > 0) {
+        db.payments.push({
+          id: L.uid("g"),
+          date: d.date,
+          client: d.client,
+          amount: paid,
+          method: d.payMethod || "Nequi",
+          note: "Abono registrado con la venta",
+          by: person(),
+          legacy: false,
+        });
+      }
+      var due = subtotal - paid;
+      afterSave("Venta guardada. Total " + money(subtotal) + (due > 0 ? " · saldo " + money(due) + "." : " · pagada completa."));
     } else if (d.kind === "pago") {
       if (!d.client) return fail("Elige el cliente.");
       var amount = parseMoney(d.amount);
@@ -2488,10 +2713,7 @@
       draft = backDraft;
       if (kind === "producto") draft.product = savedName;
       if (kind === "cliente") draft.client = savedName;
-      if (draft.kind === "venta" && draft.product && !draft.totalTouched) {
-        var prod = findProduct(draft.product);
-        if (prod && prod.salePrice) draft.total = String(L.num(prod.salePrice) * (L.num(draft.qty) || 1));
-      }
+      if (draft.kind === "venta") fillSaleTotal(false);
       if (backStack.length && backStack[backStack.length - 1].name === "picker") backStack.pop();
       ui.q = "";
       persist();
@@ -2639,6 +2861,24 @@
       applyPick(t.dataset.value);
       return;
     }
+    if (act === "sale-line-add") {
+      if (!draft || draft.kind !== "venta") return;
+      saleLines().push(createSaleLine());
+      render();
+      return;
+    }
+    if (act === "sale-line-remove") {
+      if (!draft || draft.kind !== "venta") return;
+      var idxDrop = Number(t.dataset.line);
+      var linesDrop = saleLines();
+      if (linesDrop.length <= 1) {
+        toast("La venta debe tener al menos un producto.");
+        return;
+      }
+      linesDrop.splice(idxDrop, 1);
+      render();
+      return;
+    }
     if (act === "pick-new") {
       var input = document.getElementById("newName");
       var value = input ? input.value.trim() : "";
@@ -2664,6 +2904,10 @@
     if (act === "product") { push({ name: "product", product: t.dataset.name }); return; }
     if (act === "client") { push({ name: "client", client: t.dataset.name }); return; }
     if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
+    if (act === "share-statement") {
+      shareStatement(t.dataset.client);
+      return;
+    }
     if (act === "copy") {
       var text = t.dataset.text || "";
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2948,6 +3192,22 @@
 
   function applyPick(value) {
     var which = route().which;
+    var linePick = /^lineProduct:(\d+)$/.exec(String(which || ""));
+    if (linePick && draft && draft.kind === "venta") {
+      var idx = Number(linePick[1]);
+      var lines = saleLines();
+      var line = lines[idx];
+      if (!line) return;
+      if (lineStockRemaining(value, idx) <= 0) {
+        toast("Sin stock. Primero registra una compra.");
+        return;
+      }
+      line.product = value;
+      syncSaleLine(line, idx);
+      ui.q = "";
+      back();
+      return;
+    }
     if (which === "product" && draft && (draft.kind === "venta" || draft.kind === "consumo") && productStock(value) <= 0) {
       toast("Sin stock. Primero registra una compra.");
       return;
@@ -2986,6 +3246,19 @@
         var next = wrap.querySelector(".preview");
         if (next) preview.innerHTML = next.innerHTML;
         draft = hold;
+      }
+    }
+    if (draft && draft.kind === "venta" && e.target.dataset.saleLine != null) {
+      var idx = Number(e.target.dataset.saleLine);
+      var lines = saleLines();
+      if (lines[idx]) {
+        lines[idx][e.target.dataset.lineField] = e.target.value;
+        syncSaleLine(lines[idx], idx);
+        var previewSale = document.querySelector(".preview");
+        if (previewSale) {
+          var sums = saleTotals();
+          previewSale.innerHTML = '<span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p>';
+        }
       }
     }
     if (e.target.dataset.day && dayDraft) {
