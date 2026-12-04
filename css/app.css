@@ -513,9 +513,10 @@ textarea.input { min-height: 90px; resize: vertical; }
   min-height: 48vh;
   overflow: hidden;
   background:
-    radial-gradient(480px 320px at 50% 70%, rgba(255, 168, 40, 0.22), transparent 62%),
-    radial-gradient(260px 180px at 14% 16%, rgba(90, 190, 180, 0.16), transparent 70%),
-    linear-gradient(168deg, #0d2230 0%, #14362f 58%, #1c2c22 100%);
+    radial-gradient(420px 280px at 18% 78%, rgba(140, 40, 160, 0.28), transparent 62%),
+    radial-gradient(380px 260px at 72% 28%, rgba(40, 190, 170, 0.22), transparent 64%),
+    radial-gradient(300px 220px at 50% 55%, rgba(255, 186, 60, 0.1), transparent 70%),
+    linear-gradient(165deg, #05070f 0%, #0a1520 45%, #071410 100%);
 }
 #net {
   position: absolute;

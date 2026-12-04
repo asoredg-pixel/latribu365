@@ -1459,32 +1459,6 @@
     netFrame = 0;
   }
 
-  function drawPerson(ctx, x, y, s, hot, alpha) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(x, y);
-    var glow = ctx.createRadialGradient(0, -s * 0.15, s * 0.15, 0, 0, s * 2.8);
-    glow.addColorStop(0, "rgba(255,214,110," + (0.22 + hot * 0.65) + ")");
-    glow.addColorStop(1, "rgba(255,150,30,0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 2.8, 0, 6.2832);
-    ctx.fill();
-    ctx.fillStyle = hot > 0.4 ? "#fff6dc" : "#ffd98a";
-    ctx.shadowColor = "rgba(255,190,70,0.85)";
-    ctx.shadowBlur = 6 + hot * 14;
-    ctx.beginPath();
-    ctx.arc(0, -s * 0.52, s * 0.38, 0, 6.2832);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.78, s * 0.9);
-    ctx.quadraticCurveTo(-s * 0.9, s * 0.1, 0, 0);
-    ctx.quadraticCurveTo(s * 0.9, s * 0.1, s * 0.78, s * 0.9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
   function startNet() {
     stopNet();
     var canvas = document.getElementById("net");
@@ -1493,10 +1467,13 @@
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var FRONTALS = 6;
     var BRANCH = 3;
-    var MAX_GEN = 4;
+    var MAX_GEN = 5;
     var nodes = [];
+    var edges = [];
+    var pulses = [];
     var wait = 0;
     var spin = 0;
+    var tilt = 0;
     var viewW = 320;
     var viewH = 240;
     var sizedW = 0;
@@ -1509,38 +1486,66 @@
       return n;
     }
 
+    function dist3(a, b) {
+      var dx = a.x - b.x;
+      var dy = a.y - b.y;
+      var dz = a.z - b.z;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    function hasEdge(a, b) {
+      var i;
+      for (i = 0; i < edges.length; i++) {
+        if ((edges[i].a === a && edges[i].b === b) || (edges[i].a === b && edges[i].b === a)) return true;
+      }
+      return false;
+    }
+
+    function addEdge(a, b, hot) {
+      if (a === b || hasEdge(a, b)) return;
+      edges.push({ a: a, b: b, flash: hot || 1, kind: hot ? "tree" : "mesh" });
+      pulses.push({ a: a, b: b, t: 0, life: 1 });
+    }
+
     function placeChild(parent, slot, total) {
       var gen = parent.gen + 1;
       var ang;
       var nx;
       var ny;
       var nz;
-      var radius;
       if (gen === 1) {
-        ang = slot * ((Math.PI * 2) / FRONTALS) - Math.PI / 2;
-        radius = 1.28;
+        ang = slot * ((Math.PI * 2) / FRONTALS) + 0.2;
+        var radius = 1.15;
         nx = Math.cos(ang) * radius;
-        ny = -0.28;
+        ny = 0.15;
         nz = Math.sin(ang) * radius;
       } else {
-        var spread = 0.55;
-        ang = parent.ang + (slot - (total - 1) / 2) * spread;
-        radius = parent.r + 0.22;
-        nx = parent.x + Math.cos(ang) * 0.52;
-        ny = parent.y + 0.7;
-        nz = parent.z + Math.sin(ang) * 0.52;
+        ang = parent.ang + (slot - (total - 1) / 2) * 0.7 + (Math.random() - 0.5) * 0.25;
+        var step = 0.55 + Math.random() * 0.2;
+        nx = parent.x + Math.cos(ang) * step + (Math.random() - 0.5) * 0.18;
+        ny = parent.y + 0.52 + Math.random() * 0.12;
+        nz = parent.z + Math.sin(ang) * step + (Math.random() - 0.5) * 0.18;
       }
       return {
         x: nx,
         y: ny,
         z: nz,
         ang: ang,
-        r: radius,
         gen: gen,
         parent: nodes.indexOf(parent),
         flash: 1,
-        s: gen === 1 ? 15 : Math.max(8, 14 - gen * 1.6)
+        hue: 0
       };
+    }
+
+    function meshAround(idx) {
+      var n = nodes[idx];
+      var i;
+      for (i = 0; i < nodes.length; i++) {
+        if (i === idx) continue;
+        var d = dist3(n, nodes[i]);
+        if (d > 0.28 && d < 1.35 && Math.random() < 0.72) addEdge(idx, i, 0.9);
+      }
     }
 
     function addUnder(parentIdx) {
@@ -1549,7 +1554,11 @@
       var kids = countKids(parentIdx);
       var maxKids = parent.gen === 0 ? FRONTALS : BRANCH;
       if (kids >= maxKids || parent.gen >= MAX_GEN) return false;
-      nodes.push(placeChild(parent, kids, maxKids));
+      var child = placeChild(parent, kids, maxKids);
+      nodes.push(child);
+      var idx = nodes.length - 1;
+      addEdge(parentIdx, idx, 1);
+      if (kids > 0 || parent.gen > 0) meshAround(idx);
       return true;
     }
 
@@ -1565,7 +1574,7 @@
         var kids = countKids(i);
         var maxKids = n.gen === 0 ? FRONTALS : BRANCH;
         if (kids >= maxKids) continue;
-        var score = n.gen * 40 + kids * 8 + i;
+        var score = n.gen * 35 + kids * 7 + i;
         if (score < bestScore) {
           bestScore = score;
           best = i;
@@ -1580,14 +1589,14 @@
       var x1 = nx * c - nz * s;
       var z1 = nx * s + nz * c;
       var y1 = ny;
-      var pitch = 0.62;
+      var pitch = 0.48 + Math.sin(tilt) * 0.08;
       var cp = Math.cos(pitch);
       var sp = Math.sin(pitch);
       var ry = y1 * cp - z1 * sp;
       var rz = y1 * sp + z1 * cp;
       var rx = x1;
-      var persp = 3.1 / (3.1 + rz);
-      var scale = Math.min(viewW, viewH) * 0.34;
+      var persp = 3.2 / (3.2 + rz);
+      var scale = Math.min(viewW, viewH) * 0.4;
       return {
         x: viewW * 0.5 + rx * scale * persp,
         y: viewH * 0.5 + ry * scale * persp,
@@ -1596,7 +1605,15 @@
       };
     }
 
-    nodes.push({ x: 0, y: -1.05, z: 0, ang: 0, r: 0, gen: 0, parent: -1, flash: 0.7, s: 20 });
+    function tone(n, p) {
+      var t = (n.x + 1.6) / 3.2;
+      var r = Math.round(160 + t * 60 + (1 - t) * 40);
+      var g = Math.round(90 + t * 140);
+      var b = Math.round(210 - t * 90 + p * 30);
+      return [r, g, b];
+    }
+
+    nodes.push({ x: 0, y: -0.95, z: 0, ang: 0, gen: 0, parent: -1, flash: 0.9, hue: 0 });
 
     function tick() {
       if (!document.getElementById("net")) { stopNet(); return; }
@@ -1613,23 +1630,40 @@
         canvas.height = Math.floor(h * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      if (!reduce) spin += 0.009;
-      if (reduce && nodes.length < 13) {
-        while (nodes.length < 13) {
+      if (!reduce) {
+        spin += 0.0088;
+        tilt += 0.004;
+      }
+      if (reduce && nodes.length < 16) {
+        while (nodes.length < 16) {
           var g = pickGrow();
           if (g < 0 || !addUnder(g)) break;
         }
       }
       wait++;
-      if (!reduce && wait > (countKids(0) < FRONTALS ? 70 : 95)) {
+      if (!reduce && wait % 36 === 0 && nodes.length > 3) {
+        var ma = Math.floor(Math.random() * nodes.length);
+        var mb = Math.floor(Math.random() * nodes.length);
+        if (ma !== mb && dist3(nodes[ma], nodes[mb]) < 1.25) addEdge(ma, mb, 0.75);
+      }
+      if (!reduce && wait > (countKids(0) < FRONTALS ? 40 : 58)) {
         wait = 0;
         var target = pickGrow();
         if (target >= 0) addUnder(target);
-        else {
+        else if (Math.random() < 0.7 && nodes.length > 4) {
+          var a = 1 + Math.floor(Math.random() * (nodes.length - 1));
+          var b = 1 + Math.floor(Math.random() * (nodes.length - 1));
+          if (a !== b && dist3(nodes[a], nodes[b]) < 1.35) addEdge(a, b, 0.9);
+        } else {
           var deep = -1;
           var di;
           for (di = nodes.length - 1; di > 0; di--) if (countKids(di) === 0 && nodes[di].gen >= 3) { deep = di; break; }
           if (deep > 0) {
+            edges = edges.filter(function (e) { return e.a !== deep && e.b !== deep; });
+            edges.forEach(function (e) {
+              if (e.a > deep) e.a--;
+              if (e.b > deep) e.b--;
+            });
             nodes.splice(deep, 1);
             var j;
             for (j = 0; j < nodes.length; j++) if (nodes[j].parent >= deep) nodes[j].parent--;
@@ -1637,62 +1671,115 @@
           target = pickGrow();
           if (target >= 0) addUnder(target);
         }
-        if (nodes.length > 55) {
+        if (nodes.length > 48) {
           var cut = -1;
           var ci;
           for (ci = 1; ci < nodes.length; ci++) if (countKids(ci) === 0 && nodes[ci].gen >= 2) { cut = ci; break; }
           if (cut > 0) {
+            edges = edges.filter(function (e) { return e.a !== cut && e.b !== cut; });
+            edges.forEach(function (e) {
+              if (e.a > cut) e.a--;
+              if (e.b > cut) e.b--;
+            });
             nodes.splice(cut, 1);
             for (ci = 0; ci < nodes.length; ci++) if (nodes[ci].parent >= cut) nodes[ci].parent--;
           }
         }
       }
+
       ctx.clearRect(0, 0, viewW, viewH);
+      var fog = ctx.createRadialGradient(viewW * 0.5, viewH * 0.48, 20, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.55);
+      fog.addColorStop(0, "rgba(40, 90, 110, 0.12)");
+      fog.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, 0, viewW, viewH);
+
       var pts = [];
       var i;
       for (i = 0; i < nodes.length; i++) {
         var n = nodes[i];
-        if (!reduce) n.flash *= 0.988;
-        var p = project(n.x, n.y, n.z);
-        pts.push({ n: n, p: p, i: i });
+        if (!reduce) n.flash *= 0.985;
+        pts.push({ n: n, p: project(n.x, n.y, n.z), i: i });
       }
-      var links = [];
-      for (i = 1; i < pts.length; i++) {
-        var child = pts[i];
-        if (child.n.parent < 0) continue;
-        var par = pts[child.n.parent];
-        if (!par) continue;
-        links.push({ a: par.p, b: child.p, hot: Math.max(0.16, child.n.flash), z: (par.p.z + child.p.z) * 0.5 });
+
+      var drawn = [];
+      for (i = 0; i < edges.length; i++) {
+        var e = edges[i];
+        if (!reduce) e.flash *= 0.992;
+        if (!pts[e.a] || !pts[e.b]) continue;
+        drawn.push({
+          a: pts[e.a].p,
+          b: pts[e.b].p,
+          na: pts[e.a].n,
+          nb: pts[e.b].n,
+          hot: Math.max(0.12, e.flash),
+          z: (pts[e.a].p.z + pts[e.b].p.z) * 0.5
+        });
       }
-      links.sort(function (a, b) { return a.z - b.z; });
-      for (i = 0; i < links.length; i++) {
-        var L = links[i];
-        var hot = L.hot;
+      drawn.sort(function (a, b) { return a.z - b.z; });
+      for (i = 0; i < drawn.length; i++) {
+        var L = drawn[i];
+        var midP = (L.a.p + L.b.p) * 0.5;
+        var rgb = tone(L.na, midP);
+        var alpha = (0.22 + L.hot * 0.6) * Math.min(1, Math.min(L.a.p, L.b.p) + 0.25);
         ctx.save();
-        ctx.strokeStyle = "rgba(255,198,84," + (0.18 + hot * 0.72) + ")";
-        ctx.lineWidth = 1.1 + hot * 2;
-        ctx.shadowColor = "rgba(255,186,60," + hot + ")";
-        ctx.shadowBlur = 12 * hot;
+        ctx.strokeStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
+        ctx.lineWidth = 0.9 + L.hot * 1.6;
+        ctx.shadowColor = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (0.25 + L.hot * 0.5) + ")";
+        ctx.shadowBlur = 8 + L.hot * 10;
         ctx.beginPath();
         ctx.moveTo(L.a.x, L.a.y);
         ctx.lineTo(L.b.x, L.b.y);
         ctx.stroke();
-        if (hot > 0.22) {
-          var u = Math.min(1, (1 - Math.min(1, hot)) * 1.35 + 0.15);
-          ctx.fillStyle = "#fffaf0";
-          ctx.shadowBlur = 16;
-          ctx.beginPath();
-          ctx.arc(L.a.x + (L.b.x - L.a.x) * u, L.a.y + (L.b.y - L.a.y) * u, 2.2 + hot * 2, 0, 6.2832);
-          ctx.fill();
-        }
         ctx.restore();
       }
+
+      if (!reduce) {
+        for (i = pulses.length - 1; i >= 0; i--) {
+          var pu = pulses[i];
+          pu.t += 0.028;
+          if (pu.t > 1 || !pts[pu.a] || !pts[pu.b]) {
+            pulses.splice(i, 1);
+            continue;
+          }
+          var pa = pts[pu.a].p;
+          var pb = pts[pu.b].p;
+          var px = pa.x + (pb.x - pa.x) * pu.t;
+          var py = pa.y + (pb.y - pa.y) * pu.t;
+          ctx.save();
+          ctx.fillStyle = "rgba(255,255,255," + (0.85 * (1 - pu.t)) + ")";
+          ctx.shadowColor = "rgba(180,255,240,0.9)";
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2 + (1 - pu.t) * 2, 0, 6.2832);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       pts.sort(function (a, b) { return a.p.z - b.p.z; });
       for (i = 0; i < pts.length; i++) {
         var item = pts[i];
-        var size = item.n.s * item.p.p;
+        var rgbN = tone(item.n, item.p.p);
+        var hot = item.i === 0 ? 0.95 : Math.max(0.2, item.n.flash);
+        var r = (item.i === 0 ? 4.2 : 2.1 + (1 - item.n.gen * 0.18)) * item.p.p;
         var alpha = 0.35 + item.p.p * 0.65;
-        drawPerson(ctx, item.p.x, item.p.y, size, item.i === 0 ? 0.9 : item.n.flash, alpha);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        var glow = ctx.createRadialGradient(item.p.x, item.p.y, 0, item.p.x, item.p.y, r * 4.5);
+        glow.addColorStop(0, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + "," + (0.35 + hot * 0.45) + ")");
+        glow.addColorStop(1, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + ",0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, r * 4.5, 0, 6.2832);
+        ctx.fill();
+        ctx.fillStyle = hot > 0.55 ? "#ffffff" : "rgb(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + ")";
+        ctx.shadowColor = "rgba(255,255,255,0.8)";
+        ctx.shadowBlur = 6 + hot * 10;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, r, 0, 6.2832);
+        ctx.fill();
+        ctx.restore();
       }
       if (!reduce) netFrame = requestAnimationFrame(tick);
     }
