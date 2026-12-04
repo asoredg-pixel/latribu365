@@ -152,6 +152,6 @@ if (list.length < 40) {
 }
 const bogota = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const month = bogota.slice(0, 7);
-const body = "/* Precio sugerido al público, en pesos, tomado de amway.com.co. Se revisa el día 1 y los domingos a la 1 a. m. */\nwindow.TRIBU_MARKET = " + JSON.stringify({ month: month, updated: bogota, items: list }) + ";\n";
+const body = "/* Precio sugerido al público, en pesos, tomado de amway.com.co. Se revisa el día 1, los domingos y los miércoles a la 1 a. m. */\nwindow.TRIBU_MARKET = " + JSON.stringify({ month: month, updated: bogota, items: list }) + ";\n";
 fs.writeFileSync(new URL("../js/market.js", import.meta.url), body);
 console.log("WROTE", list.length, month);

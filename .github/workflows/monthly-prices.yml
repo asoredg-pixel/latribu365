@@ -1,11 +1,12 @@
 # Revisa amway.com.co a la 1:00 a. m. de Colombia (06:00 UTC):
-# el día 1 de cada mes y todos los domingos. Publica js/market.js.
+# el día 1 de cada mes, los domingos y los miércoles. Publica js/market.js.
 name: Precios del mes
 
 on:
   schedule:
     - cron: "0 6 1 * *"
     - cron: "0 6 * * 0"
+    - cron: "0 6 * * 3"
   workflow_dispatch:
 
 permissions:

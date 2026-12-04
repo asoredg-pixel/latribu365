@@ -861,12 +861,22 @@
     return "";
   }
 
+  function memberRate() {
+    var discount = L.num(db.settings && db.settings.distributorDiscount);
+    if (!(discount > 0 && discount < 1)) discount = 0.25;
+    return discount;
+  }
+
+  function entrepreneurPrice(publicPrice) {
+    return Math.round(L.num(publicPrice) * (1 - memberRate()));
+  }
+
   function productRows(list) {
     return list.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); }).map(function (p) {
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
       if (p.durationDays) detail += " · " + p.durationDays + " días";
-      if (p.suggestedPrice) detail += " · Público " + money(p.suggestedPrice);
+      if (p.suggestedPrice) detail += " · Te sale " + money(entrepreneurPrice(p.suggestedPrice)) + " · Público " + money(p.suggestedPrice);
       var mark = statusLabel(p.status);
       var letter = String(p.name || "?").trim().charAt(0).toUpperCase();
       return '<button type="button" class="row person" data-act="product" data-name="' + esc(p.name) + '">' + shot(p.code, letter, false, p.photo) + '<span><span class="t">' + esc(p.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + (mark ? pill(mark) : "") + "</button>";
@@ -906,7 +916,7 @@
       ? "Una unidad alcanza cerca de " + editDays + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
       : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
     var suggest = prod.suggestedPrice
-      ? '<p class="help">Precio sugerido al público ' + money(prod.suggestedPrice) + ". Es la referencia de Amway. El precio de tu venta se escribe al vender.</p>"
+      ? '<p class="help">Te sale ' + money(entrepreneurPrice(prod.suggestedPrice)) + ". Es el precio de Amway menos el " + Math.round(memberRate() * 100) + "%. Al público " + money(prod.suggestedPrice) + ". El precio de tu venta se escribe al vender.</p>"
       : "";
     var shownPhoto = ui.pendingPhoto !== undefined ? ui.pendingPhoto : prod.photo;
     var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, shownPhoto);
@@ -1056,7 +1066,7 @@
 
   function marketCard() {
     var when = marketWhen();
-    return '<section class="card"><h3>Precio sugerido</h3><p class="help">El día 1 y cada domingo, a la 1 de la mañana, se revisa Amway: precios, productos nuevos y paquetes de promoción. Quien abra la app ve esa lista. No cambia el precio que tú cobras.</p>' + (when ? '<p class="help">Última lista: ' + esc(when) + ".</p>" : "") + (ui.marketNote ? '<p class="help">' + esc(ui.marketNote) + "</p>" : "") + '<button class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Buscando…" : "Actualizar precios") + "</button></section>";
+    return '<section class="card"><h3>Precio sugerido</h3><p class="help">El día 1, cada domingo y cada miércoles, a la 1 de la mañana, se revisa Amway: precios, productos nuevos y paquetes de promoción. Quien abra la app ve esa lista. Te sale es el precio al público menos el descuento de distribuidor. No cambia el precio que tú cobras.</p>' + (when ? '<p class="help">Última lista: ' + esc(when) + ".</p>" : "") + (ui.marketNote ? '<p class="help">' + esc(ui.marketNote) + "</p>" : "") + '<button class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Buscando…" : "Actualizar precios") + "</button></section>";
   }
 
   function pullMarket() {
