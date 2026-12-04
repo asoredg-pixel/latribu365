@@ -10,23 +10,23 @@
   var dayDraft = null;
   var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false };
   var COUNTRIES = [
-    { id: "CO", name: "Colombia", flag: "🇨🇴", currency: "COP", ready: true },
-    { id: "MX", name: "México", flag: "🇲🇽", currency: "MXN" },
-    { id: "PE", name: "Perú", flag: "🇵🇪", currency: "PEN" },
-    { id: "CL", name: "Chile", flag: "🇨🇱", currency: "CLP" },
-    { id: "AR", name: "Argentina", flag: "🇦🇷", currency: "ARS" },
-    { id: "EC", name: "Ecuador", flag: "🇪🇨", currency: "USD" },
-    { id: "GT", name: "Guatemala", flag: "🇬🇹", currency: "GTQ" },
-    { id: "CR", name: "Costa Rica", flag: "🇨🇷", currency: "CRC" },
-    { id: "PA", name: "Panamá", flag: "🇵🇦", currency: "USD" },
-    { id: "SV", name: "El Salvador", flag: "🇸🇻", currency: "USD" },
-    { id: "DO", name: "República Dominicana", flag: "🇩🇴", currency: "DOP" },
-    { id: "HN", name: "Honduras", flag: "🇭🇳", currency: "HNL" },
-    { id: "NI", name: "Nicaragua", flag: "🇳🇮", currency: "NIO" },
-    { id: "BO", name: "Bolivia", flag: "🇧🇴", currency: "BOB" },
-    { id: "UY", name: "Uruguay", flag: "🇺🇾", currency: "UYU" },
-    { id: "PY", name: "Paraguay", flag: "🇵🇾", currency: "PYG" },
-    { id: "BR", name: "Brasil", flag: "🇧🇷", currency: "BRL" },
+    { id: "AR", name: "Argentina", currency: "ARS" },
+    { id: "BO", name: "Bolivia", currency: "BOB" },
+    { id: "BR", name: "Brasil", currency: "BRL" },
+    { id: "CL", name: "Chile", currency: "CLP" },
+    { id: "CO", name: "Colombia", currency: "COP", ready: true },
+    { id: "CR", name: "Costa Rica", currency: "CRC" },
+    { id: "EC", name: "Ecuador", currency: "USD" },
+    { id: "SV", name: "El Salvador", currency: "USD" },
+    { id: "GT", name: "Guatemala", currency: "GTQ" },
+    { id: "HN", name: "Honduras", currency: "HNL" },
+    { id: "MX", name: "México", currency: "MXN" },
+    { id: "NI", name: "Nicaragua", currency: "NIO" },
+    { id: "PA", name: "Panamá", currency: "USD" },
+    { id: "PY", name: "Paraguay", currency: "PYG" },
+    { id: "PE", name: "Perú", currency: "PEN" },
+    { id: "DO", name: "República Dominicana", currency: "DOP" },
+    { id: "UY", name: "Uruguay", currency: "UYU" },
   ];
   var CATALOG = [
     { line: "Nutrición", items: ["Daily + 1", "Vive en Sintonía", "Programa NutriHábitos", "Suplementos Dietarios", "Alimentos", "Bebidas Energizantes"] },
@@ -646,10 +646,10 @@
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
-        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 · ' + currentCountry().flag + "</small></div></div>" + gear + "</div></header>";
+        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
       }
       var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
-      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " · " + currentCountry().flag + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -1369,18 +1369,62 @@
     try { return sessionStorage.getItem("tribu-entered") === "1"; } catch (e) { return true; }
   }
 
+  function flagMark(id) {
+    var art = {
+      AR: '<rect width="32" height="32" fill="#74ACDF"/><rect y="10.6" width="32" height="10.8" fill="#fff"/><circle cx="16" cy="16" r="3.1" fill="#F6B40E"/>',
+      BO: '<rect width="32" height="10.7" fill="#D52B1E"/><rect y="10.7" width="32" height="10.6" fill="#F9E300"/><rect y="21.3" width="32" height="10.7" fill="#007934"/>',
+      BR: '<rect width="32" height="32" fill="#009C3B"/><polygon points="16,4 29,16 16,28 3,16" fill="#FFDF00"/><circle cx="16" cy="16" r="5.4" fill="#002776"/>',
+      CL: '<rect width="32" height="16" fill="#fff"/><rect y="16" width="32" height="16" fill="#D52B1E"/><rect width="12" height="16" fill="#0039A6"/><polygon fill="#fff" points="6,3.2 7.1,6.2 10.3,6.2 7.7,8 8.7,11 6,9.2 3.3,11 4.3,8 1.7,6.2 4.9,6.2"/>',
+      CO: '<rect width="32" height="16" fill="#FCD116"/><rect y="16" width="32" height="8" fill="#003893"/><rect y="24" width="32" height="8" fill="#CE1126"/>',
+      CR: '<rect width="32" height="32" fill="#002B7F"/><rect y="6.4" width="32" height="19.2" fill="#fff"/><rect y="11.2" width="32" height="9.6" fill="#CE1126"/>',
+      EC: '<rect width="32" height="16" fill="#FFD100"/><rect y="16" width="32" height="8" fill="#034EA2"/><rect y="24" width="32" height="8" fill="#ED1C24"/><circle cx="16" cy="17" r="3.2" fill="#fff"/>',
+      SV: '<rect width="32" height="32" fill="#0F47AF"/><rect y="10" width="32" height="12" fill="#fff"/><circle cx="16" cy="16" r="3" fill="#F9C31A"/>',
+      GT: '<rect width="10.7" height="32" fill="#4997D0"/><rect x="10.7" width="10.6" height="32" fill="#fff"/><rect x="21.3" width="10.7" height="32" fill="#4997D0"/>',
+      HN: '<rect width="32" height="32" fill="#0073CF"/><rect y="10" width="32" height="12" fill="#fff"/><circle cx="12" cy="16" r="1.15" fill="#0073CF"/><circle cx="16" cy="16" r="1.15" fill="#0073CF"/><circle cx="20" cy="16" r="1.15" fill="#0073CF"/>',
+      MX: '<rect width="10.7" height="32" fill="#006847"/><rect x="10.7" width="10.6" height="32" fill="#fff"/><rect x="21.3" width="10.7" height="32" fill="#CE1126"/><circle cx="16" cy="16" r="2.3" fill="#C4A35A"/>',
+      NI: '<rect width="32" height="32" fill="#0067C6"/><rect y="10" width="32" height="12" fill="#fff"/><circle cx="16" cy="16" r="3" fill="#0067C6"/>',
+      PA: '<rect width="16" height="16" fill="#fff"/><rect x="16" width="16" height="16" fill="#DA121A"/><rect y="16" width="16" height="16" fill="#072357"/><rect x="16" y="16" width="16" height="16" fill="#fff"/><circle cx="8" cy="8" r="2.2" fill="#072357"/><circle cx="24" cy="24" r="2.2" fill="#DA121A"/>',
+      PY: '<rect width="32" height="10.7" fill="#D52B1E"/><rect y="10.7" width="32" height="10.6" fill="#fff"/><rect y="21.3" width="32" height="10.7" fill="#0038A8"/><circle cx="16" cy="16" r="2.5" fill="#FCD116"/>',
+      PE: '<rect width="10.7" height="32" fill="#D91023"/><rect x="10.7" width="10.6" height="32" fill="#fff"/><rect x="21.3" width="10.7" height="32" fill="#D91023"/>',
+      DO: '<rect width="14" height="14" fill="#002D62"/><rect x="18" width="14" height="14" fill="#CE1126"/><rect y="18" width="14" height="14" fill="#CE1126"/><rect x="18" y="18" width="14" height="14" fill="#002D62"/><rect x="13" width="6" height="32" fill="#fff"/><rect y="13" width="32" height="6" fill="#fff"/>',
+      UY: '<rect width="32" height="32" fill="#fff"/><rect y="4" width="32" height="3.2" fill="#0038A8"/><rect y="10.4" width="32" height="3.2" fill="#0038A8"/><rect y="16.8" width="32" height="3.2" fill="#0038A8"/><rect y="23.2" width="32" height="3.2" fill="#0038A8"/><rect width="14" height="14" fill="#fff"/><circle cx="7" cy="7" r="3.1" fill="#F5C518"/>',
+    };
+    return '<svg class="flag" viewBox="0 0 32 32" aria-hidden="true">' + (art[id] || art.CO) + "</svg>";
+  }
+
+  function tribeArt(name) {
+    var art = {
+      flame: '<path fill="#FF6A00" d="M17 1.5c1.2 6.2 8.2 8.4 8.2 15.2 0 6.2-4.2 11.3-9.2 11.3S6.6 22.9 6.6 16.7c0-3.4 1.8-5.6 3.4-7.6.1 3.2 1.8 4.8 3.4 4.6C12.4 8.2 13.6 4.2 17 1.5z"/><path fill="#FFE082" d="M16.2 13.5c1.1 3.1 4.2 4.2 4 7.2-.2 2.6-2.4 4.6-5 4.2-2.2-.3-3.8-2.2-3.6-4.4.2-1.6 1-2.6 1.8-3.4-.1 1.4.7 2.2 1.4 2 .1-2 .4-3.4 1.4-5.6z"/>',
+      pie: '<circle cx="16" cy="16" r="13" fill="#3B82F6"/><path fill="#FFD23A" d="M16 16 L16 3 A13 13 0 0 1 28.2 20.2 Z"/><path fill="#FF5D73" d="M16 16 L28.2 20.2 A13 13 0 0 1 8 26.2 Z"/>',
+      cash: '<rect x="4" y="14" width="24" height="11" rx="2" fill="#9AE6B8"/><rect x="4" y="10" width="24" height="11" rx="2" fill="#4ADE80"/><rect x="4" y="6" width="24" height="11" rx="2" fill="#16A34A"/><circle cx="16" cy="11.5" r="3.2" fill="#FDE68A"/><rect x="8" y="9.8" width="4" height="1.4" rx=".7" fill="#fff" opacity=".7"/>',
+      wallet: '<rect x="3" y="11" width="26" height="15" rx="3.5" fill="#FF8A3D"/><path fill="#FFC46B" d="M3 15c3-3.2 8-5 13-5h8c2.2 0 4 1.2 5 3v2H3z"/><rect x="19" y="16" width="9" height="7" rx="2" fill="#FFF7ED"/><circle cx="23.5" cy="19.5" r="1.4" fill="#FF8A3D"/>',
+      box: '<path fill="#F6C453" d="M4 13 16 6 28 13 16 20 Z"/><path fill="#E08A10" d="M4 13 V24 L16 31 V20 Z"/><path fill="#FFE08A" d="M28 13 V24 L16 31 V20 Z"/><path fill="#C2410C" d="M16 20 V31" stroke="#C2410C" stroke-width="1.2"/>',
+      hand: '<rect x="8" y="3" width="17" height="11" rx="1.8" fill="#22C55E" transform="rotate(-16 16.5 8.5)"/><circle cx="13" cy="8" r="1.3" fill="#DCFCE7"/><path fill="#F4C3A4" d="M5 18.2c.4-3 2.8-5 5.4-5h9.2c3 0 5.4 2.2 5.6 5.2.3 3.4-1.8 6.6-5.8 7.8-2.8 1-6.8 1-9.4-.6-3.2-1.8-5.4-4.6-5-7.4z"/><path fill="#E7B090" d="M10 16.5v6M14.5 15.8v7M19 16.2v6"/>',
+    };
+    return '<svg class="art" viewBox="0 0 32 32" aria-hidden="true">' + art[name] + "</svg>";
+  }
+
   function welcomeScreen() {
     var country = currentCountry();
     var note = country.ready
       ? "Productos de Amway " + country.name + ", precios en " + country.currency + "."
       : "El catálogo de Amway " + country.name + " en " + country.currency + " se conecta después. Hoy entras con los productos de Colombia, en pesos.";
+    var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var globe = '<svg class="globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 12h16M12 4c2.2 2.4 3.2 5 3.2 8s-1 5.6-3.2 8c-2.2-2.4-3.2-5-3.2-8s1-5.6 3.2-8z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
     var list = "";
     if (ui.countryOpen) {
       list = '<div class="country-list">' + COUNTRIES.map(function (c) {
-        return '<button type="button" data-act="country-pick" data-id="' + c.id + '"' + (c.id === country.id ? ' class="on"' : "") + ">" + c.flag + " " + esc(c.name) + " · " + c.currency + "</button>";
+        return '<button type="button" data-act="country-pick" data-id="' + c.id + '"' + (c.id === country.id ? ' class="on"' : "") + ">" + flagMark(c.id) + "<span>" + esc(c.name) + "</span></button>";
       }).join("") + "</div>";
     }
-    return '<div class="gate"><div class="gate-tools"><button type="button" class="country-chip" data-act="country-menu" aria-label="País">' + country.flag + " " + esc(country.name) + '</button><span class="lang-chip">ES</span>' + list + '</div><section class="gate-art" aria-hidden="true"><div class="atom"><div class="ring" style="--t:26s"><span class="sat">' + icon("box") + '</span></div><div class="ring mid" style="--t:18s"><span class="sat">' + icon("coin") + '</span><span class="sat low">' + icon("cardpay") + '</span></div><div class="ring in" style="--t:13s"><span class="sat">' + icon("shop") + '</span></div><div class="nucleus"><div class="pass"><div class="mark">' + icon("bolt") + '</div><b></b><b></b><i></i></div></div></div></section><section class="gate-panel"><div class="gate-logo"><span class="mark">' + icon("bolt") + '</span><strong>La Tribu 365</strong></div><h1>Tu negocio, en un solo lugar</h1><p class="lead">Ventas, deudas y stock, sin enredos.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
+    var orbit = '<div class="atom">'
+      + '<span class="float-coin c1"></span><span class="float-coin c2"></span><span class="float-coin c3"></span>'
+      + '<div class="ring far"></div>'
+      + '<div class="ring" style="--t:28s"><span class="sat west flame">' + tribeArt("flame") + '</span><span class="sat east box">' + tribeArt("box") + '</span><span class="sat south pie">' + tribeArt("pie") + "</span></div>"
+      + '<div class="ring mid" style="--t:19s"><span class="sat cash">' + tribeArt("cash") + '</span><span class="sat east wallet">' + tribeArt("wallet") + '</span><span class="sat south hand">' + tribeArt("hand") + "</span></div>"
+      + '<div class="ring in"></div>'
+      + '<div class="nucleus"><div class="pass"><div class="mark">' + tribeArt("flame") + "</div><b></b><b></b><i></i></div></div></div>";
+    return '<div class="gate"><div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art" aria-hidden="true">' + orbit + '</section><section class="gate-panel"><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>Tu empresa, tu sueño, tu libertad</h1><p class="lead">En un solo lugar.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
   }
 
   function modalHtml() {
