@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .f { transform-origin: 16px 26px; animation: fl 0.7s ease-in-out infinite; }
+    @keyframes fl {
+      0%, 100% { transform: scale(1, 1) rotate(-3deg); }
+      40% { transform: scale(1.08, 0.9) rotate(3deg); }
+      70% { transform: scale(0.94, 1.12) rotate(-2deg); }
+    }
+  </style>
+  <rect width="32" height="32" rx="8" fill="#ffd54a"/>
+  <path class="f" fill="#ff6a00" d="M17 3.2c1 5.2 7 7 7 12.6 0 5.2-3.6 9.4-7.8 9.4S8.2 21 8.2 15.8c0-2.8 1.5-4.6 2.8-6.4.1 2.6 1.5 4 2.8 3.8C13 8.6 14 5.4 17 3.2z"/>
+  <path fill="#ffe082" d="M16.2 14.2c.9 2.4 3.4 3.3 3.2 5.6-.2 2-2 3.6-4 3.3-1.8-.2-3-1.8-2.8-3.4.2-1.2.8-2 1.4-2.6 0 1 .6 1.6 1.1 1.5.1-1.6.3-2.6 1.1-4.4z"/>
+</svg>

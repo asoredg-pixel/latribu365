@@ -8,7 +8,9 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false };
+  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
+  var portalPassed = false;
+  var typeTimer = 0;
   var COUNTRIES = [
     { id: "AR", name: "Argentina", currency: "ARS" },
     { id: "BO", name: "Bolivia", currency: "BOB" },
@@ -1366,8 +1368,41 @@
   }
 
   function sessionEntered() {
-    try { return sessionStorage.getItem("tribu-entered") === "1"; } catch (e) { return true; }
+    return portalPassed;
   }
+
+  var PHRASES = [
+    { line: "Haz que tu dinero trabaje, y tu tiempo vuelve a ser tuyo.", book: "Padre rico, padre pobre" },
+    { line: "El negocio se aprende poniéndolo en marcha, no solo leyéndolo.", book: "La escuela de negocios" },
+    { line: "La libertad empieza cuando dejas de cambiar todas tus horas por un cheque.", book: "El cuadrante del flujo de dinero" },
+    { line: "Un deseo claro, repetido cada día, termina abriendo el camino.", book: "Piense y hágase rico" },
+    { line: "Tu cuenta crece hasta donde te permites merecer.", book: "Los secretos de la mente millonaria" },
+    { line: "Aparta una parte de cada peso antes de decidir en qué gastarlo.", book: "El hombre más rico de Babilonia" },
+    { line: "La riqueza es lo que no se va y el tiempo que eso te devuelve.", book: "La psicología del dinero" },
+    { line: "Quien decide el futuro primero deja de improvisar el presente.", book: "Dinero: domina el juego" },
+    { line: "La gente se abre cuando se siente escuchada de verdad.", book: "Cómo ganar amigos e influir sobre las personas" },
+    { line: "La confianza se gana en lo pequeño y se nota en lo grande.", book: "Las 21 leyes irrefutables del liderazgo" },
+    { line: "Liderar es ayudar a otros a ver lo que todavía no ven en sí mismos.", book: "Desarrolle el líder que está en usted" },
+    { line: "Empieza por lo que sí depende de ti. Ahí nace el resultado.", book: "Los 7 hábitos de la gente altamente efectiva" },
+    { line: "Una causa clara hace que la gente camine contigo.", book: "Líderes con una causa" },
+    { line: "La oportunidad pasa. La libertad se elige a tiempo.", book: "Libertad y oportunidad" },
+    { line: "Este negocio premia a quien sirve y no se rinde.", book: "Las maravillas de este negocio" },
+    { line: "El tamaño de tu sueño pone el techo de tu esfuerzo.", book: "La magia de pensar en grande" },
+    { line: "Lo pequeño, repetido, cambia la vida que todavía nadie ve.", book: "Hábitos atómicos" },
+    { line: "El que escucha lo que de verdad quiere empieza a encontrar el camino.", book: "El alquimista" },
+    { line: "Suelta la excusa que ya te sabes de memoria.", book: "Tus zonas erróneas" },
+    { line: "Un para qué claro sostiene los días difíciles.", book: "El hombre en busca de sentido" },
+    { line: "Tu ánimo decide la calidad del siguiente paso.", book: "Poder sin límites" },
+    { line: "La idea vale cuando tus pies se mueven.", book: "Tienes que tomar acción" },
+    { line: "Trata tu negocio como una profesión y la gente lo va a notar.", book: "Go Pro" },
+    { line: "El primer año se gana con constancia, no con un golpe de suerte.", book: "Su primer año en el network marketing" },
+    { line: "Quien se toma esto en serio construye una profesión.", book: "Los nuevos profesionales" },
+    { line: "La ola favorece a quien aprende a nadar antes de quedarse mirando.", book: "Ola 4" },
+    { line: "El rango llega después de la persona en la que te conviertes.", book: "Tú puedes ser Diamante" },
+    { line: "Si alguien abrió el camino aquí, también existe para ti.", book: "Primer Diamante en Colombia" },
+    { line: "Ayudar a otros a construir es la idea que se multiplica.", book: "La idea de Amway" },
+    { line: "Ganas de verdad cuando la persona de al lado también gana.", book: "Capitalismo solidario" },
+  ];
 
   function flagMark(id) {
     var art = {
@@ -1401,7 +1436,48 @@
       box: '<path fill="#F6C453" d="M4 13 16 6 28 13 16 20 Z"/><path fill="#E08A10" d="M4 13 V24 L16 31 V20 Z"/><path fill="#FFE08A" d="M28 13 V24 L16 31 V20 Z"/><path fill="#C2410C" d="M16 20 V31" stroke="#C2410C" stroke-width="1.2"/>',
       hand: '<rect x="8" y="3" width="17" height="11" rx="1.8" fill="#22C55E" transform="rotate(-16 16.5 8.5)"/><circle cx="13" cy="8" r="1.3" fill="#DCFCE7"/><path fill="#F4C3A4" d="M5 18.2c.4-3 2.8-5 5.4-5h9.2c3 0 5.4 2.2 5.6 5.2.3 3.4-1.8 6.6-5.8 7.8-2.8 1-6.8 1-9.4-.6-3.2-1.8-5.4-4.6-5-7.4z"/><path fill="#E7B090" d="M10 16.5v6M14.5 15.8v7M19 16.2v6"/>',
     };
-    return '<svg class="art" viewBox="0 0 32 32" aria-hidden="true">' + art[name] + "</svg>";
+    return '<svg class="art' + (name === "flame" ? " live-flame" : "") + '" viewBox="0 0 32 32" aria-hidden="true">' + art[name] + "</svg>";
+  }
+
+  function sparkField() {
+    var bits = "";
+    var i;
+    for (i = 0; i < 18; i++) {
+      var x = (i * 53) % 100;
+      var delay = (i * 0.42).toFixed(2);
+      var dur = (3.6 + (i % 6) * 0.55).toFixed(2);
+      var drift = (i % 2 ? 16 : -18) + (i % 5) * 5;
+      bits += '<i class="spark' + (i % 3 === 0 ? " chip" : "") + '" style="--x:' + x + "%;--d:-" + delay + "s;--dur:" + dur + "s;--drift:" + drift + 'px"></i>';
+    }
+    return '<div class="sparks" aria-hidden="true">' + bits + "</div>";
+  }
+
+  function typePhrase() {
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = 0; }
+    var el = document.getElementById("type-line");
+    if (!el || !ui.phrase) return;
+    var text = ui.phrase.line;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (ui.phraseTyped || reduce) {
+      el.textContent = text;
+      el.classList.add("done");
+      ui.phraseTyped = true;
+      return;
+    }
+    var i = 0;
+    el.textContent = "";
+    typeTimer = setInterval(function () {
+      var node = document.getElementById("type-line");
+      if (!node) { clearInterval(typeTimer); typeTimer = 0; return; }
+      i += 1;
+      node.textContent = text.slice(0, i);
+      if (i >= text.length) {
+        clearInterval(typeTimer);
+        typeTimer = 0;
+        ui.phraseTyped = true;
+        node.classList.add("done");
+      }
+    }, 34);
   }
 
   function welcomeScreen() {
@@ -1417,6 +1493,8 @@
         return '<button type="button" data-act="country-pick" data-id="' + c.id + '"' + (c.id === country.id ? ' class="on"' : "") + ">" + flagMark(c.id) + "<span>" + esc(c.name) + "</span></button>";
       }).join("") + "</div>";
     }
+    if (!ui.phrase) ui.phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
+    var spoken = ui.phraseTyped ? esc(ui.phrase.line) : "";
     var orbit = '<div class="atom">'
       + '<span class="float-coin c1"></span><span class="float-coin c2"></span><span class="float-coin c3"></span>'
       + '<div class="ring far"></div>'
@@ -1424,7 +1502,7 @@
       + '<div class="ring mid" style="--t:19s"><span class="sat cash">' + tribeArt("cash") + '</span><span class="sat east wallet">' + tribeArt("wallet") + '</span><span class="sat south hand">' + tribeArt("hand") + "</span></div>"
       + '<div class="ring in"></div>'
       + '<div class="nucleus"><div class="pass"><div class="mark">' + tribeArt("flame") + "</div><b></b><b></b><i></i></div></div></div>";
-    return '<div class="gate"><div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art" aria-hidden="true">' + orbit + '</section><section class="gate-panel"><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>Tu empresa, tu sueño, tu libertad</h1><p class="lead">En un solo lugar.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
+    return '<div class="gate">' + sparkField() + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art" aria-hidden="true">' + orbit + '</section><section class="gate-panel"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from">' + esc(ui.phrase.book) + '</p><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>Tu empresa, tu sueño, tu libertad</h1><p class="lead">En un solo lugar.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
   }
 
   function modalHtml() {
@@ -1491,6 +1569,7 @@
     }
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
+      typePhrase();
       return;
     }
     var r = route();
@@ -1852,7 +1931,7 @@
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
     if (act === "welcome-enter") {
-      try { sessionStorage.setItem("tribu-entered", "1"); } catch (e) {}
+      portalPassed = true;
       db.settings.seenWelcome = true;
       ui.countryOpen = false;
       persist();

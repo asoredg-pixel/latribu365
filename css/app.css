@@ -496,6 +496,7 @@ textarea.input { min-height: 90px; resize: vertical; }
   flex-direction: column;
   background: #fff;
   position: relative;
+  overflow: hidden;
 }
 .gate-tools {
   position: absolute;
@@ -638,7 +639,56 @@ svg.flag {
 .chev, .globe { width: 16px; height: 16px; display: block; }
 .country-chip.open .chev { transform: rotate(180deg); }
 small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; margin-left: 4px; }
-.gate-logo { display: flex; align-items: center; gap: 10px; margin: 28px 0 16px; font-size: 1.35rem; }
+.gate-logo { display: flex; align-items: center; gap: 10px; margin: 16px 0 16px; font-size: 1.35rem; }
+.type-line {
+  margin: 0;
+  min-height: 2.7em;
+  font-size: 1.08rem;
+  line-height: 1.35;
+  font-weight: 650;
+  color: #1a2332;
+}
+.type-line:not(.done)::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-left: 2px;
+  background: #ff7a00;
+  vertical-align: -1px;
+  animation: caret 0.85s steps(1) infinite;
+}
+.type-from { margin: 6px 0 0; color: var(--muted); font-size: 0.86rem; }
+.live-flame {
+  transform-origin: 50% 82%;
+  animation: flame 0.72s ease-in-out infinite;
+}
+.sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.spark {
+  position: absolute;
+  left: var(--x);
+  bottom: -18px;
+  width: 8px;
+  height: 14px;
+  border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(circle at 50% 78%, #fff6c8 0 16%, #ffd15c 36%, #ff7a00 70%, rgba(255, 90, 0, 0) 74%);
+  opacity: 0;
+  animation: rise var(--dur) linear infinite;
+  animation-delay: var(--d);
+}
+.spark.chip {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffb000;
+  box-shadow: 0 0 8px 2px rgba(255, 140, 0, 0.85);
+}
 .gate h1 { margin: 0 0 8px; font-size: 1.9rem; line-height: 1.12; letter-spacing: -0.03em; }
 .gate .lead { margin: 0 0 22px; color: var(--muted); font-size: 1.05rem; }
 .gate .btn { margin-top: 10px; }
@@ -680,6 +730,17 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 @keyframes bob {
   50% { transform: translateY(-8px); }
 }
+@keyframes flame {
+  0%, 100% { transform: scale(1, 1) rotate(-2deg); filter: drop-shadow(0 0 0 rgba(255, 140, 0, 0)); }
+  35% { transform: scale(1.08, 0.9) rotate(3deg); filter: drop-shadow(0 0 5px rgba(255, 150, 0, 0.85)); }
+  70% { transform: scale(0.94, 1.12) rotate(-2deg); filter: drop-shadow(0 0 3px rgba(255, 210, 80, 0.7)); }
+}
+@keyframes rise {
+  0% { transform: translate3d(0, 8px, 0) scale(0.55); opacity: 0; }
+  12% { opacity: 0.95; }
+  100% { transform: translate3d(var(--drift), -105vh, 0) scale(0.3); opacity: 0; }
+}
+@keyframes caret { 50% { opacity: 0; } }
 @media (min-width: 900px) {
   .gate { flex-direction: row; }
   .gate-art { flex: 1.15; min-height: 100vh; }
@@ -687,5 +748,5 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   .gate-panel { flex: 0.85; max-width: 480px; padding: 72px 36px 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ring, .sat, .float-coin { animation: none; }
+  .ring, .sat, .float-coin, .live-flame, .spark, .type-line:not(.done)::after { animation: none; }
 }
