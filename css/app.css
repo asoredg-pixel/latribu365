@@ -741,7 +741,7 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 0;
   margin: 0 0 14px;
 }
 .gate-logo strong {
@@ -752,13 +752,72 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   color: #ffe7a8;
   text-shadow: 0 0 28px rgba(255, 180, 50, 0.55);
 }
-.gate-logo .logo-flame {
-  width: 84px;
-  height: 84px;
-  flex: 0 0 auto;
-  box-shadow: 0 0 36px rgba(255, 170, 40, 0.55);
+.pin-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(6, 4, 2, 0.72);
+  backdrop-filter: blur(8px);
 }
-.gate-logo .logo-flame svg.art { width: 44px; height: 44px; }
+.pin-sheet[hidden] { display: none !important; }
+.pin-card {
+  width: min(340px, 92vw);
+  text-align: center;
+  padding: 28px 22px 22px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 210, 120, 0.28);
+  background: linear-gradient(180deg, rgba(40, 28, 12, 0.96), rgba(18, 12, 6, 0.98));
+  box-shadow: 0 0 40px rgba(255, 160, 40, 0.2), 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+.pin-title {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+  font-weight: 750;
+  color: #ffe7a8;
+}
+.pin-help {
+  margin: 0 0 16px;
+  font-size: 0.92rem;
+  color: rgba(255, 232, 190, 0.72);
+}
+.pin-input {
+  width: 100%;
+  min-height: 54px;
+  margin: 0 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 210, 120, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff6e4;
+  text-align: center;
+  font-size: 1.55rem;
+  letter-spacing: 0.45em;
+  font-weight: 700;
+}
+.pin-input:focus {
+  outline: 0;
+  border-color: rgba(255, 200, 80, 0.7);
+  box-shadow: 0 0 0 3px rgba(255, 180, 40, 0.2);
+}
+.pin-err {
+  margin: 0 0 12px;
+  color: #ffb4a0;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.pin-card .btn.enter { width: 100%; }
+.btn.pin-cancel {
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid rgba(255, 210, 120, 0.25);
+  background: transparent;
+  color: rgba(255, 232, 190, 0.85);
+  border-radius: 999px;
+  min-height: 48px;
+  font-weight: 650;
+}
 .quote {
   display: flex;
   flex-direction: column;
@@ -948,8 +1007,6 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 @media (min-width: 900px) {
   .fire-gate .gate-hero { padding-bottom: 140px; }
   .gate-foot .type-line { font-size: 1.22rem; }
-  .gate-logo .logo-flame { width: 96px; height: 96px; }
-  .gate-logo .logo-flame svg.art { width: 50px; height: 50px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ring, .sat, .float-coin, .live-flame, .mote, .type-line::after { animation: none; }

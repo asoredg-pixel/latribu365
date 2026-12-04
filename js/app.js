@@ -1512,6 +1512,7 @@
         var band = i % 5;
         // 0-2 thick core, 3-4 faint outer rings
         var layer = band < 3 ? 0 : (band === 3 ? 1 : 2);
+        var inward = Math.random() < 0.28;
         particles.push({
           u: i / count + Math.random() * 0.002,
           speed: (layer === 0 ? 0.0007 : 0.0004) + Math.random() * 0.00055,
@@ -1522,7 +1523,10 @@
             ? (Math.random() - 0.5) * 7
             : (layer === 1 ? 8 + Math.random() * 6 : 14 + Math.random() * 8),
           phase: Math.random() * 6.2832,
-          layer: layer
+          layer: layer,
+          inward: inward,
+          pull: inward ? Math.random() : 0,
+          pullSpeed: 0.004 + Math.random() * 0.006
         });
       }
     }
@@ -1553,6 +1557,13 @@
           part.u += part.speed * part.dir;
           if (part.u > 1) part.u -= 1;
           if (part.u < 0) part.u += 1;
+          if (part.inward) {
+            part.pull += part.pullSpeed;
+            if (part.pull >= 1) {
+              part.pull = 0;
+              part.u = Math.random();
+            }
+          }
         }
       }
 
@@ -1566,6 +1577,9 @@
       ctx.fillStyle = bloom;
       ctx.fillRect(0, 0, w, h);
 
+      var cx = w * 0.5;
+      var cy = h * 0.5;
+
       // cloudy energy band: draw back-to-front by layer
       for (var layerPass = 2; layerPass >= 0; layerPass--) {
         for (i = 0; i < particles.length; i++) {
@@ -1574,30 +1588,38 @@
           var swirl = Math.sin(t * 2.2 + part.phase + part.u * 18) * (part.layer === 0 ? 3.5 : 1.6);
           var dens = 0.55 + 0.45 * Math.sin(t * 1.8 + part.u * 12.5 + part.phase);
           var pt = pointOnEdge(part.u, w, h, 0);
-          var ox = pt.x + pt.nx * (part.offset + swirl);
-          var oy = pt.y + pt.ny * (part.offset + swirl);
-          // keep near corners a bit fuller
+          var edgeX = pt.x + pt.nx * (part.offset + swirl);
+          var edgeY = pt.y + pt.ny * (part.offset + swirl);
+          var ox = edgeX;
+          var oy = edgeY;
+          var fade = 1;
+          if (part.inward && part.pull > 0) {
+            var ease = part.pull * part.pull;
+            ox = edgeX + (cx - edgeX) * ease;
+            oy = edgeY + (cy - edgeY) * ease;
+            fade = 1 - part.pull;
+          }
           var pulse = dens * (0.7 + wave * 0.3);
-          var alpha = part.bright * pulse;
+          var alpha = part.bright * pulse * fade;
           if (part.layer > 0) alpha *= 0.7;
-          var radius = part.size * (0.85 + pulse * 0.4);
+          if (alpha < 0.02) continue;
+          var radius = part.size * (0.85 + pulse * 0.4) * (0.55 + fade * 0.45);
           ctx.save();
           if (part.layer === 0) {
-            ctx.shadowColor = "rgba(255, 170, 40, " + (0.55 + dens * 0.4) + ")";
+            ctx.shadowColor = "rgba(255, 170, 40, " + ((0.55 + dens * 0.4) * fade) + ")";
             ctx.shadowBlur = 10 + radius * 4;
             ctx.fillStyle = dens > 0.75
               ? "rgba(255, 248, 220, " + alpha + ")"
               : "rgba(255, 200, 90, " + alpha + ")";
           } else {
-            ctx.shadowColor = "rgba(255, 160, 40, 0.35)";
+            ctx.shadowColor = "rgba(255, 160, 40, " + (0.35 * fade) + ")";
             ctx.shadowBlur = 6;
             ctx.fillStyle = "rgba(255, 190, 80, " + alpha + ")";
           }
           ctx.beginPath();
           ctx.arc(ox, oy, radius, 0, 6.2832);
           ctx.fill();
-          // tiny bright core for main band
-          if (part.layer === 0 && dens > 0.65) {
+          if (part.layer === 0 && dens > 0.65 && fade > 0.35) {
             ctx.shadowBlur = 0;
             ctx.fillStyle = "rgba(255, 255, 245, " + (alpha * 0.85) + ")";
             ctx.beginPath();
@@ -1966,6 +1988,58 @@
     }, 34);
   }
 
+  // SHA-256 del PIN; el valor en claro no vive en el código fuente.
+  var GATE_PIN_HASH = "9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0";
+
+  function hexOf(buf) {
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+      return (b < 16 ? "0" : "") + b.toString(16);
+    }).join("");
+  }
+
+  function hashPin(value) {
+    if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) {
+      return Promise.resolve("");
+    }
+    return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value || ""))).then(hexOf);
+  }
+
+  function tryPinEnter() {
+    var pin = document.getElementById("pin-input");
+    var err = document.getElementById("pin-err");
+    var raw = pin ? String(pin.value || "") : "";
+    if (pin) pin.value = "";
+    if (!/^\d{4}$/.test(raw)) {
+      if (err) {
+        err.hidden = false;
+        err.textContent = "Escribe 4 dígitos.";
+      }
+      if (pin) setTimeout(function () { try { pin.focus(); } catch (e) {} }, 20);
+      return;
+    }
+    hashPin(raw).then(function (digest) {
+      raw = "";
+      if (digest !== GATE_PIN_HASH) {
+        if (err) {
+          err.hidden = false;
+          err.textContent = "Clave incorrecta.";
+        }
+        if (pin) setTimeout(function () { try { pin.focus(); } catch (e) {} }, 20);
+        return;
+      }
+      portalPassed = true;
+      db.settings.seenWelcome = true;
+      ui.countryOpen = false;
+      persist();
+      render();
+    }).catch(function () {
+      if (err) {
+        err.hidden = false;
+        err.textContent = "No pude validar la clave.";
+      }
+    });
+  }
+
   function welcomeScreen() {
     var country = currentCountry();
     var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1984,11 +2058,20 @@
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
-      + '<div class="gate-logo"><span class="core-mark logo-flame">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div>'
+      + '<div class="gate-logo"><strong>La Tribu 365</strong></div>'
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
-      + '<button type="button" class="btn enter" data-act="welcome-enter">Ingresar</button>'
+      + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
       + '<div class="gate-foot"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + "</span></p></div>"
+      + '<div class="pin-sheet" id="pin-sheet" hidden>'
+      + '<div class="pin-card" role="dialog" aria-label="Clave de acceso">'
+      + '<p class="pin-title">Clave de acceso</p>'
+      + '<p class="pin-help">Escribe tu clave de 4 dígitos</p>'
+      + '<input class="pin-input" id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" autocapitalize="off" spellcheck="false">'
+      + '<p class="pin-err" id="pin-err" hidden></p>'
+      + '<button type="button" class="btn enter" data-act="pin-ok">Entrar</button>'
+      + '<button type="button" class="btn pin-cancel" data-act="pin-cancel">Cancelar</button>'
+      + "</div></div>"
       + "</div>";
   }
 
@@ -2420,6 +2503,31 @@
       return;
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
+    if (act === "welcome-pin") {
+      var sheet = document.getElementById("pin-sheet");
+      var pin = document.getElementById("pin-input");
+      var err = document.getElementById("pin-err");
+      if (sheet) sheet.hidden = false;
+      if (err) { err.hidden = true; err.textContent = ""; }
+      if (pin) {
+        pin.value = "";
+        setTimeout(function () { try { pin.focus(); } catch (e) {} }, 30);
+      }
+      return;
+    }
+    if (act === "pin-cancel") {
+      var sheetOff = document.getElementById("pin-sheet");
+      var pinOff = document.getElementById("pin-input");
+      var errOff = document.getElementById("pin-err");
+      if (sheetOff) sheetOff.hidden = true;
+      if (pinOff) pinOff.value = "";
+      if (errOff) { errOff.hidden = true; errOff.textContent = ""; }
+      return;
+    }
+    if (act === "pin-ok") {
+      tryPinEnter();
+      return;
+    }
     if (act === "welcome-enter") {
       portalPassed = true;
       db.settings.seenWelcome = true;
@@ -2692,7 +2800,22 @@
   }
 
   app.addEventListener("click", onClick);
-  app.addEventListener("input", onInput);
+  app.addEventListener("input", function (e) {
+    if (e.target && e.target.id === "pin-input") {
+      e.target.value = String(e.target.value || "").replace(/\D/g, "").slice(0, 4);
+      var err = document.getElementById("pin-err");
+      if (err) { err.hidden = true; err.textContent = ""; }
+      if (e.target.value.length === 4) tryPinEnter();
+      return;
+    }
+    onInput(e);
+  });
+  app.addEventListener("keydown", function (e) {
+    if (e.target && e.target.id === "pin-input" && e.key === "Enter") {
+      e.preventDefault();
+      tryPinEnter();
+    }
+  });
   app.addEventListener("submit", function (e) {
     if (e.target.id === "entry") {
       e.preventDefault();
