@@ -1441,138 +1441,18 @@
     return '<svg class="art' + (name === "flame" ? " live-flame" : "") + '" viewBox="0 0 32 32" aria-hidden="true">' + art[name] + "</svg>";
   }
 
-  function stopFire() {
-    if (fireFrame) cancelAnimationFrame(fireFrame);
-    fireFrame = 0;
-    if (onFireResize) {
-      window.removeEventListener("resize", onFireResize);
-      onFireResize = null;
+  function moteField() {
+    var bits = "";
+    var i;
+    for (i = 0; i < 36; i++) {
+      var x = (i * 29 + 7) % 100;
+      var delay = (i * 0.48).toFixed(2);
+      var dur = (8 + (i % 5) * 1.6).toFixed(2);
+      var drift = (i % 2 ? 1 : -1) * (10 + (i % 4) * 7);
+      var size = i % 6 === 0 ? 4 : (i % 3 === 0 ? 3 : 2);
+      bits += '<i class="mote" style="--x:' + x + '%;--d:-' + delay + 's;--dur:' + dur + 's;--drift:' + drift + 'px;--s:' + size + 'px"></i>';
     }
-  }
-
-  function firePalette() {
-    var pal = new Uint8ClampedArray(256 * 4);
-    var i, t, u, r, g, b, a;
-    for (i = 0; i < 256; i++) {
-      t = i / 255;
-      r = 0; g = 0; b = 0; a = 0;
-      if (t >= 0.16 && t < 0.36) {
-        u = (t - 0.16) / 0.2;
-        r = 70 + u * 150; g = u * 16; a = 30 + u * 160;
-      } else if (t >= 0.36 && t < 0.6) {
-        u = (t - 0.36) / 0.24;
-        r = 220 + u * 35; g = 24 + u * 120; a = 190 + u * 65;
-      } else if (t >= 0.6 && t < 0.84) {
-        u = (t - 0.6) / 0.24;
-        r = 255; g = 150 + u * 80; b = u * 30; a = 255;
-      } else if (t >= 0.84) {
-        u = (t - 0.84) / 0.16;
-        r = 255; g = 235 + u * 20; b = 160 + u * 95; a = 255;
-      }
-      pal[i * 4] = r; pal[i * 4 + 1] = g; pal[i * 4 + 2] = b; pal[i * 4 + 3] = a;
-    }
-    return pal;
-  }
-
-  function startFire() {
-    stopFire();
-    var canvas = document.getElementById("real-fire");
-    if (!canvas) return;
-    var ctx = canvas.getContext("2d");
-    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var cssH = Math.round(Math.min(window.innerHeight * 0.32, 260));
-    canvas.style.height = cssH + "px";
-    var w = Math.max(160, Math.floor(window.innerWidth / 4));
-    var h = Math.max(64, Math.floor(cssH / 3));
-    canvas.width = window.innerWidth;
-    canvas.height = cssH;
-    var heat = new Float32Array(w * h);
-    var off = document.createElement("canvas");
-    off.width = w;
-    off.height = h;
-    var octx = off.getContext("2d");
-    var img = octx.createImageData(w, h);
-    var pal = firePalette();
-    var embers = [];
-    var e;
-    for (e = 0; e < 64; e++) embers.push({ x: Math.random() * w, y: Math.random() * h, vx: 0, vy: -0.4, life: Math.random(), hot: Math.random() });
-    var frame = 0;
-    function born(em) {
-      em.x = Math.random() * w;
-      em.y = h - 1 - Math.random() * 8;
-      em.vx = (Math.random() - 0.5) * 0.25;
-      em.vy = -0.28 - Math.random() * 0.85;
-      em.life = 0.55 + Math.random() * 0.45;
-      em.hot = Math.random();
-    }
-    function paint() {
-      frame++;
-      var wind = Math.sin(frame / 36) * 1.6;
-      var x, y, base, sx, sx2, a, b, c, v, i, p, pi, di, data, em, px, py, alpha;
-      for (x = 0; x < w; x++) {
-        var tongue = Math.sin(x * 0.11 + frame * 0.07) * 0.62 + Math.sin(x * 0.037 + frame * 0.03) * 0.38;
-        if (tongue < -0.12) base = 18 + Math.random() * 24;
-        else base = 90 + tongue * 150 + Math.random() * 48;
-        if (base < 0) base = 0;
-        heat[(h - 1) * w + x] = base;
-        heat[(h - 2) * w + x] = base * 0.88;
-      }
-      for (y = h - 3; y >= 0; y--) {
-        for (x = 0; x < w; x++) {
-          sx = x + (wind | 0);
-          if (sx < 0) sx = 0;
-          if (sx >= w) sx = w - 1;
-          sx2 = sx + (Math.random() < 0.5 ? 1 : -1);
-          if (sx2 < 0) sx2 = 0;
-          if (sx2 >= w) sx2 = w - 1;
-          a = heat[(y + 1) * w + sx];
-          b = heat[(y + 1) * w + sx2];
-          c = heat[(y + 2) * w + sx];
-          v = a * 0.48 + b * 0.3 + c * 0.22 - (0.45 + Math.random() * 1.25);
-          heat[y * w + x] = v > 0 ? v : 0;
-        }
-      }
-      data = img.data;
-      for (i = 0; i < heat.length; i++) {
-        p = heat[i];
-        if (p > 255) p = 255;
-        pi = (p | 0) * 4;
-        di = i * 4;
-        data[di] = pal[pi];
-        data[di + 1] = pal[pi + 1];
-        data[di + 2] = pal[pi + 2];
-        data[di + 3] = pal[pi + 3];
-      }
-      octx.putImageData(img, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
-      ctx.globalCompositeOperation = "lighter";
-      for (i = 0; i < embers.length; i++) {
-        em = embers[i];
-        em.x += em.vx + wind * 0.04;
-        em.y += em.vy;
-        em.life -= 0.007;
-        if (em.life <= 0 || em.y < 1 || em.x < 0 || em.x >= w) { born(em); continue; }
-        px = em.x / w * canvas.width;
-        py = em.y / h * canvas.height;
-        alpha = Math.max(0, em.life) * (0.35 + em.hot * 0.65);
-        ctx.strokeStyle = em.hot > 0.72 ? "rgba(255,246,214," + alpha + ")" : "rgba(255,140,30," + alpha + ")";
-        ctx.lineWidth = em.hot > 0.8 ? 1.7 : 1;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - em.vx * 10, py + 7 + em.hot * 12);
-        ctx.stroke();
-      }
-      ctx.globalCompositeOperation = "source-over";
-      if (!reduce) fireFrame = requestAnimationFrame(paint);
-    }
-    if (reduce) {
-      var warm;
-      for (warm = 0; warm < 28; warm++) paint();
-    } else paint();
-    onFireResize = function () { startFire(); };
-    window.addEventListener("resize", onFireResize);
+    return '<div class="motes" aria-hidden="true">' + bits + '</div>';
   }
 
   var audioCtx = null;
@@ -1652,8 +1532,8 @@
       + '<div class="ring" style="--t:28s"><span class="sat west flame">' + tribeArt("flame") + '</span><span class="sat east box">' + tribeArt("box") + '</span><span class="sat south pie">' + tribeArt("pie") + "</span></div>"
       + '<div class="ring mid" style="--t:19s"><span class="sat cash">' + tribeArt("cash") + '</span><span class="sat east wallet">' + tribeArt("wallet") + '</span><span class="sat south hand">' + tribeArt("hand") + "</span></div>"
       + '<div class="ring in"></div>'
-      + '<div class="nucleus"><div class="core-glow"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + "</span></p></div></div></div>";
-    return '<div class="gate"><canvas id="real-fire" class="real-fire" aria-hidden="true"></canvas><div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art">' + orbit + '</section><section class="gate-panel"><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>El futuro que sueñas se construye aquí cada día.</h1><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button></section></div>';
+      + '<div class="nucleus"><div class="core-mark">' + tribeArt("flame") + "</div></div></div>";
+    return '<div class="gate">' + moteField() + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + '</div><section class="gate-art">' + orbit + '</section><section class="gate-panel"><div class="quote"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong><span>" + esc(ui.phrase.book) + '</span></p></div><div class="gate-logo"><span class="mark">' + tribeArt("flame") + '</span><strong>La Tribu 365</strong></div><h1>El futuro que sueñas se construye aquí cada día.</h1><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button></section></div>';
   }
 
   function modalHtml() {
@@ -1718,11 +1598,9 @@
       app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
       return;
     }
-    stopFire();
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       typePhrase();
-      startFire();
       return;
     }
     var r = route();
