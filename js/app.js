@@ -1443,15 +1443,15 @@
   function moteField() {
     var bits = "";
     var i;
-    for (i = 0; i < 36; i++) {
-      var x = (i * 29 + 7) % 100;
-      var delay = (i * 0.48).toFixed(2);
-      var dur = (8 + (i % 5) * 1.6).toFixed(2);
-      var drift = (i % 2 ? 1 : -1) * (10 + (i % 4) * 7);
-      var size = i % 6 === 0 ? 4 : (i % 3 === 0 ? 3 : 2);
+    for (i = 0; i < 22; i++) {
+      var x = (i * 37 + 11) % 100;
+      var delay = (i * 1.35).toFixed(2);
+      var dur = (22 + (i % 5) * 5.5).toFixed(2);
+      var drift = (i % 2 ? 1 : -1) * (8 + (i % 4) * 5);
+      var size = i % 5 === 0 ? 3 : 2;
       bits += '<i class="mote" style="--x:' + x + '%;--d:-' + delay + 's;--dur:' + dur + 's;--drift:' + drift + 'px;--s:' + size + 'px"></i>';
     }
-    return '<div class="motes" aria-hidden="true">' + bits + '</div>';
+    return '<div class="motes" aria-hidden="true">' + bits + "</div>";
   }
 
   function stopNet() {
@@ -1459,73 +1459,27 @@
     netFrame = 0;
   }
 
-  function linkBloom() {
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") return;
-      var t = audioCtx.currentTime;
-      var body = audioCtx.createOscillator();
-      var bodyGain = audioCtx.createGain();
-      body.type = "sine";
-      body.frequency.setValueAtTime(128, t);
-      body.frequency.exponentialRampToValueAtTime(46, t + 0.22);
-      bodyGain.gain.setValueAtTime(0.0001, t);
-      bodyGain.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-      bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-      body.connect(bodyGain);
-      bodyGain.connect(audioCtx.destination);
-      body.start(t);
-      body.stop(t + 0.34);
-      var noiseLen = Math.floor(audioCtx.sampleRate * 0.12);
-      var noiseBuf = audioCtx.createBuffer(1, noiseLen, audioCtx.sampleRate);
-      var noiseData = noiseBuf.getChannelData(0);
-      var ni;
-      for (ni = 0; ni < noiseLen; ni++) noiseData[ni] = (Math.random() * 2 - 1) * Math.pow(1 - ni / noiseLen, 1.6);
-      var noise = audioCtx.createBufferSource();
-      noise.buffer = noiseBuf;
-      var noiseGain = audioCtx.createGain();
-      noiseGain.gain.setValueAtTime(0.12, t);
-      noiseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-      noise.connect(noiseGain);
-      noiseGain.connect(audioCtx.destination);
-      noise.start(t);
-      var air = audioCtx.createOscillator();
-      var airGain = audioCtx.createGain();
-      air.type = "triangle";
-      air.frequency.setValueAtTime(680, t);
-      air.frequency.exponentialRampToValueAtTime(210, t + 0.18);
-      airGain.gain.setValueAtTime(0.0001, t);
-      airGain.gain.exponentialRampToValueAtTime(0.06, t + 0.015);
-      airGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-      air.connect(airGain);
-      airGain.connect(audioCtx.destination);
-      air.start(t);
-      air.stop(t + 0.22);
-    } catch (e) {}
-  }
-
-  function drawPerson(ctx, x, y, s, hot) {
+  function drawPerson(ctx, x, y, s, hot, alpha) {
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(x, y);
-    var glow = ctx.createRadialGradient(0, -s * 0.2, s * 0.2, 0, 0, s * 3);
-    glow.addColorStop(0, "rgba(255,214,110," + (0.28 + hot * 0.7) + ")");
+    var glow = ctx.createRadialGradient(0, -s * 0.15, s * 0.15, 0, 0, s * 2.8);
+    glow.addColorStop(0, "rgba(255,214,110," + (0.22 + hot * 0.65) + ")");
     glow.addColorStop(1, "rgba(255,150,30,0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, s * 3, 0, 6.2832);
+    ctx.arc(0, 0, s * 2.8, 0, 6.2832);
     ctx.fill();
-    ctx.fillStyle = hot > 0.45 ? "#fff6dc" : "#ffd98a";
-    ctx.shadowColor = "rgba(255,190,70,0.9)";
-    ctx.shadowBlur = 8 + hot * 18;
+    ctx.fillStyle = hot > 0.4 ? "#fff6dc" : "#ffd98a";
+    ctx.shadowColor = "rgba(255,190,70,0.85)";
+    ctx.shadowBlur = 6 + hot * 14;
     ctx.beginPath();
-    ctx.arc(0, -s * 0.55, s * 0.4, 0, 6.2832);
+    ctx.arc(0, -s * 0.52, s * 0.38, 0, 6.2832);
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(-s * 0.82, s * 0.95);
-    ctx.quadraticCurveTo(-s * 0.95, s * 0.12, 0, s * 0.02);
-    ctx.quadraticCurveTo(s * 0.95, s * 0.12, s * 0.82, s * 0.95);
+    ctx.moveTo(-s * 0.78, s * 0.9);
+    ctx.quadraticCurveTo(-s * 0.9, s * 0.1, 0, 0);
+    ctx.quadraticCurveTo(s * 0.9, s * 0.1, s * 0.78, s * 0.9);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -1537,47 +1491,113 @@
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var FRONTALS = 6;
+    var BRANCH = 3;
+    var MAX_GEN = 4;
     var nodes = [];
     var wait = 0;
+    var spin = 0;
     var viewW = 320;
     var viewH = 240;
-    function addNode(parent, sound) {
-      var base = parent || { x: 0.5, y: 0.56 };
-      var placed = null;
-      var tries = 0;
-      while (tries < 14 && !placed) {
-        var ang = nodes.length * 2.399 + (Math.random() - 0.5) * 0.9;
-        var dist = parent ? 108 + Math.random() * 78 : 0;
-        var nx = base.x + (Math.cos(ang) * dist) / viewW;
-        var ny = base.y + (Math.sin(ang) * dist * 0.82) / viewH;
-        var ok = !parent || (nx > 0.07 && ny > 0.34 && nx < 0.93 && ny < 0.94);
-        if (ok && parent) {
-          var near = 0;
-          for (near = 0; near < nodes.length; near++) {
-            var dx = (nodes[near].x - nx) * viewW;
-            var dy = (nodes[near].y - ny) * viewH;
-            if (dx * dx + dy * dy < 68 * 68) ok = false;
-          }
-        }
-        if (ok) placed = { x: nx, y: ny };
-        tries++;
-      }
-      if (!placed) return false;
-      nodes.push({
-        x: placed.x,
-        y: placed.y,
-        parent: parent ? nodes.indexOf(parent) : -1,
-        flash: parent ? 1 : 0.55,
-        kids: 0,
-        s: parent ? 13 : 22
-      });
-      if (parent) parent.kids++;
-      if (sound) linkBloom();
-      return true;
-    }
     var sizedW = 0;
     var sizedH = 0;
-    addNode(null, false);
+
+    function countKids(i) {
+      var n = 0;
+      var k;
+      for (k = 0; k < nodes.length; k++) if (nodes[k].parent === i) n++;
+      return n;
+    }
+
+    function placeChild(parent, slot, total) {
+      var gen = parent.gen + 1;
+      var ang;
+      var nx;
+      var ny;
+      var nz;
+      var radius;
+      if (gen === 1) {
+        ang = slot * ((Math.PI * 2) / FRONTALS) - Math.PI / 2;
+        radius = 1.28;
+        nx = Math.cos(ang) * radius;
+        ny = -0.28;
+        nz = Math.sin(ang) * radius;
+      } else {
+        var spread = 0.55;
+        ang = parent.ang + (slot - (total - 1) / 2) * spread;
+        radius = parent.r + 0.22;
+        nx = parent.x + Math.cos(ang) * 0.52;
+        ny = parent.y + 0.7;
+        nz = parent.z + Math.sin(ang) * 0.52;
+      }
+      return {
+        x: nx,
+        y: ny,
+        z: nz,
+        ang: ang,
+        r: radius,
+        gen: gen,
+        parent: nodes.indexOf(parent),
+        flash: 1,
+        s: gen === 1 ? 15 : Math.max(8, 14 - gen * 1.6)
+      };
+    }
+
+    function addUnder(parentIdx) {
+      var parent = nodes[parentIdx];
+      if (!parent) return false;
+      var kids = countKids(parentIdx);
+      var maxKids = parent.gen === 0 ? FRONTALS : BRANCH;
+      if (kids >= maxKids || parent.gen >= MAX_GEN) return false;
+      nodes.push(placeChild(parent, kids, maxKids));
+      return true;
+    }
+
+    function pickGrow() {
+      var rootKids = countKids(0);
+      if (rootKids < FRONTALS) return 0;
+      var best = -1;
+      var bestScore = 1e9;
+      var i;
+      for (i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (n.gen >= MAX_GEN) continue;
+        var kids = countKids(i);
+        var maxKids = n.gen === 0 ? FRONTALS : BRANCH;
+        if (kids >= maxKids) continue;
+        var score = n.gen * 40 + kids * 8 + i;
+        if (score < bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      }
+      return best;
+    }
+
+    function project(nx, ny, nz) {
+      var c = Math.cos(spin);
+      var s = Math.sin(spin);
+      var x1 = nx * c - nz * s;
+      var z1 = nx * s + nz * c;
+      var y1 = ny;
+      var pitch = 0.62;
+      var cp = Math.cos(pitch);
+      var sp = Math.sin(pitch);
+      var ry = y1 * cp - z1 * sp;
+      var rz = y1 * sp + z1 * cp;
+      var rx = x1;
+      var persp = 3.1 / (3.1 + rz);
+      var scale = Math.min(viewW, viewH) * 0.34;
+      return {
+        x: viewW * 0.5 + rx * scale * persp,
+        y: viewH * 0.5 + ry * scale * persp,
+        z: rz,
+        p: persp
+      };
+    }
+
+    nodes.push({ x: 0, y: -1.05, z: 0, ang: 0, r: 0, gen: 0, parent: -1, flash: 0.7, s: 20 });
+
     function tick() {
       if (!document.getElementById("net")) { stopNet(); return; }
       var box = canvas.parentElement.getBoundingClientRect();
@@ -1585,9 +1605,6 @@
       var h = Math.max(220, Math.floor(box.height));
       viewW = w;
       viewH = h;
-      var root = nodes[0];
-      root.x = 0.5;
-      root.y = 0.56;
       if (sizedW !== w || sizedH !== h) {
         sizedW = w;
         sizedH = h;
@@ -1596,68 +1613,86 @@
         canvas.height = Math.floor(h * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      if (reduce && nodes.length < 7) {
-        var seed = 0;
-        while (seed < 6) { addNode(nodes[Math.floor(Math.random() * nodes.length)], false); seed++; }
-      }
-      if (!reduce && nodes.length < 6) {
-        addNode(nodes[Math.floor(Math.random() * nodes.length)], false);
+      if (!reduce) spin += 0.009;
+      if (reduce && nodes.length < 13) {
+        while (nodes.length < 13) {
+          var g = pickGrow();
+          if (g < 0 || !addUnder(g)) break;
+        }
       }
       wait++;
-      if (!reduce && wait > (nodes.length < 14 ? 42 : 78)) {
+      if (!reduce && wait > (countKids(0) < FRONTALS ? 70 : 95)) {
         wait = 0;
-        var pool = [];
-        var n;
-        for (n = 0; n < nodes.length; n++) if (nodes[n].kids < 3) pool.push(nodes[n]);
-        if (!pool.length) pool = nodes;
-        if (!addNode(pool[Math.floor(Math.random() * pool.length)], true)) {
-          var glow = nodes[1 + Math.floor(Math.random() * (nodes.length - 1))] || nodes[0];
-          glow.flash = 1;
-          linkBloom();
+        var target = pickGrow();
+        if (target >= 0) addUnder(target);
+        else {
+          var deep = -1;
+          var di;
+          for (di = nodes.length - 1; di > 0; di--) if (countKids(di) === 0 && nodes[di].gen >= 3) { deep = di; break; }
+          if (deep > 0) {
+            nodes.splice(deep, 1);
+            var j;
+            for (j = 0; j < nodes.length; j++) if (nodes[j].parent >= deep) nodes[j].parent--;
+          }
+          target = pickGrow();
+          if (target >= 0) addUnder(target);
         }
-        if (nodes.length > 32) {
+        if (nodes.length > 55) {
           var cut = -1;
-          for (n = 1; n < nodes.length; n++) if (nodes[n].kids === 0) { cut = n; break; }
+          var ci;
+          for (ci = 1; ci < nodes.length; ci++) if (countKids(ci) === 0 && nodes[ci].gen >= 2) { cut = ci; break; }
           if (cut > 0) {
-            var lost = nodes[cut].parent;
-            if (lost >= 0) nodes[lost].kids = Math.max(0, nodes[lost].kids - 1);
             nodes.splice(cut, 1);
-            for (n = 0; n < nodes.length; n++) if (nodes[n].parent >= cut) nodes[n].parent--;
+            for (ci = 0; ci < nodes.length; ci++) if (nodes[ci].parent >= cut) nodes[ci].parent--;
           }
         }
       }
       ctx.clearRect(0, 0, viewW, viewH);
+      var pts = [];
       var i;
-      for (i = 1; i < nodes.length; i++) {
-        var b = nodes[i];
-        var a = nodes[b.parent];
-        if (!a) continue;
-        if (!reduce) b.flash *= 0.986;
-        var hot = Math.max(0.18, b.flash);
+      for (i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!reduce) n.flash *= 0.988;
+        var p = project(n.x, n.y, n.z);
+        pts.push({ n: n, p: p, i: i });
+      }
+      var links = [];
+      for (i = 1; i < pts.length; i++) {
+        var child = pts[i];
+        if (child.n.parent < 0) continue;
+        var par = pts[child.n.parent];
+        if (!par) continue;
+        links.push({ a: par.p, b: child.p, hot: Math.max(0.16, child.n.flash), z: (par.p.z + child.p.z) * 0.5 });
+      }
+      links.sort(function (a, b) { return a.z - b.z; });
+      for (i = 0; i < links.length; i++) {
+        var L = links[i];
+        var hot = L.hot;
         ctx.save();
-        ctx.strokeStyle = "rgba(255,198,84," + (0.25 + hot * 0.7) + ")";
-        ctx.lineWidth = 1.3 + hot * 2.2;
+        ctx.strokeStyle = "rgba(255,198,84," + (0.18 + hot * 0.72) + ")";
+        ctx.lineWidth = 1.1 + hot * 2;
         ctx.shadowColor = "rgba(255,186,60," + hot + ")";
-        ctx.shadowBlur = 16 * hot;
+        ctx.shadowBlur = 12 * hot;
         ctx.beginPath();
-        ctx.moveTo(a.x * viewW, a.y * viewH);
-        ctx.lineTo(b.x * viewW, b.y * viewH);
+        ctx.moveTo(L.a.x, L.a.y);
+        ctx.lineTo(L.b.x, L.b.y);
         ctx.stroke();
-        if (b.flash > 0.18) {
-          var u = Math.min(1, (1 - b.flash) * 1.4);
+        if (hot > 0.22) {
+          var u = Math.min(1, (1 - Math.min(1, hot)) * 1.35 + 0.15);
           ctx.fillStyle = "#fffaf0";
-          ctx.shadowBlur = 18;
+          ctx.shadowBlur = 16;
           ctx.beginPath();
-          ctx.arc(a.x * viewW + (b.x - a.x) * viewW * u, a.y * viewH + (b.y - a.y) * viewH * u, 2.6 + b.flash * 2.2, 0, 6.2832);
+          ctx.arc(L.a.x + (L.b.x - L.a.x) * u, L.a.y + (L.b.y - L.a.y) * u, 2.2 + hot * 2, 0, 6.2832);
           ctx.fill();
         }
         ctx.restore();
       }
-      var order = nodes.slice().sort(function (p, q) { return p.y - q.y; });
-      for (i = 0; i < order.length; i++) {
-        var person = order[i];
-        var depth = 0.82 + person.y * 0.38;
-        drawPerson(ctx, person.x * viewW, person.y * viewH, person.s * depth, person === root ? 0.9 : person.flash);
+      pts.sort(function (a, b) { return a.p.z - b.p.z; });
+      for (i = 0; i < pts.length; i++) {
+        var item = pts[i];
+        var size = item.n.s * item.p.p;
+        var alpha = 0.35 + item.p.p * 0.65;
+        drawPerson(ctx, item.p.x, item.p.y, size, item.i === 0 ? 0.9 : item.n.flash, alpha);
       }
       if (!reduce) netFrame = requestAnimationFrame(tick);
     }
@@ -1666,33 +1701,7 @@
 
   var audioCtx = null;
   var clickBuf = null;
-  function typeClick() {
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      if (!clickBuf) {
-        var len = Math.floor(audioCtx.sampleRate * 0.018);
-        clickBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-        var data = clickBuf.getChannelData(0);
-        var n;
-        for (n = 0; n < len; n++) data[n] = (Math.random() * 2 - 1) * Math.pow(1 - n / len, 2.4);
-      }
-      var src = audioCtx.createBufferSource();
-      src.buffer = clickBuf;
-      var filter = audioCtx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value = 1400;
-      filter.Q.value = 0.7;
-      var gain = audioCtx.createGain();
-      gain.gain.value = 0.22;
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(audioCtx.destination);
-      src.start();
-    } catch (e) {}
-  }
+  function typeClick() {}
 
   function typePhrase() {
     if (typeTimer) { clearInterval(typeTimer); typeTimer = 0; }
@@ -2437,14 +2446,6 @@
   }
 
   app.addEventListener("click", onClick);
-  document.addEventListener("pointerdown", function () {
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-    } catch (e) {}
-  });
   app.addEventListener("input", onInput);
   app.addEventListener("submit", function (e) {
     if (e.target.id === "entry") {
