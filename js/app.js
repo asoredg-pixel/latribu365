@@ -8,7 +8,26 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "" };
+  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false };
+  var COUNTRIES = [
+    { id: "CO", name: "Colombia", flag: "🇨🇴", currency: "COP", ready: true },
+    { id: "MX", name: "México", flag: "🇲🇽", currency: "MXN" },
+    { id: "PE", name: "Perú", flag: "🇵🇪", currency: "PEN" },
+    { id: "CL", name: "Chile", flag: "🇨🇱", currency: "CLP" },
+    { id: "AR", name: "Argentina", flag: "🇦🇷", currency: "ARS" },
+    { id: "EC", name: "Ecuador", flag: "🇪🇨", currency: "USD" },
+    { id: "GT", name: "Guatemala", flag: "🇬🇹", currency: "GTQ" },
+    { id: "CR", name: "Costa Rica", flag: "🇨🇷", currency: "CRC" },
+    { id: "PA", name: "Panamá", flag: "🇵🇦", currency: "USD" },
+    { id: "SV", name: "El Salvador", flag: "🇸🇻", currency: "USD" },
+    { id: "DO", name: "República Dominicana", flag: "🇩🇴", currency: "DOP" },
+    { id: "HN", name: "Honduras", flag: "🇭🇳", currency: "HNL" },
+    { id: "NI", name: "Nicaragua", flag: "🇳🇮", currency: "NIO" },
+    { id: "BO", name: "Bolivia", flag: "🇧🇴", currency: "BOB" },
+    { id: "UY", name: "Uruguay", flag: "🇺🇾", currency: "UYU" },
+    { id: "PY", name: "Paraguay", flag: "🇵🇾", currency: "PYG" },
+    { id: "BR", name: "Brasil", flag: "🇧🇷", currency: "BRL" },
+  ];
   var CATALOG = [
     { line: "Nutrición", items: ["Daily + 1", "Vive en Sintonía", "Programa NutriHábitos", "Suplementos Dietarios", "Alimentos", "Bebidas Energizantes"] },
     { line: "Cuidado de la Piel", items: ["Limpiadores", "Tónicos", "Sueros y Mascarillas", "Hidratantes", "Cuidado para los Ojos", "Protectores Solares"] },
@@ -272,6 +291,7 @@
     db.settings.ownerCity = db.settings.ownerCity || "";
     db.settings.ownerRegion = db.settings.ownerRegion || "";
     db.settings.ownerCountry = db.settings.ownerCountry || "";
+    if (!db.settings.country) db.settings.country = "CO";
     installOfficialCatalog();
     applyUsageDefaults();
     applyMarket();
@@ -626,10 +646,10 @@
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
-        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div>' + gear + "</div></header>";
+        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 · ' + currentCountry().flag + "</small></div></div>" + gear + "</div></header>";
       }
       var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
-      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " · " + currentCountry().flag + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -1339,10 +1359,28 @@
     return viewHome();
   }
 
-  function welcome() {
-    if (!db || db.settings.seenWelcome || modal) return "";
-    var s = snap();
-    return '<div class="modal-back"><div class="modal" role="dialog"><h3>Tus cuentas ya están aquí</h3><p>Pasé el Excel a formularios. Caja ' + money(s.cash) + ", por cobrar " + money(s.receivable) + ", utilidad " + money(s.net) + '.</p><p>Las cuentas se guardan en Firebase. Desde el celular se abren con la misma casilla, sin contraseña.</p><div class="stack"><button class="btn primary" data-act="welcome">Empezar</button></div></div></div>';
+  function currentCountry() {
+    var id = (db && db.settings && db.settings.country) || "CO";
+    for (var i = 0; i < COUNTRIES.length; i++) if (COUNTRIES[i].id === id) return COUNTRIES[i];
+    return COUNTRIES[0];
+  }
+
+  function sessionEntered() {
+    try { return sessionStorage.getItem("tribu-entered") === "1"; } catch (e) { return true; }
+  }
+
+  function welcomeScreen() {
+    var country = currentCountry();
+    var note = country.ready
+      ? "Productos de Amway " + country.name + ", precios en " + country.currency + "."
+      : "El catálogo de Amway " + country.name + " en " + country.currency + " se conecta después. Hoy entras con los productos de Colombia, en pesos.";
+    var list = "";
+    if (ui.countryOpen) {
+      list = '<div class="country-list">' + COUNTRIES.map(function (c) {
+        return '<button type="button" data-act="country-pick" data-id="' + c.id + '"' + (c.id === country.id ? ' class="on"' : "") + ">" + c.flag + " " + esc(c.name) + " · " + c.currency + "</button>";
+      }).join("") + "</div>";
+    }
+    return '<div class="gate"><div class="gate-tools"><button type="button" class="country-chip" data-act="country-menu" aria-label="País">' + country.flag + " " + esc(country.name) + '</button><span class="lang-chip">ES</span>' + list + '</div><section class="gate-art" aria-hidden="true"><div class="atom"><div class="ring" style="--t:26s"><span class="sat">' + icon("box") + '</span></div><div class="ring mid" style="--t:18s"><span class="sat">' + icon("coin") + '</span><span class="sat low">' + icon("cardpay") + '</span></div><div class="ring in" style="--t:13s"><span class="sat">' + icon("shop") + '</span></div><div class="nucleus"><div class="pass"><div class="mark">' + icon("bolt") + '</div><b></b><b></b><i></i></div></div></div></section><section class="gate-panel"><div class="gate-logo"><span class="mark">' + icon("bolt") + '</span><strong>La Tribu 365</strong></div><h1>Tu negocio, en un solo lugar</h1><p class="lead">Ventas, deudas y stock, sin enredos.</p><button type="button" class="btn dark">Empezar</button><button type="button" class="btn ghost" data-act="welcome-enter">Ya tengo una cuenta</button><p class="help">' + esc(note) + "</p></section></div>";
   }
 
   function modalHtml() {
@@ -1407,8 +1445,12 @@
       app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
       return;
     }
+    if (!sessionEntered()) {
+      app.innerHTML = welcomeScreen();
+      return;
+    }
     var r = route();
-    app.innerHTML = '<div class="shell">' + header() + view() + nav() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + welcome() + modalHtml() + "</div>";
+    app.innerHTML = '<div class="shell">' + header() + view() + nav() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + "</div>";
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
@@ -1765,6 +1807,22 @@
       return;
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
+    if (act === "welcome-enter") {
+      try { sessionStorage.setItem("tribu-entered", "1"); } catch (e) {}
+      db.settings.seenWelcome = true;
+      ui.countryOpen = false;
+      persist();
+      render();
+      return;
+    }
+    if (act === "country-menu") { ui.countryOpen = !ui.countryOpen; render(); return; }
+    if (act === "country-pick") {
+      db.settings.country = t.dataset.id || "CO";
+      ui.countryOpen = false;
+      persist();
+      render();
+      return;
+    }
     if (act === "welcome") { db.settings.seenWelcome = true; persist(); render(); return; }
     if (act === "receive") {
       var p = db.purchases.filter(function (x) { return x.id === t.dataset.id; })[0];
