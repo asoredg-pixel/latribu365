@@ -181,6 +181,14 @@ button { cursor: pointer; }
 .row .d { color: var(--muted); font-size: .85rem; margin-top: 2px; display: block; }
 .row .amt { font-variant-numeric: tabular-nums; font-weight: 720; white-space: nowrap; }
 .row .pill { flex: 0 0 auto; }
+.qty {
+  flex: 0 0 auto; min-width: 34px; height: 34px; padding: 0 9px;
+  border-radius: 999px; display: grid; place-items: center;
+  font-weight: 760; font-variant-numeric: tabular-nums;
+}
+.qty.ok { background: var(--green-soft); color: var(--green); }
+.qty.low { background: var(--gold-soft); color: #7a4a0d; }
+.qty.out { background: var(--red-soft); color: var(--red); }
 .amt.in { color: var(--green); }
 .amt.out { color: var(--red); }
 
@@ -478,4 +486,4 @@ textarea.input { min-height: 90px; resize: vertical; }
   display: grid; place-items: center; background: #fff4cc; color: #1a2332; font-weight: 800;
 }
 .row.person { align-items: center; }
-.row.person > span:not(.ava):not(.amt):not(.shot) { flex: 1; min-width: 0; text-align: left; }
+.row.person > span:not(.ava):not(.amt):not(.shot):not(.qty) { flex: 1; min-width: 0; text-align: left; }

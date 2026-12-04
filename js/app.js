@@ -777,23 +777,18 @@
       if (!q) return true;
       return it.name.toLowerCase().indexOf(q) >= 0 || (it.category || "").toLowerCase().indexOf(q) >= 0;
     });
-    function rank(it) {
-      if (it.status === "Por acabarse") return 0;
-      if (it.status === "Agotado") return 2;
-      return 1;
-    }
     items.sort(function (a, b) {
-      var d = rank(a) - rank(b);
+      var d = L.num(b.soldQty) - L.num(a.soldQty);
       if (d) return d;
       return a.name.localeCompare(b.name, "es");
     });
     var rows = items.map(function (it) {
       var prod = findProduct(it.name) || {};
       var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-      var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
-      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="amt">' + trimNum(it.stock) + "</span>" + tag + "</button>";
+      var tone = it.stock <= 0 ? "out" : (it.stock <= 2 ? "low" : "ok");
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="qty ' + tone + '">' + trimNum(it.stock) + "</span></button>";
     }).join("");
-    return '<section class="screen"><p class="help">Solo lo comprado. El número es lo que hay en bodega.</p><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
+    return '<section class="screen"><p class="help">Solo lo comprado, primero lo más vendido. Verde: más de 2. Amarillo: 1 o 2. Rojo: nada.</p><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
   }
 
   function trimNum(n) {
