@@ -510,16 +510,42 @@ textarea.input { min-height: 90px; resize: vertical; }
 }
 .gate-art {
   position: relative;
-  min-height: 38vh;
-  display: grid;
-  place-items: center;
+  min-height: 48vh;
   overflow: hidden;
   background:
-    repeating-radial-gradient(circle at 50% 58%, rgba(26, 35, 50, 0.045) 0 1px, transparent 1px 64px),
-    radial-gradient(520px 320px at 12% 88%, rgba(255, 213, 74, 0.55), transparent 60%),
-    radial-gradient(420px 280px at 88% 8%, rgba(186, 220, 245, 0.7), transparent 62%),
-    linear-gradient(165deg, #f8f4ea, #eef5fb);
+    radial-gradient(480px 320px at 50% 70%, rgba(255, 168, 40, 0.22), transparent 62%),
+    radial-gradient(260px 180px at 14% 16%, rgba(90, 190, 180, 0.16), transparent 70%),
+    linear-gradient(168deg, #0d2230 0%, #14362f 58%, #1c2c22 100%);
 }
+#net {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+.net-quote {
+  position: absolute;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  width: min(440px, 86%);
+  text-align: center;
+  z-index: 4;
+  pointer-events: none;
+}
+.net-quote .type-line {
+  color: #fff8ec;
+  font-size: 1.32rem;
+  text-shadow: 0 0 22px rgba(255, 186, 60, 0.65), 0 2px 16px rgba(0, 0, 0, 0.45);
+}
+.net-quote .type-line::after {
+  background: #ffe08a;
+  box-shadow: 0 0 10px #ffb000;
+}
+.net-quote .type-from { margin-top: 8px; }
+.net-quote .type-from strong { color: #ffd78a; font-size: 0.84rem; }
+.net-quote .type-from span { color: rgba(255, 244, 220, 0.72); }
 .atom { position: relative; width: min(520px, 92vw); height: min(520px, 86vw); }
 .ring {
   position: absolute;
@@ -642,7 +668,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 .gate-panel {
   position: relative;
   z-index: 2;
-  padding: 64px 28px 40px;
+  padding: 32px 28px 40px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -671,7 +697,16 @@ svg.flag {
 .chev, .globe { width: 16px; height: 16px; display: block; }
 .country-chip.open .chev { transform: rotate(180deg); }
 small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; margin-left: 4px; }
-.gate-logo { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; font-size: 1.35rem; }
+.gate-logo { display: flex; align-items: center; gap: 14px; margin: 0 0 8px; }
+.gate-logo strong {
+  font-size: 2.15rem;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+  color: #1a2332;
+}
+.gate-logo .logo-flame { width: 68px; height: 68px; flex: 0 0 auto; }
+.gate-logo .logo-flame svg.art { width: 36px; height: 36px; }
 .quote {
   display: flex;
   flex-direction: column;
@@ -704,9 +739,9 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .type-from strong { display: block; font-size: 0.82rem; line-height: 1.2; color: #9a4a08; }
 .type-from span { display: block; margin-top: 2px; font-size: 0.76rem; line-height: 1.25; color: var(--muted); font-weight: 650; }
 .motes {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 2;
   overflow: hidden;
   pointer-events: none;
 }
@@ -776,7 +811,15 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   animation: tongue 0.4s ease-in-out infinite alternate;
   animation-delay: var(--d);
 }
-.gate h1 { margin: 0 0 18px; font-size: 1.72rem; line-height: 1.15; letter-spacing: -0.03em; }
+.gate h1 {
+  margin: 8px 0 26px;
+  max-width: 16em;
+  font-size: 1.28rem;
+  font-weight: 560;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: #4c596b;
+}
 .gate .btn { margin-top: 10px; }
 .gate .btn.dark { background: #1a2332; }
 .gate .btn.ghost { color: var(--ink); background: #fff; border-color: #d9d9d9; }
@@ -835,10 +878,10 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 @media (min-width: 900px) {
   .gate { flex-direction: row; }
   .gate-art { flex: 1.15; min-height: 100vh; }
-  .atom { width: 540px; height: 540px; }
   .gate-panel { flex: 0.85; max-width: 520px; padding: 48px 40px 48px; }
-  .quote { flex-direction: row; align-items: flex-start; gap: 18px; }
-  .type-from { flex: 0 0 148px; padding-top: 4px; }
+  .net-quote { top: 14%; width: min(480px, 78%); }
+  .net-quote .type-line { font-size: 1.55rem; }
+  .gate-logo strong { font-size: 2.45rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ring, .sat, .float-coin, .live-flame, .mote, .type-line::after { animation: none; }
