@@ -38,7 +38,7 @@
     });
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function person() { return (db.settings && db.settings.activePerson) || "Charles"; }
+  function person() { return (db.settings && db.settings.owner) || "Charles"; }
   function snap() { return L.snapshot(db, L.todayISO()); }
   function lesson() {
     var list = window.AVANZA_LESSONS || [];
@@ -261,8 +261,17 @@
     db.personal = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
     db.personal.movements = db.personal.movements || [];
     db.checkins = db.checkins || {};
-    if (!db.settings.people || !db.settings.people.length) db.settings.people = ["Charles", "Esposa"];
-    if (!db.settings.activePerson) db.settings.activePerson = db.settings.people[0];
+    if (!db.settings.owner) db.settings.owner = "Charles";
+    var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
+    db.settings.people = [db.settings.owner];
+    db.settings.activePerson = db.settings.owner;
+    if (!solo) catalogPending = true;
+    db.settings.amwayCode = db.settings.amwayCode || "";
+    db.settings.ownerPhone = db.settings.ownerPhone || "";
+    db.settings.ownerPlace = db.settings.ownerPlace || "";
+    db.settings.ownerCity = db.settings.ownerCity || "";
+    db.settings.ownerRegion = db.settings.ownerRegion || "";
+    db.settings.ownerCountry = db.settings.ownerCountry || "";
     installOfficialCatalog();
     applyUsageDefaults();
     applyMarket();
@@ -606,25 +615,21 @@
       leaf: '<path d="M5 19s1-9 8-13c6-3 7-1 7-1s1 8-3 12-12 2-12 2z"/><path d="M9 15c2-2 4-5 6-8"/>',
       drop: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
       spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
+      gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.2M12 18.6V21M3.2 12h2.2M18.6 12H21M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
 
   function header() {
     var r = route();
+    var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
-      var menu = "";
-      if (ui.menu) {
-        menu = '<div class="people-menu">' + db.settings.people.map(function (p) {
-          return '<button type="button" data-act="person" data-name="' + esc(p) + '" class="' + (p === person() ? "on" : "") + '">' + esc(p) + "</button>";
-        }).join("") + '<button type="button" class="add-person" data-act="add-person">+ Alguien más</button></div>';
-      }
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
-        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365</small></div></div>' + gear + "</div></header>";
       }
       var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
-      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + '</small></div><button type="button" class="who" data-act="menu">' + esc(person()) + " ▾</button></div>" + menu + "</header>";
+      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -1088,6 +1093,11 @@
       });
   }
 
+  function ownerCard() {
+    var st = db.settings;
+    return '<section class="card"><h3>Empresario</h3><p class="help">Tu perfil. Más adelante, en liderazgo, sirve para ver la red: la ubicación y cómo contactarte.</p><label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label><label class="field"><span>Código de empresario Amway</span><input class="input" id="amwayCode" value="' + esc(st.amwayCode || "") + '" placeholder="Código"></label><label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc(st.ownerPhone || "") + '" placeholder="300 000 0000"></label><label class="field"><span>Ubicación</span><input class="input" id="ownerPlace" value="' + esc(st.ownerPlace || "") + '" placeholder="Barrio, vereda o dirección"></label><label class="field"><span>Municipio</span><input class="input" id="ownerCity" value="' + esc(st.ownerCity || "") + '"></label><label class="field"><span>Departamento</span><input class="input" id="ownerRegion" value="' + esc(st.ownerRegion || "") + '"></label><label class="field"><span>País</span><input class="input" id="ownerCountry" value="' + esc(st.ownerCountry || "") + '" placeholder="Colombia"></label></section>';
+  }
+
   function viewSettings() {
     var st = db.settings;
     var urls = (info.urls || []).map(function (u) {
@@ -1097,7 +1107,7 @@
       ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
       : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
     var session = "";
-    return '<section class="screen plain"><section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
+    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
   }
 
   function defaultDraft(kind, preset) {
@@ -1190,7 +1200,7 @@
       var prod = findProduct(draft.product) || {};
       var dealer = L.dealerUnit({ publicPrice: prod.publicPrice, avgCost: rec.unit }, db.settings);
       var owe = dealer * (parseMoney(draft.qty) || 0);
-      body = field("Fecha", "date", "text") + '<span class="field"><span>Quién lo usa</span></span>' + choices("who", ["Hogar"].concat(db.settings.people)) + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + '<div class="preview"><span class="help">La casa quedará debiendo</span><b>' + money(owe) + "</b></div>";
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + '<div class="preview"><span class="help">La casa quedará debiendo</span><b>' + money(owe) + "</b></div>";
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Nequi", "Banco"]) + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "deuda") {
@@ -1685,25 +1695,6 @@
       return;
     }
     if (act === "back") { back(); return; }
-    if (act === "menu") { ui.menu = !ui.menu; render(); return; }
-    if (act === "person") {
-      db.settings.activePerson = t.dataset.name;
-      ui.menu = false;
-      persist();
-      render();
-      return;
-    }
-    if (act === "add-person") {
-      var name = window.prompt("Nombre de la persona que va a usar la app");
-      if (name && name.trim()) {
-        db.settings.people.push(name.trim());
-        db.settings.activePerson = name.trim();
-        persist();
-      }
-      ui.menu = false;
-      render();
-      return;
-    }
     if (act === "form") {
       var preset = {};
       if (t.dataset.product) preset.product = t.dataset.product;
@@ -1892,6 +1883,15 @@
     if (act === "save-settings") {
       var st = db.settings;
       st.businessName = document.getElementById("businessName").value.trim() || st.businessName;
+      st.owner = document.getElementById("ownerName").value.trim() || "Charles";
+      st.activePerson = st.owner;
+      st.people = [st.owner];
+      st.amwayCode = document.getElementById("amwayCode").value.trim();
+      st.ownerPhone = document.getElementById("ownerPhone").value.trim();
+      st.ownerPlace = document.getElementById("ownerPlace").value.trim();
+      st.ownerCity = document.getElementById("ownerCity").value.trim();
+      st.ownerRegion = document.getElementById("ownerRegion").value.trim();
+      st.ownerCountry = document.getElementById("ownerCountry").value.trim();
       st.reorderLeadDays = parseMoney(document.getElementById("reorderLeadDays").value) || 5;
       st.distributorDiscount = parseMoney(document.getElementById("discount").value) / 100;
       st.pvPoints = parseMoney(document.getElementById("pvPoints").value);

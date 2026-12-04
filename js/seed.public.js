@@ -3,7 +3,7 @@ var SEED = {
     appName: "La Tribu 365",
     businessName: "Negocio de Charles",
     owner: "Charles",
-    people: ["Charles", "Esposa"],
+    people: ["Charles"],
     activePerson: "Charles",
     reorderLeadDays: 5,
     distributorDiscount: 0.25,
