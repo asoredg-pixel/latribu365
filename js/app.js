@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -578,6 +578,7 @@
 
   function goTab(name) {
     ui.menu = false;
+    ui.fabOpen = false;
     ui.error = "";
     if (name === "day") loadDayDraft();
     stack = [{ name: name }];
@@ -585,10 +586,43 @@
   }
   function push(next) {
     ui.menu = false;
+    ui.fabOpen = false;
     ui.error = "";
     if (next.name === "day") loadDayDraft();
     stack.push(next);
     render();
+  }
+  function clientLabel(name) {
+    return name === L.HOUSE ? "Casa" : name;
+  }
+  function unitCharge(prod, client) {
+    if (!prod) return 0;
+    if (client === L.HOUSE) {
+      if (prod.suggestedPrice) return entrepreneurPrice(prod.suggestedPrice);
+      if (prod.publicPrice) return entrepreneurPrice(prod.publicPrice);
+      return Math.round(L.receivedCost(db, prod.name).unit);
+    }
+    if (prod.salePrice != null && prod.salePrice !== "" && Number.isFinite(L.num(prod.salePrice)) && L.num(prod.salePrice) > 0) {
+      return L.num(prod.salePrice);
+    }
+    if (prod.suggestedPrice) return L.num(prod.suggestedPrice);
+    if (prod.publicPrice) return L.num(prod.publicPrice);
+    return 0;
+  }
+  function fillSaleTotal(force) {
+    if (!draft || draft.kind !== "venta" || !draft.product) return;
+    if (draft.totalTouched && !force) return;
+    var prod = findProduct(draft.product);
+    var qty = parseMoney(draft.qty) || 1;
+    var unit = unitCharge(prod, draft.client);
+    if (unit > 0) draft.total = String(Math.round(unit * qty));
+  }
+  function sortBySold(items) {
+    return items.slice().sort(function (a, b) {
+      var d = L.num(b.soldQty) - L.num(a.soldQty);
+      if (d) return d;
+      return String(a.name || "").localeCompare(String(b.name || ""), "es");
+    });
   }
   function back() {
     ui.error = "";
@@ -782,42 +816,61 @@
 
   function viewHome() {
     var s = snap();
-    var tab = ui.shopTab === "compra" ? "compra" : "venta";
-    var totalLabel = tab === "venta" ? "Vendido" : "Comprado";
-    var totalValue = tab === "venta" ? s.sold : s.investment;
-    var hero = '<article class="shop-hero"><span>' + esc(totalLabel) + '</span><b class="' + (tab === "venta" ? "in" : "") + '">' + money(totalValue) + '</b><small>Por cobrar ' + money(s.receivable) + " · Caja " + money(s.cash) + "</small></article>";
-    var tabs = '<div class="shop-tabs" role="tablist">'
+    var tab = ui.shopTab === "compra" ? "compra" : (ui.shopTab === "pago" ? "pago" : "venta");
+    var totalLabel = tab === "venta" ? "Vendido" : (tab === "pago" ? "Por cobrar" : "Comprado");
+    var totalValue = tab === "venta" ? s.sold : (tab === "pago" ? s.receivable : s.investment);
+    var hero = '<article class="shop-hero"><span>' + esc(totalLabel) + '</span><b class="' + (tab === "venta" ? "in" : (tab === "pago" ? "due" : "")) + '">' + money(totalValue) + '</b><small>Caja ' + money(s.cash) + (tab === "pago" ? " · Casa debe " + money(s.houseDue) : " · Por cobrar " + money(s.receivable)) + "</small></article>";
+    var tabs = '<div class="shop-tabs three" role="tablist">'
       + '<button type="button" class="shop-tab' + (tab === "venta" ? " on" : "") + '" data-act="shop-tab" data-tab="venta">Venta</button>'
+      + '<button type="button" class="shop-tab' + (tab === "pago" ? " on" : "") + '" data-act="shop-tab" data-tab="pago">Pago</button>'
       + '<button type="button" class="shop-tab' + (tab === "compra" ? " on" : "") + '" data-act="shop-tab" data-tab="compra">Compra</button>'
       + "</div>";
     var alerts = "";
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
+    if (s.houseDue > 0.5) alerts += '<button class="alert warn" data-act="client" data-name="' + esc(L.HOUSE) + '">Casa debe ' + money(s.houseDue) + "</button>";
     if (s.restock.length) alerts += '<button class="alert warn" data-act="stock">' + s.restock.length + " por acabarse</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock">' + s.outOfStock.length + " sin stock</button>";
     var pending = pendingRepurchases(s.writeNow);
     var rebuy = "";
-    if (pending.length) {
+    if (pending.length && tab === "venta") {
       rebuy = '<section class="rebuy-block"><div class="rebuy-head"><h3>Recompras</h3><button type="button" class="text-link" data-act="push" data-to="agenda">Ver todas</button></div>'
         + pending.slice(0, 5).map(rebuyCard).join("")
         + "</section>";
     }
     var rows = "";
+    var listTitle = "Últimas ventas";
     if (tab === "venta") {
       var sales = db.sales.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
       rows = sales.map(function (sale) {
-        return '<button type="button" class="row" data-act="open-move" data-bucket="sales" data-id="' + esc(sale.id) + '"><span><span class="t">' + esc(sale.client) + '</span><span class="d">' + esc(L.formatDay(sale.date)) + " · " + esc(sale.product) + " · " + trimNum(sale.qty) + '</span></span><span class="amt in">' + money(sale.total) + "</span></button>";
-      }).join("") || '<p class="help">Todavía no hay ventas. Pulsa + para ingresar la primera.</p>';
+        return '<button type="button" class="row" data-act="open-move" data-bucket="sales" data-id="' + esc(sale.id) + '"><span><span class="t">' + esc(clientLabel(sale.client)) + '</span><span class="d">' + esc(L.formatDay(sale.date)) + " · " + esc(sale.product) + " · " + trimNum(sale.qty) + '</span></span><span class="amt in">' + money(sale.total) + "</span></button>";
+      }).join("") || '<p class="help">Todavía no hay ventas. Pulsa + y elige Añadir venta.</p>';
+    } else if (tab === "pago") {
+      listTitle = "Últimos pagos";
+      var pays = db.payments.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
+      rows = pays.map(function (p) {
+        return '<button type="button" class="row" data-act="open-move" data-bucket="payments" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(clientLabel(p.client)) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.method) + (p.note ? " · " + esc(p.note) : "") + '</span></span><span class="amt in">' + money(p.amount) + "</span></button>";
+      }).join("") || '<p class="help">Todavía no hay pagos. La mayoría se fía: anota la venta y luego el abono aquí.</p>';
     } else {
+      listTitle = "Últimas compras";
       var buys = db.purchases.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
       rows = buys.map(function (p) {
         return '<button type="button" class="row" data-act="open-move" data-bucket="purchases" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(p.product) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.type || "Compra") + " · " + trimNum(p.qty) + '</span></span><span class="amt out">' + money(L.costOfPurchase(p)) + "</span></button>";
-      }).join("") || '<p class="help">Todavía no hay compras. Pulsa + para meter mercancía al stock.</p>';
+      }).join("") || '<p class="help">Todavía no hay compras. Pulsa + y elige Añadir compra para meter mercancía al stock.</p>';
     }
-    var side = tab === "venta"
-      ? '<button type="button" class="btn ghost" data-act="form" data-kind="pago">Registrar pago</button>'
-      : '<button type="button" class="btn ghost" data-act="form" data-kind="consumo">Consumo de la casa</button>';
-    var fab = '<button type="button" class="shop-fab" data-act="form" data-kind="' + tab + '" aria-label="' + (tab === "venta" ? "Ingresar venta" : "Ingresar compra") + '">+</button>';
-    return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + (tab === "venta" ? "Últimas ventas" : "Últimas compras") + "</h3>" + rows + "</section>" + side + fab + "</section>";
+    var side = tab === "compra"
+      ? '<button type="button" class="btn ghost" data-act="form" data-kind="consumo">Consumo de la casa</button>'
+      : (tab === "pago"
+        ? '<button type="button" class="btn ghost" data-act="client" data-name="' + esc(L.HOUSE) + '">Ver deuda de Casa</button>'
+        : "");
+    var fabMenu = ui.fabOpen
+      ? '<div class="fab-menu">'
+        + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><span><b>Añadir venta</b><small>Cliente, producto y valor (puede fiarse)</small></span></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><span><b>Añadir pago</b><small>Abono o pago de la deuda</small></span></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("plus") + "</span><span><b>Añadir compra</b><small>Producto al stock</small></span></button>"
+        + "</div>"
+      : "";
+    var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? "×" : "+") + "</button></div>";
+    return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + esc(listTitle) + "</h3>" + rows + "</section>" + side + fab + "</section>";
   }
 
   function viewRegister() {
@@ -1065,9 +1118,11 @@
   function viewClients() {
     var s = snap();
     var q = (ui.q || "").toLowerCase();
-    if (!s.clients.length) {
-      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el número, la dirección y el celular. Al vender, eliges a la persona de esta lista.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
-    }
+    var houseMatch = !q || "casa nosotros".indexOf(q) >= 0 || L.HOUSE.toLowerCase().indexOf(q) >= 0;
+    var houseDue = s.houseDue;
+    var houseRow = houseMatch
+      ? '<button type="button" class="row person" data-act="client" data-name="' + esc(L.HOUSE) + '"><span class="ava">C</span><span><span class="t">Casa</span><span class="d">Consumo propio · se cobra Te sale</span></span><span class="amt ' + (houseDue > 0.5 ? "out" : "in") + '">' + (houseDue > 0.5 ? money(houseDue) : "Al día") + "</span></button>"
+      : "";
     var list = s.clients.filter(function (c) {
       if (!q) return true;
       var blob = (c.name + " " + (c.phone || "") + " " + (c.number || "") + " " + (c.address || "")).toLowerCase();
@@ -1080,12 +1135,24 @@
       var due = c.balance > 0.5;
       return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span class="ava">' + esc(String(c.name || "?").trim().charAt(0).toUpperCase()) + '</span><span><span class="t">' + esc(c.name) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt ' + (due ? "out" : "in") + '">' + (due ? money(c.balance) : "Al día") + "</span></button>";
     }).join("");
-    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
+    if (!s.clients.length && !houseRow) {
+      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el número, la dirección y el celular. Al vender, eliges a la persona de esta lista. Casa siempre está para el consumo propio.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
+    }
+    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + houseRow + (rows || (houseRow ? "" : '<p class="help">Nada con esa búsqueda.</p>')) + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
   }
 
   function viewClient() {
     var name = route().client;
     var s = snap();
+    if (name === L.HOUSE) {
+      var consumes = db.consumption.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).map(function (x) {
+        return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + " · " + trimNum(x.qty) + '</span><strong>' + money(L.num(x.dealerUnit) * L.num(x.qty)) + "</strong></div>";
+      }).join("");
+      var housePays = db.payments.filter(function (x) { return x.client === L.HOUSE; }).map(function (x) {
+        return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
+      }).join("");
+      return '<section class="screen plain"><article class="hero-card"><p class="kicker">Consumo propio</p><h2>' + money(s.houseDue) + '</h2><p class="help">Se cobra Te sale (precio distribuidor), no el público. Consumido ' + money(s.consumoPay) + " · Abonado " + money(s.housePaid) + '</p></article><section class="card"><p class="help">Como en el Excel: lo que usan en casa entra aquí y luego lo pagan con un abono.</p><button class="btn primary" data-act="form" data-kind="consumo">Registrar consumo</button><button class="btn ghost" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Registrar abono</button></section><section class="card"><h3>Consumos</h3>' + (consumes || '<p class="help">Sin consumos.</p>') + "<h3>Abonos</h3>" + (housePays || '<p class="help">Sin abonos.</p>') + "</section></section>";
+    }
     var c = s.clients.filter(function (x) { return x.name === name; })[0];
     if (!c) return '<section class="screen plain"><p>No encuentro ese cliente.</p></section>';
     var raw = db.clients.filter(function (x) { return x.name === name; })[0];
@@ -1250,9 +1317,10 @@
     };
     if (preset) Object.assign(d, preset);
     if (kind === "personal" && !d.category) d.category = "Mercado";
-    if (d.product && kind === "venta" && !d.totalTouched) {
-      var prod = findProduct(d.product);
-      if (prod && prod.salePrice) d.total = String(L.num(prod.salePrice) * (L.num(d.qty) || 1));
+    if (kind === "venta" && d.product && !d.totalTouched) {
+      var prod0 = findProduct(d.product);
+      var unit0 = unitCharge(prod0, d.client);
+      if (unit0 > 0) d.total = String(Math.round(unit0 * (L.num(d.qty) || 1)));
     }
     return d;
   }
@@ -1302,23 +1370,41 @@
       var stockNote = draft.product
         ? (stockNow <= 0
           ? '<p class="err">Sin stock. Registra una compra antes de vender.</p>'
-          : '<p class="help">En bodega: ' + trimNum(stockNow) + ". No se puede vender más de eso.</p>")
-        : "";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + stockNote + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
+          : '<p class="help">En bodega: ' + trimNum(stockNow) + ". Solo aparecen productos con stock.</p>")
+        : '<p class="help">Solo se listan productos con unidades en bodega, primero los más vendidos.</p>';
+      var priceHint = "";
+      if (sold) {
+        var teSale = sold.suggestedPrice ? entrepreneurPrice(sold.suggestedPrice) : 0;
+        var publico = sold.suggestedPrice ? L.num(sold.suggestedPrice) : 0;
+        if (teSale || publico) {
+          priceHint = '<p class="help">Te sale ' + money(teSale) + " · Público " + money(publico)
+            + (draft.client === L.HOUSE ? ". Casa se cobra Te sale." : ". Sugerido al público; puedes cambiar el valor si la fiaste distinto.")
+            + "</p>";
+        }
+      }
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + priceHint + stockNote + '<p class="help">Si se fía, guarda la venta ahora y registra el pago después en Pago.</p><details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
-      var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo.";
-      if (draft.client === L.HOUSE) hint = "Este abono baja lo que la casa le debe al negocio.";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
+      var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
+      if (draft.client === L.HOUSE) hint = "Abono de Casa. Baja lo que la casa le debe al negocio (Te sale). Saldo " + money(snap().houseDue) + ".";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente o Casa") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
-      body = field("Fecha", "date", "text") + field("Factura o documento", "document", "text", "WN…") + pickButton("Producto", "product", "Elegir o crear") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + field("Cantidad", "qty", "decimal") + field("Total de la línea sin IVA", "lineNoTax", "decimal") + field("IVA %", "ivaPct", "decimal") + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA</span><b>' + money(cost) + '</b><p class="help">Entra directo a la bodega. Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí, en compras nuevas.</p></div>';
+      var buyProd = findProduct(draft.product);
+      var buyHint = buyProd && buyProd.suggestedPrice
+        ? '<p class="help">Referencia Amway: Te sale ' + money(entrepreneurPrice(buyProd.suggestedPrice)) + " · Público " + money(buyProd.suggestedPrice) + ". Escribe lo que realmente pagaste por esta línea.</p>"
+        : '<p class="help">Elige un producto ya creado en Productos. Al guardar, esas unidades entran al stock.</p>';
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí.</p></div>';
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
-      var dealer = L.dealerUnit({ publicPrice: prod.publicPrice, avgCost: rec.unit }, db.settings);
+      var dealer = unitCharge(prod, L.HOUSE) || L.dealerUnit({ publicPrice: prod.publicPrice || prod.suggestedPrice, avgCost: rec.unit }, db.settings);
       var owe = dealer * (parseMoney(draft.qty) || 0);
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + '<div class="preview"><span class="help">La casa quedará debiendo</span><b>' + money(owe) + "</b></div>";
+      var stockCasa = draft.product ? productStock(draft.product) : null;
+      var stockCasaNote = draft.product
+        ? (stockCasa <= 0 ? '<p class="err">Sin stock para consumir.</p>' : '<p class="help">En bodega: ' + trimNum(stockCasa) + ". Casa paga Te sale, no público.</p>")
+        : "";
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">La casa quedará debiendo (Te sale)</span><b>' + money(owe) + "</b></div>";
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Nequi", "Banco"]) + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "deuda") {
@@ -1334,39 +1420,59 @@
     var q = (ui.q || "").toLowerCase();
     var rows = "";
     if (which === "client") {
+      var forPago = draft && draft.kind === "pago";
+      var forVenta = draft && draft.kind === "venta";
       var names = db.clients.map(function (c) { return c.name; });
-      if (names.indexOf(L.HOUSE) < 0) names.push(L.HOUSE);
-      rows = names.filter(function (n) { return !q || n.toLowerCase().indexOf(q) >= 0; }).map(function (n) {
+      if (forPago && names.indexOf(L.HOUSE) < 0) names = [L.HOUSE].concat(names);
+      else if (forPago) names = [L.HOUSE].concat(names.filter(function (n) { return n !== L.HOUSE; }));
+      rows = names.filter(function (n) {
+        var label = clientLabel(n).toLowerCase();
+        return !q || n.toLowerCase().indexOf(q) >= 0 || label.indexOf(q) >= 0;
+      }).map(function (n) {
         var extra = "";
         if (n !== L.HOUSE) {
           var c = snap().clients.filter(function (x) { return x.name === n; })[0];
           extra = [c && c.phone, c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día"].filter(Boolean).join(" · ");
-        } else extra = "Abono de la casa al negocio";
-        return '<button type="button" class="row" data-act="pick" data-value="' + esc(n) + '"><span><span class="t">' + esc(n) + '</span><span class="d">' + esc(extra) + "</span></span></button>";
+        } else extra = forPago ? ("Debe " + money(snap().houseDue) + " · abono Casa") : "Consumo propio";
+        return '<button type="button" class="row" data-act="pick" data-value="' + esc(n) + '"><span><span class="t">' + esc(clientLabel(n)) + '</span><span class="d">' + esc(extra) + "</span></span></button>";
       }).join("");
-      if (!names.filter(function (n) { return n !== L.HOUSE; }).length) {
+      if (forVenta && !names.length) {
+        rows = '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
+      } else if (!forPago && !names.filter(function (n) { return n !== L.HOUSE; }).length) {
         rows = '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
       }
-      rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
+      if (!forPago || forVenta) rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
     } else {
       var s = snap();
-      var selling = draft && draft.kind === "venta";
-      rows = s.items.filter(function (it) {
+      var selling = draft && (draft.kind === "venta" || draft.kind === "consumo");
+      var buying = draft && draft.kind === "compra";
+      var list = sortBySold(s.items).filter(function (it) {
+        if (selling && L.num(it.stock) <= 0) return false;
         var prod = findProduct(it.name) || {};
         var blob = (it.name + " " + (prod.code || "") + " " + (it.category || "")).toLowerCase();
         return !q || blob.indexOf(q) >= 0;
-      }).map(function (it) {
+      });
+      rows = list.map(function (it) {
         var prod = findProduct(it.name) || {};
-        var detail = [prod.code, it.category, it.status === "Sin compras" ? "" : trimNum(it.stock) + " en bodega"].filter(Boolean).join(" · ");
+        var stockBit = buying
+          ? (it.status === "Sin compras" ? "Sin stock aún" : trimNum(it.stock) + " en bodega")
+          : trimNum(it.stock) + " en bodega";
+        var priceBit = "";
+        if (prod.suggestedPrice) priceBit = "Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice);
+        var detail = [prod.code, it.category, stockBit, priceBit].filter(Boolean).join(" · ");
         var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-        var noStock = selling && L.num(it.stock) <= 0;
-        var tag = noStock ? pill("Agotado") : (it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "");
-        if (noStock) {
-          return '<button type="button" class="row person dim" data-act="pick-blocked" data-reason="Sin stock. Primero registra una compra.">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
-        }
+        var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
         return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
       }).join("");
-      if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
+      if (!list.length) {
+        rows = selling
+          ? '<p class="help">No hay productos con stock. Registra una compra primero.</p>'
+          : '<p class="help">Todavía no hay productos creados. Créalo en Productos y después elígelo aquí.</p>';
+      } else if (selling) {
+        rows = '<p class="help">Solo con stock, primero los más vendidos.</p>' + rows;
+      } else if (buying) {
+        rows = '<p class="help">Productos creados. Al guardar la compra, suman al stock.</p>' + rows;
+      }
       rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="producto">Crear producto</button>';
     }
     return '<section class="screen plain"><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Escribe para filtrar"></label><section class="card list-card">' + rows + "</section></section>";
@@ -2337,14 +2443,18 @@
       if (!d.product) return fail("Elige el producto.");
       var q3 = parseMoney(d.qty);
       if (!(q3 > 0)) return fail("Escribe la cantidad.");
+      var stockCasa = productStock(d.product);
+      if (stockCasa <= 0) return fail("Sin stock. Registra una compra antes de consumir.");
+      if (q3 > stockCasa) return fail("No hay suficiente stock. Solo hay " + trimNum(stockCasa) + " en bodega.");
       var rec = L.receivedCost(db, d.product);
       var prod = findProduct(d.product) || {};
+      var dealer = unitCharge(prod, L.HOUSE) || L.dealerUnit({ publicPrice: prod.publicPrice || prod.suggestedPrice, avgCost: rec.unit }, db.settings);
       db.consumption.push({
         id: L.uid("u"), date: d.date, who: d.who || "Hogar", product: d.product, qty: q3,
-        costUnit: rec.unit, dealerUnit: L.dealerUnit({ publicPrice: prod.publicPrice, avgCost: rec.unit }, db.settings),
+        costUnit: rec.unit, dealerUnit: dealer,
         note: d.note || "", by: person(), legacy: false,
       });
-      afterSave("Consumo guardado. La casa quedó debiendo ese valor.");
+      afterSave("Consumo guardado. Casa quedó debiendo a precio Te sale.");
     } else if (d.kind === "personal") {
       var amt = parseMoney(d.amount);
       if (!(amt > 0)) return fail("Escribe el valor.");
@@ -2431,7 +2541,13 @@
       return;
     }
     if (act === "shop-tab") {
-      ui.shopTab = t.dataset.tab === "compra" ? "compra" : "venta";
+      ui.shopTab = t.dataset.tab === "compra" ? "compra" : (t.dataset.tab === "pago" ? "pago" : "venta");
+      ui.fabOpen = false;
+      render();
+      return;
+    }
+    if (act === "fab-toggle") {
+      ui.fabOpen = !ui.fabOpen;
       render();
       return;
     }
@@ -2500,6 +2616,8 @@
       if (t.dataset.client) preset.client = t.dataset.client;
       draft = defaultDraft(t.dataset.kind, preset);
       ui.q = "";
+      ui.fabOpen = false;
+      if (t.dataset.kind === "venta" || t.dataset.kind === "pago" || t.dataset.kind === "compra") ui.shopTab = t.dataset.kind;
       push({ name: "form", kind: t.dataset.kind });
       return;
     }
@@ -2830,15 +2948,20 @@
 
   function applyPick(value) {
     var which = route().which;
-    if (which === "product" && draft && draft.kind === "venta" && productStock(value) <= 0) {
+    if (which === "product" && draft && (draft.kind === "venta" || draft.kind === "consumo") && productStock(value) <= 0) {
       toast("Sin stock. Primero registra una compra.");
       return;
     }
     draft[which] = value;
-    if (which === "product" && draft.kind === "venta" && !draft.totalTouched) {
-      var prod = findProduct(value);
-      var qty = parseMoney(draft.qty) || 1;
-      if (prod && prod.salePrice) draft.total = String(L.num(prod.salePrice) * qty);
+    if (which === "product" && draft.kind === "venta") fillSaleTotal(true);
+    if (which === "client" && draft.kind === "venta") fillSaleTotal(false);
+    if (which === "client" && draft.kind === "pago" && value === L.HOUSE && !draft.amount) {
+      var due = snap().houseDue;
+      if (due > 0.5) draft.amount = String(Math.round(due));
+    }
+    if (which === "client" && draft.kind === "pago" && value !== L.HOUSE && !draft.amount) {
+      var owing = snap().clients.filter(function (c) { return c.name === value; })[0];
+      if (owing && owing.balance > 0.5) draft.amount = String(Math.round(owing.balance));
     }
     ui.q = "";
     back();
@@ -2850,12 +2973,9 @@
       if (e.target.dataset.field === "total") draft.totalTouched = true;
       if (e.target.dataset.field === "ivaPct") draft.ivaTouched = true;
       if (e.target.dataset.field === "qty" && draft.kind === "venta" && !draft.totalTouched && draft.product) {
-        var prod = findProduct(draft.product);
-        if (prod && prod.salePrice) {
-          draft.total = String(L.num(prod.salePrice) * (parseMoney(draft.qty) || 0));
-          var el = document.querySelector('[data-field="total"]');
-          if (el && document.activeElement !== el) el.value = draft.total;
-        }
+        fillSaleTotal(true);
+        var el = document.querySelector('[data-field="total"]');
+        if (el && document.activeElement !== el) el.value = draft.total || "";
       }
       var preview = document.querySelector(".preview");
       if (preview && draft.kind) {

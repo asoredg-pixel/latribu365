@@ -477,6 +477,7 @@ textarea.input { min-height: 90px; resize: vertical; }
   line-height: 1.1;
 }
 .shop-hero b.in { color: #1c6b45; }
+.shop-hero b.due { color: #8f2d2d; }
 .shop-hero small {
   display: block;
   margin-top: 8px;
@@ -490,6 +491,7 @@ textarea.input { min-height: 90px; resize: vertical; }
   margin: 10px 0 12px;
   border-bottom: 1px solid var(--line);
 }
+.shop-tabs.three { grid-template-columns: 1fr 1fr 1fr; }
 .shop-tab {
   border: 0;
   background: transparent;
@@ -503,10 +505,38 @@ textarea.input { min-height: 90px; resize: vertical; }
   color: #1c6b45;
   border-bottom-color: #1c6b45;
 }
-.shop-fab {
+.fab-wrap {
   position: fixed;
   right: max(16px, calc(50% - 444px));
   bottom: calc(var(--nav) + 18px);
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.fab-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(280px, calc(100vw - 40px));
+}
+.fab-option {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  border: 0;
+  border-radius: 16px;
+  padding: 12px;
+  background: #fff;
+  color: #1a2332;
+  box-shadow: 0 10px 24px rgba(26, 35, 50, .18);
+}
+.fab-option b { display: block; font-size: .95rem; }
+.fab-option small { display: block; color: var(--muted); margin-top: 2px; font-size: .78rem; }
+.shop-fab {
   width: 56px;
   height: 56px;
   border: 0;
@@ -517,8 +547,8 @@ textarea.input { min-height: 90px; resize: vertical; }
   font-weight: 500;
   line-height: 1;
   box-shadow: 0 10px 24px rgba(26, 35, 50, .22);
-  z-index: 18;
 }
+.shop-fab.open { background: #1a2332; color: #ffd54a; }
 .rebuy-block { margin: 0 0 14px; }
 .rebuy-head {
   display: flex;
