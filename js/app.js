@@ -1471,64 +1471,53 @@
     var ctx = canvas.getContext("2d");
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var particles = [];
-    var t = 0;
     var sizedW = 0;
     var sizedH = 0;
     var viewW = 320;
     var viewH = 240;
-    var pad = 14;
+    var pad = 6;
 
-    function pointOnEdge(u, w, h, inset) {
-      var m = pad + (inset || 0);
-      var rw = Math.max(48, w - m * 2);
-      var rh = Math.max(48, h - m * 2);
+    function edgePoint(w, h) {
+      var m = pad;
+      var rw = Math.max(40, w - m * 2);
+      var rh = Math.max(40, h - m * 2);
       var len = 2 * (rw + rh);
-      var d = ((u % 1) + 1) % 1 * len;
+      var d = Math.random() * len;
       var x0 = m;
       var y0 = m;
-      var nx = 0;
-      var ny = -1;
-      if (d < rw) {
-        return { x: x0 + d, y: y0, nx: 0, ny: -1 };
-      }
+      if (d < rw) return { x: x0 + d, y: y0 };
       d -= rw;
-      if (d < rh) {
-        return { x: x0 + rw, y: y0 + d, nx: 1, ny: 0 };
-      }
+      if (d < rh) return { x: x0 + rw, y: y0 + d };
       d -= rh;
-      if (d < rw) {
-        return { x: x0 + rw - d, y: y0 + rh, nx: 0, ny: 1 };
-      }
+      if (d < rw) return { x: x0 + rw - d, y: y0 + rh };
       d -= rw;
-      return { x: x0, y: y0 + rh - d, nx: -1, ny: 0 };
+      return { x: x0, y: y0 + rh - d };
+    }
+
+    function makeParticle(w, h, startPull) {
+      var edge = edgePoint(w, h);
+      var jitter = 8 + Math.random() * 18;
+      var side = Math.random();
+      if (side < 0.25) edge.y = Math.random() * jitter;
+      else if (side < 0.5) edge.y = h - Math.random() * jitter;
+      else if (side < 0.75) edge.x = Math.random() * jitter;
+      else edge.x = w - Math.random() * jitter;
+      return {
+        x0: edge.x,
+        y0: edge.y,
+        pull: startPull == null ? Math.random() * 0.85 : startPull,
+        speed: 0.0035 + Math.random() * 0.0055,
+        size: 1.2 + Math.random() * 3.4,
+        bright: 0.45 + Math.random() * 0.55,
+        wobble: (Math.random() - 0.5) * 28
+      };
     }
 
     function seed() {
       particles = [];
-      var perim = 2 * (Math.max(48, viewW - pad * 2) + Math.max(48, viewH - pad * 2));
-      var count = Math.min(640, Math.max(280, Math.floor(perim / 2.4)));
+      var count = Math.min(120, Math.max(70, Math.floor((viewW + viewH) / 14)));
       var i;
-      for (i = 0; i < count; i++) {
-        var band = i % 5;
-        // 0-2 thick core, 3-4 faint outer rings
-        var layer = band < 3 ? 0 : (band === 3 ? 1 : 2);
-        var inward = Math.random() < 0.28;
-        particles.push({
-          u: i / count + Math.random() * 0.002,
-          speed: (layer === 0 ? 0.0007 : 0.0004) + Math.random() * 0.00055,
-          dir: layer === 2 ? -1 : 1,
-          size: layer === 0 ? (1.6 + Math.random() * 3.2) : (0.8 + Math.random() * 1.6),
-          bright: layer === 0 ? (0.6 + Math.random() * 0.4) : (0.22 + Math.random() * 0.3),
-          offset: layer === 0
-            ? (Math.random() - 0.5) * 7
-            : (layer === 1 ? 8 + Math.random() * 6 : 14 + Math.random() * 8),
-          phase: Math.random() * 6.2832,
-          layer: layer,
-          inward: inward,
-          pull: inward ? Math.random() : 0,
-          pullSpeed: 0.004 + Math.random() * 0.006
-        });
-      }
+      for (i = 0; i < count; i++) particles.push(makeParticle(viewW, viewH, Math.random()));
     }
 
     function tick() {
@@ -1547,111 +1536,60 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         seed();
       }
-      if (!reduce) t += 0.016;
-      var wave = 0.5 + 0.5 * Math.sin(t * 1.4);
+
+      var cx = w * 0.5;
+      var cy = h * 0.52;
       var i;
 
       if (!reduce) {
         for (i = 0; i < particles.length; i++) {
-          var part = particles[i];
-          part.u += part.speed * part.dir;
-          if (part.u > 1) part.u -= 1;
-          if (part.u < 0) part.u += 1;
-          if (part.inward) {
-            part.pull += part.pullSpeed;
-            if (part.pull >= 1) {
-              part.pull = 0;
-              part.u = Math.random();
-            }
-          }
+          var p = particles[i];
+          p.pull += p.speed;
+          if (p.pull >= 1) particles[i] = makeParticle(w, h, 0);
         }
+        if (particles.length < 90 && Math.random() < 0.4) particles.push(makeParticle(w, h, 0));
       }
 
       ctx.clearRect(0, 0, w, h);
 
-      // soft golden bloom around the frame
-      var bloom = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.28, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-      bloom.addColorStop(0, "rgba(255,170,40,0)");
-      bloom.addColorStop(0.72, "rgba(255,160,30,0)");
-      bloom.addColorStop(1, "rgba(255,150,20," + (0.08 + wave * 0.05) + ")");
-      ctx.fillStyle = bloom;
+      // soft frame glow, no spinning ribbon
+      var frame = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.2, cx, cy, Math.max(w, h) * 0.7);
+      frame.addColorStop(0, "rgba(255,170,40,0)");
+      frame.addColorStop(0.78, "rgba(255,160,30,0)");
+      frame.addColorStop(1, "rgba(255,150,20,0.1)");
+      ctx.fillStyle = frame;
       ctx.fillRect(0, 0, w, h);
 
-      var cx = w * 0.5;
-      var cy = h * 0.5;
-
-      // cloudy energy band: draw back-to-front by layer
-      for (var layerPass = 2; layerPass >= 0; layerPass--) {
-        for (i = 0; i < particles.length; i++) {
-          part = particles[i];
-          if (part.layer !== layerPass) continue;
-          var swirl = Math.sin(t * 2.2 + part.phase + part.u * 18) * (part.layer === 0 ? 3.5 : 1.6);
-          var dens = 0.55 + 0.45 * Math.sin(t * 1.8 + part.u * 12.5 + part.phase);
-          var pt = pointOnEdge(part.u, w, h, 0);
-          var edgeX = pt.x + pt.nx * (part.offset + swirl);
-          var edgeY = pt.y + pt.ny * (part.offset + swirl);
-          var ox = edgeX;
-          var oy = edgeY;
-          var fade = 1;
-          if (part.inward && part.pull > 0) {
-            var ease = part.pull * part.pull;
-            ox = edgeX + (cx - edgeX) * ease;
-            oy = edgeY + (cy - edgeY) * ease;
-            fade = 1 - part.pull;
-          }
-          var pulse = dens * (0.7 + wave * 0.3);
-          var alpha = part.bright * pulse * fade;
-          if (part.layer > 0) alpha *= 0.7;
-          if (alpha < 0.02) continue;
-          var radius = part.size * (0.85 + pulse * 0.4) * (0.55 + fade * 0.45);
-          ctx.save();
-          if (part.layer === 0) {
-            ctx.shadowColor = "rgba(255, 170, 40, " + ((0.55 + dens * 0.4) * fade) + ")";
-            ctx.shadowBlur = 10 + radius * 4;
-            ctx.fillStyle = dens > 0.75
-              ? "rgba(255, 248, 220, " + alpha + ")"
-              : "rgba(255, 200, 90, " + alpha + ")";
-          } else {
-            ctx.shadowColor = "rgba(255, 160, 40, " + (0.35 * fade) + ")";
-            ctx.shadowBlur = 6;
-            ctx.fillStyle = "rgba(255, 190, 80, " + alpha + ")";
-          }
+      for (i = 0; i < particles.length; i++) {
+        p = particles[i];
+        var ease = p.pull * p.pull;
+        var drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
+        var ox = p.x0 + (cx - p.x0) * ease + drift * 0.15;
+        var oy = p.y0 + (cy - p.y0) * ease;
+        var fade = Math.pow(1 - p.pull, 1.35);
+        var alpha = p.bright * fade;
+        if (alpha < 0.03) continue;
+        var radius = p.size * (0.7 + fade * 0.7);
+        ctx.save();
+        ctx.shadowColor = "rgba(255, 170, 40, " + (0.35 + fade * 0.55) + ")";
+        ctx.shadowBlur = 8 + radius * 3.5;
+        ctx.fillStyle = fade > 0.55
+          ? "rgba(255, 245, 210, " + alpha + ")"
+          : "rgba(255, 195, 80, " + alpha + ")";
+        ctx.beginPath();
+        ctx.arc(ox, oy, radius, 0, 6.2832);
+        ctx.fill();
+        if (fade > 0.45) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "rgba(255, 255, 248, " + (alpha * 0.8) + ")";
           ctx.beginPath();
-          ctx.arc(ox, oy, radius, 0, 6.2832);
-          ctx.fill();
-          if (part.layer === 0 && dens > 0.65 && fade > 0.35) {
-            ctx.shadowBlur = 0;
-            ctx.fillStyle = "rgba(255, 255, 245, " + (alpha * 0.85) + ")";
-            ctx.beginPath();
-            ctx.arc(ox, oy, Math.max(0.6, radius * 0.35), 0, 6.2832);
-            ctx.fill();
-          }
-          ctx.restore();
-        }
-      }
-
-      // moving hotspots along the rim (like plasma clumps)
-      if (!reduce) {
-        for (i = 0; i < 4; i++) {
-          var hu = (t * 0.045 + i * 0.25) % 1;
-          var hp = pointOnEdge(hu, w, h, 0);
-          var hx = hp.x + hp.nx * 2;
-          var hy = hp.y + hp.ny * 2;
-          var hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, 28);
-          hg.addColorStop(0, "rgba(255, 240, 180, 0.35)");
-          hg.addColorStop(0.35, "rgba(255, 170, 40, 0.18)");
-          hg.addColorStop(1, "rgba(255, 140, 20, 0)");
-          ctx.fillStyle = hg;
-          ctx.beginPath();
-          ctx.arc(hx, hy, 28, 0, 6.2832);
+          ctx.arc(ox, oy, Math.max(0.5, radius * 0.32), 0, 6.2832);
           ctx.fill();
         }
+        ctx.restore();
       }
 
       if (!reduce) rimFrame = requestAnimationFrame(tick);
-      else {
-        // one settled frame already drawn
-      }
     }
     tick();
   }
