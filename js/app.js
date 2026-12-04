@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
+  var ui = { menu: false, shopTab: "venta", stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -296,6 +296,7 @@
     db.settings.ownerRegion = db.settings.ownerRegion || "";
     db.settings.ownerCountry = db.settings.ownerCountry || "";
     if (!db.settings.country) db.settings.country = "CO";
+    if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
     installOfficialCatalog();
     applyUsageDefaults();
     applyMarket();
@@ -640,20 +641,70 @@
       drop: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
       spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
       gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.2M12 18.6V21M3.2 12h2.2M18.6 12H21M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6"/>',
+      menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+      check: '<path d="M5 12.5 10 17.5 19 7"/>',
+      chat: '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
+  }
+
+  function repurchaseKey(a) {
+    return String(a.saleId || (a.client + "|" + a.product + "|" + a.bought));
+  }
+  function isRepurchaseDone(a) {
+    var done = (db.settings && db.settings.repurchaseDone) || {};
+    return !!done[repurchaseKey(a)];
+  }
+  function pendingRepurchases(list) {
+    return (list || []).filter(function (a) { return !isRepurchaseDone(a); });
+  }
+  function productStock(name) {
+    var it = snap().items.filter(function (i) { return i.name === name; })[0];
+    return it ? L.num(it.stock) : 0;
+  }
+  function phoneDigits(phone) {
+    var digits = String(phone || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length === 10 && digits.charAt(0) === "3") digits = "57" + digits;
+    return digits;
+  }
+  function waUrl(phone, text) {
+    var digits = phoneDigits(phone);
+    if (!digits) return "";
+    return "https://wa.me/" + digits + "?text=" + encodeURIComponent(text || "");
+  }
+  function clientPhone(name) {
+    var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
+    return c && c.phone ? c.phone : "";
+  }
+  function shopDrawer() {
+    if (!ui.menu) return "";
+    var items = [
+      ["clients", "Clientes", "people", "push"],
+      ["inventory", "Stock", "shelves", "tab"],
+      ["catalog", "Productos", "box", "push"],
+      ["money", "Caja", "wallet", "tab"],
+      ["agenda", "Recompra", "chat", "push"],
+      ["history", "Movimientos", "coin", "push"],
+      ["settings", "Ajustes", "gear", "push"],
+    ];
+    var links = items.map(function (it) {
+      return '<button type="button" class="drawer-link" data-act="menu-go" data-how="' + it[3] + '" data-to="' + it[0] + '"><span class="sc-ico">' + icon(it[2]) + "</span><b>" + esc(it[1]) + "</b></button>";
+    }).join("");
+    return '<div class="drawer-back" data-act="menu-close" aria-hidden="true"></div><aside class="drawer" role="dialog" aria-label="Menú de tienda"><div class="drawer-head"><strong>Menú</strong><button type="button" class="icon-btn" data-act="menu-close" aria-label="Cerrar">×</button></div>' + links + "</aside>";
   }
 
   function header() {
     var r = route();
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
+    var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
         return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
       }
       var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
-      return '<header class="shop-top"><div class="toprow"><div><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -715,29 +766,58 @@
     return '<button type="button" class="biz" data-act="' + act + '"' + (extra || "") + '><span class="biz-ico ' + tone + '">' + icon(iconName) + "</span><span><b>" + title + "</b><small>" + sub + "</small></span></button>";
   }
 
+  function rebuyCard(a) {
+    var msg = L.repurchaseMessage(a);
+    var phone = clientPhone(a.client);
+    var wa = waUrl(phone, msg);
+    var actions = '<div class="rebuy-actions">'
+      + '<button type="button" class="btn ghost small" data-act="copy" data-text="' + esc(msg) + '">Copiar</button>'
+      + (wa
+        ? '<button type="button" class="btn ghost small" data-act="whatsapp" data-url="' + esc(wa) + '">WhatsApp</button>'
+        : '<button type="button" class="btn ghost small" disabled title="Sin celular">WhatsApp</button>')
+      + '<button type="button" class="icon-btn done" data-act="repurchase-done" data-key="' + esc(repurchaseKey(a)) + '" aria-label="Ya avisado">' + icon("check") + "</button>"
+      + "</div>";
+    return '<article class="card rebuy-card"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
+  }
+
   function viewHome() {
     var s = snap();
-    var nProd = db.products.length;
-    var nCli = db.clients.length;
+    var tab = ui.shopTab === "compra" ? "compra" : "venta";
+    var totalLabel = tab === "venta" ? "Vendido" : "Comprado";
+    var totalValue = tab === "venta" ? s.sold : s.investment;
+    var hero = '<article class="shop-hero"><span>' + esc(totalLabel) + '</span><b class="' + (tab === "venta" ? "in" : "") + '">' + money(totalValue) + '</b><small>Por cobrar ' + money(s.receivable) + " · Caja " + money(s.cash) + "</small></article>";
+    var tabs = '<div class="shop-tabs" role="tablist">'
+      + '<button type="button" class="shop-tab' + (tab === "venta" ? " on" : "") + '" data-act="shop-tab" data-tab="venta">Venta</button>'
+      + '<button type="button" class="shop-tab' + (tab === "compra" ? " on" : "") + '" data-act="shop-tab" data-tab="compra">Compra</button>'
+      + "</div>";
     var alerts = "";
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
     if (s.restock.length) alerts += '<button class="alert warn" data-act="stock">' + s.restock.length + " por acabarse</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock">' + s.outOfStock.length + " sin stock</button>";
-    if (s.writeNow.length) alerts += '<button class="alert hot" data-act="push" data-to="agenda">' + s.writeNow.length + " recompras</button>";
-    var icons = '<div class="shortcuts">'
-      + shortcut("push", ' data-to="catalog"', "box", "Productos", nProd ? String(nProd) : "Nuevo")
-      + shortcut("push", ' data-to="clients"', "people", "Clientes", nCli ? String(nCli) : "Nuevo")
-      + shortcut("tab", ' data-to="inventory"', "shelves", "Stock", "Ver")
-      + shortcut("tab", ' data-to="money"', "wallet", "Caja", "Ver")
-      + "</div>";
-    var actions = '<div class="biz-list">'
-      + biz("form", ' data-kind="venta"', "sell", "bag", "Vender", "Cliente, producto y valor")
-      + biz("form", ' data-kind="pago"', "pay", "cardpay", "Cobrar", "Abono o pago de un cliente")
-      + biz("form", ' data-kind="compra"', "buy", "plus", "Comprar", "Entra mercancía al stock")
-      + biz("form", ' data-kind="consumo"', "house", "home", "Casa", "Lo que se usa en el hogar")
-      + "</div>";
-    var more = '<section class="card quiet"><button class="more" data-act="push" data-to="agenda">Recompra</button><button class="more" data-act="push" data-to="history">Movimientos</button><button class="more" data-act="push" data-to="settings">Ajustes</button></section>';
-    return '<section class="screen shop"><p class="shop-label">Gestiona tu negocio</p>' + icons + '<article class="shop-summary"><div><span>Vendido</span><b class="in">' + money(s.sold) + '</b></div><div><span>Por cobrar</span><b class="due">' + money(s.receivable) + '</b></div><div><span>Caja</span><b>' + money(s.cash) + "</b></div></article>" + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + actions + more + "</section>";
+    var pending = pendingRepurchases(s.writeNow);
+    var rebuy = "";
+    if (pending.length) {
+      rebuy = '<section class="rebuy-block"><div class="rebuy-head"><h3>Recompras</h3><button type="button" class="text-link" data-act="push" data-to="agenda">Ver todas</button></div>'
+        + pending.slice(0, 5).map(rebuyCard).join("")
+        + "</section>";
+    }
+    var rows = "";
+    if (tab === "venta") {
+      var sales = db.sales.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
+      rows = sales.map(function (sale) {
+        return '<button type="button" class="row" data-act="open-move" data-bucket="sales" data-id="' + esc(sale.id) + '"><span><span class="t">' + esc(sale.client) + '</span><span class="d">' + esc(L.formatDay(sale.date)) + " · " + esc(sale.product) + " · " + trimNum(sale.qty) + '</span></span><span class="amt in">' + money(sale.total) + "</span></button>";
+      }).join("") || '<p class="help">Todavía no hay ventas. Pulsa + para ingresar la primera.</p>';
+    } else {
+      var buys = db.purchases.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
+      rows = buys.map(function (p) {
+        return '<button type="button" class="row" data-act="open-move" data-bucket="purchases" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(p.product) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.type || "Compra") + " · " + trimNum(p.qty) + '</span></span><span class="amt out">' + money(L.costOfPurchase(p)) + "</span></button>";
+      }).join("") || '<p class="help">Todavía no hay compras. Pulsa + para meter mercancía al stock.</p>';
+    }
+    var side = tab === "venta"
+      ? '<button type="button" class="btn ghost" data-act="form" data-kind="pago">Registrar pago</button>'
+      : '<button type="button" class="btn ghost" data-act="form" data-kind="consumo">Consumo de la casa</button>';
+    var fab = '<button type="button" class="shop-fab" data-act="form" data-kind="' + tab + '" aria-label="' + (tab === "venta" ? "Ingresar venta" : "Ingresar compra") + '">+</button>';
+    return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + (tab === "venta" ? "Últimas ventas" : "Últimas compras") + "</h3>" + rows + "</section>" + side + fab + "</section>";
   }
 
   function viewRegister() {
@@ -1023,21 +1103,19 @@
 
   function viewAgenda() {
     var s = snap();
+    var open = pendingRepurchases(s.agenda);
     var groups = ["Vencido: escribir", "Escribir ya", "Esta semana", "Programado"];
     var html = groups.map(function (g) {
-      var rows = s.agenda.filter(function (a) { return a.status === g; });
+      var rows = open.filter(function (a) { return a.status === g; });
       if (!rows.length) return "";
       if (g === "Programado" && !ui.showLater) {
         return '<button class="btn ghost" data-act="show-later">Ver ' + rows.length + " recompras programadas</button>";
       }
-      var inner = rows.map(function (a) {
-        var msg = L.repurchaseMessage(a);
-        return '<article class="card"><div class="row" style="border:0;padding-top:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · escribir " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + '</div><p>' + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button></article>';
-      }).join("");
+      var inner = rows.map(rebuyCard).join("");
       return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
     }).join("");
-    if (!s.agenda.length) html = '<p class="help">Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
-    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Ese tiempo está en cada producto y lo puedes cambiar.</p>' + html + "</section>";
+    if (!open.length) html = '<p class="help">No hay recompras pendientes. Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
+    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Marca ✓ cuando ya enviaste o avisaste para que deje de aparecer.</p>' + html + "</section>";
   }
 
   function loadDayDraft() {
@@ -1220,7 +1298,13 @@
         var remind = L.addDays(draft.date, Math.max(useDays - (db.settings.reorderLeadDays || 5), 0));
         useNote = '<p class="help">Dura cerca de ' + useDays + " días. El recordatorio de recompra queda para el " + esc(L.formatLong(remind)) + ".</p>";
       }
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
+      var stockNow = draft.product ? productStock(draft.product) : null;
+      var stockNote = draft.product
+        ? (stockNow <= 0
+          ? '<p class="err">Sin stock. Registra una compra antes de vender.</p>'
+          : '<p class="help">En bodega: ' + trimNum(stockNow) + ". No se puede vender más de eso.</p>")
+        : "";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente") + pickButton("Producto", "product", "Elegir producto") + field("Cantidad", "qty", "decimal") + field("Valor total de la venta", "total", "decimal", "0") + stockNote + '<details><summary class="help">Ajustar el costo de esta venta</summary>' + field("Costo por unidad", "costOverride", "decimal", money(draft.product ? L.receivedCost(db, draft.product).unit : 0)) + "</details>" + field("Nota", "note", "text") + useNote + '<div class="preview"><span class="help">Utilidad de esta venta</span><b>' + money(profit) + "</b><p class=\"help\">Costo usado " + money(cost) + " por unidad. Lo anota " + esc(person()) + ".</p></div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo.";
@@ -1266,6 +1350,7 @@
       rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
     } else {
       var s = snap();
+      var selling = draft && draft.kind === "venta";
       rows = s.items.filter(function (it) {
         var prod = findProduct(it.name) || {};
         var blob = (it.name + " " + (prod.code || "") + " " + (it.category || "")).toLowerCase();
@@ -1274,7 +1359,11 @@
         var prod = findProduct(it.name) || {};
         var detail = [prod.code, it.category, it.status === "Sin compras" ? "" : trimNum(it.stock) + " en bodega"].filter(Boolean).join(" · ");
         var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-        var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
+        var noStock = selling && L.num(it.stock) <= 0;
+        var tag = noStock ? pill("Agotado") : (it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "");
+        if (noStock) {
+          return '<button type="button" class="row person dim" data-act="pick-blocked" data-reason="Sin stock. Primero registra una compra.">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
+        }
         return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
       }).join("");
       if (!s.items.length) rows = '<p class="help">Todavía no hay productos. Créalo una vez y después lo eliges aquí.</p>';
@@ -2084,7 +2173,7 @@
       return;
     }
     var r = route();
-    app.innerHTML = '<div class="shell">' + header() + view() + nav() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + "</div>";
+    app.innerHTML = '<div class="shell">' + header() + view() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + "</div>";
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
@@ -2218,6 +2307,9 @@
       var qty = parseMoney(d.qty);
       var total = parseMoney(d.total);
       if (!(qty > 0) || !Number.isFinite(total)) return fail("Revisa cantidad y valor.");
+      var stockLeft = productStock(d.product);
+      if (stockLeft <= 0) return fail("Sin stock. Registra una compra antes de vender.");
+      if (qty > stockLeft) return fail("No hay suficiente stock. Solo hay " + trimNum(stockLeft) + " en bodega.");
       ensureClient(d.client);
       var cost = d.costOverride ? parseMoney(d.costOverride) : L.receivedCost(db, d.product).unit;
       db.sales.push({ id: L.uid("v"), date: d.date, client: d.client, product: d.product, qty: qty, total: total, costUnit: cost, note: d.note || "", by: person(), legacy: false });
@@ -2321,7 +2413,28 @@
     var t = e.target.closest("[data-act]");
     if (!t) return;
     var act = t.dataset.act;
-    if (act === "tab") { ui.q = ""; goTab(t.dataset.to); return; }
+    if (act === "tab") { ui.q = ""; ui.menu = false; goTab(t.dataset.to); return; }
+    if (act === "menu") { ui.menu = !ui.menu; render(); return; }
+    if (act === "menu-close") { ui.menu = false; render(); return; }
+    if (act === "menu-go") {
+      ui.menu = false;
+      ui.q = "";
+      var to = t.dataset.to;
+      if (t.dataset.how === "tab") goTab(to);
+      else {
+        if (to === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
+        if (stack[0] && (stack[0].name === "money" || stack[0].name === "inventory" || stack[0].name === "home" || stack[0].name === "day" || stack[0].name === "lead")) {
+          stack = [{ name: "home" }];
+        }
+        push({ name: to });
+      }
+      return;
+    }
+    if (act === "shop-tab") {
+      ui.shopTab = t.dataset.tab === "compra" ? "compra" : "venta";
+      render();
+      return;
+    }
     if (act === "edu") { ui.edu = t.dataset.to; render(); return; }
     if (act === "lead-check") {
       var today = L.todayISO();
@@ -2438,6 +2551,26 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () { toast("Mensaje copiado."); }, function () { toast("No pude copiar. Selecciónalo a mano."); });
       } else toast("Selecciona el mensaje y cópialo.");
+      return;
+    }
+    if (act === "whatsapp") {
+      var url = t.dataset.url || "";
+      if (!url) { toast("Ese cliente no tiene celular."); return; }
+      window.open(url, "_blank", "noopener");
+      return;
+    }
+    if (act === "repurchase-done") {
+      var key = t.dataset.key || "";
+      if (!key) return;
+      db.settings.repurchaseDone = db.settings.repurchaseDone || {};
+      db.settings.repurchaseDone[key] = L.todayISO();
+      persist();
+      toast("Listo. Ya no aparecerá ese aviso.");
+      render();
+      return;
+    }
+    if (act === "pick-blocked") {
+      toast(t.dataset.reason || "No disponible.");
       return;
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
@@ -2697,6 +2830,10 @@
 
   function applyPick(value) {
     var which = route().which;
+    if (which === "product" && draft && draft.kind === "venta" && productStock(value) <= 0) {
+      toast("Sin stock. Primero registra una compra.");
+      return;
+    }
     draft[which] = value;
     if (which === "product" && draft.kind === "venta" && !draft.totalTouched) {
       var prod = findProduct(value);
