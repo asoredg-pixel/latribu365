@@ -285,7 +285,7 @@
     var ajustes = sum(payments.filter(function (p) { return p.method === "Ajuste"; }), function (p) { return num(p.amount); });
     var net = gross - shipping + consumoPay - consumoCost - ajustes;
     var collected = sum(payments, function (p) { return num(p.amount); });
-    var receivable = sold - collected;
+    var receivable = sold + consumoPay - collected;
     var housePaid = sum(payments.filter(function (p) { return isHouseName(p.client); }), function (p) { return num(p.amount); });
     var houseDue = consumoPay - housePaid;
 

@@ -44,6 +44,7 @@
   var toastText = "";
   var toastTimer = null;
   var modal = null;
+  var statementPreview = null;
   var info = { urls: [] };
   var saving = false;
   var saveQueued = false;
@@ -617,6 +618,9 @@
   function clientLabel(name) {
     return name === L.HOUSE ? "Hogar" : name;
   }
+  function isHomeClient(name) {
+    return name === L.HOUSE || name === "Nosotros (casa)";
+  }
   function unitCharge(prod, client) {
     if (!prod) return 0;
     if (prod.salePrice != null && prod.salePrice !== "" && Number.isFinite(L.num(prod.salePrice)) && L.num(prod.salePrice) > 0) {
@@ -715,7 +719,9 @@
       + '<div class="kv"><span>Total línea</span><strong>' + money(parseMoney(line.total)) + "</strong></div></article>";
   }
   function statementRows(clientName) {
-    var rows = db.sales.filter(function (s) { return s.client === clientName; }).sort(function (a, b) {
+    var rows = db.sales.filter(function (s) {
+      return isHomeClient(clientName) ? isHomeClient(s.client) : s.client === clientName;
+    }).sort(function (a, b) {
       return String(a.date || "").localeCompare(String(b.date || ""));
     });
     var list = rows.map(function (s) {
@@ -732,10 +738,29 @@
         imgSrc: src,
       };
     });
+    if (isHomeClient(clientName)) {
+      db.consumption.forEach(function (c) {
+        var prod = findProduct(c.product) || {};
+        var src = "";
+        if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
+        else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
+        list.push({
+          product: c.product,
+          qty: L.num(c.qty),
+          unit: L.num(c.dealerUnit),
+          total: Math.round(L.num(c.dealerUnit) * L.num(c.qty)),
+          date: c.date,
+          imgSrc: src,
+        });
+      });
+      list.sort(function (a, b) { return String(a.date || "").localeCompare(String(b.date || "")); });
+    }
     var sold = 0;
     for (var i = 0; i < list.length; i++) sold += list[i].total;
     var paid = 0;
-    db.payments.forEach(function (p) { if (p.client === clientName) paid += L.num(p.amount); });
+    db.payments.forEach(function (p) {
+      if (isHomeClient(clientName) ? isHomeClient(p.client) : p.client === clientName) paid += L.num(p.amount);
+    });
     return { rows: list, sold: sold, paid: paid, due: Math.max(0, sold - paid) };
   }
   function drawStatementImage(clientName) {
@@ -865,32 +890,22 @@
     if (!clientName) return;
     toast("Generando estado de cuenta…");
     drawStatementImage(clientName).then(function (pack) {
-      var file = null;
-      try {
-        if (pack.blob) file = new File([pack.blob], "estado-cuenta-" + clientName.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
-      } catch (e) {}
       var text = "Hola " + clientName + ", te comparto tu estado de cuenta. Saldo pendiente: " + money(pack.due) + ".";
-      if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        navigator.share({ title: "Estado de cuenta", text: text, files: [file] }).then(function () {
-          toast("Estado de cuenta listo para enviar.");
-        }).catch(function () {
-          toast("No se pudo compartir. Descargo la imagen para enviarla.");
-          var a0 = document.createElement("a");
-          a0.href = pack.dataUrl;
-          a0.download = "estado-cuenta-" + clientName + ".png";
-          a0.click();
-        });
-        return;
-      }
-      var a = document.createElement("a");
-      a.href = pack.dataUrl;
-      a.download = "estado-cuenta-" + clientName + ".png";
-      a.click();
-      var phone = clientPhone(clientName);
-      var wa = waUrl(phone, text);
-      if (wa) window.open(wa, "_blank", "noopener");
-      toast("Imagen generada. Enviala por WhatsApp.");
+      statementPreview = {
+        client: clientName,
+        dataUrl: pack.dataUrl,
+        blob: pack.blob,
+        text: text,
+      };
+      render();
+      toast("Imagen generada. Revísala y luego comparte.");
     });
+  }
+  function statementPreviewHtml() {
+    if (!statementPreview) return "";
+    var phone = clientPhone(statementPreview.client);
+    var wa = waUrl(phone, statementPreview.text);
+    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"><div class="stack"><button class="btn primary" data-act="statement-share">Compartir</button><button class="btn ghost" data-act="statement-wa"' + (wa ? '' : ' disabled') + '>Enviar por WhatsApp</button><button class="btn ghost" data-act="statement-download">Descargar imagen</button><button class="btn ghost" data-act="statement-close">Cerrar</button></div></div></div>';
   }
   function back() {
     ui.error = "";
@@ -2517,7 +2532,7 @@
       return;
     }
     var r = route();
-    app.innerHTML = '<div class="shell">' + header() + view() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + "</div>";
+    app.innerHTML = '<div class="shell">' + header() + view() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
@@ -2961,6 +2976,39 @@
     if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
     if (act === "share-statement") {
       shareStatement(t.dataset.client);
+      return;
+    }
+    if (act === "statement-close") {
+      statementPreview = null;
+      render();
+      return;
+    }
+    if (act === "statement-download") {
+      if (!statementPreview) return;
+      var aS = document.createElement("a");
+      aS.href = statementPreview.dataUrl;
+      aS.download = "estado-cuenta-" + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png";
+      aS.click();
+      return;
+    }
+    if (act === "statement-wa") {
+      if (!statementPreview) return;
+      var waS = waUrl(clientPhone(statementPreview.client), statementPreview.text);
+      if (!waS) { toast("Ese cliente no tiene celular."); return; }
+      window.open(waS, "_blank", "noopener");
+      return;
+    }
+    if (act === "statement-share") {
+      if (!statementPreview) return;
+      var fileS = null;
+      try {
+        if (statementPreview.blob) fileS = new File([statementPreview.blob], "estado-cuenta-" + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
+      } catch (e) {}
+      if (fileS && navigator.share && navigator.canShare && navigator.canShare({ files: [fileS] })) {
+        navigator.share({ title: "Estado de cuenta", text: statementPreview.text, files: [fileS] }).catch(function () {});
+        return;
+      }
+      toast("Tu celular no permite compartir archivo directo. Usa Descargar imagen.");
       return;
     }
     if (act === "copy") {

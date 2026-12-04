@@ -286,6 +286,16 @@ textarea.input { min-height: 90px; resize: vertical; }
 .modal h3 { margin: 0 0 8px; }
 .modal p { color: var(--muted); line-height: 1.45; }
 .modal .stack { margin-top: 12px; }
+.statement-modal {
+  width: min(620px, 100%);
+}
+.statement-img {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  display: block;
+}
 
 .phrase { font-size: 1.35rem; line-height: 1.35; margin: 0 0 8px; }
 .reading { line-height: 1.55; font-size: 1.02rem; margin: 0; }
