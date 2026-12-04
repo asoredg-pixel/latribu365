@@ -768,40 +768,39 @@
     var canvas = document.createElement("canvas");
     canvas.width = 1080;
     var count = Math.min(10, st.rows.length || 1);
-    canvas.height = Math.max(1200, 520 + count * 108 + 280);
+    canvas.height = Math.max(1080, 460 + count * 98 + 260);
     var g = canvas.getContext("2d");
-    var grad = g.createLinearGradient(0, 0, 0, canvas.height);
-    grad.addColorStop(0, "#f3efe4");
-    grad.addColorStop(1, "#e8e1d0");
-    g.fillStyle = grad;
+    g.fillStyle = "#ffffff";
     g.fillRect(0, 0, canvas.width, canvas.height);
 
-    g.save();
-    g.translate(90, 40);
-    g.fillStyle = "#fff";
-    g.strokeStyle = "#d2cec2";
+    var x0 = 90;
+    var w = 900;
+    var y0 = 40;
+    var h = canvas.height - 80;
+    g.fillStyle = "#ffffff";
+    g.strokeStyle = "#dbe4ef";
     g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(900, 0);
-    g.lineTo(900, canvas.height - 180);
-    for (var sx = 0; sx <= 900; sx += 22) g.lineTo(900 - sx, canvas.height - 180 + ((sx / 22) % 2 ? 12 : 0));
-    g.closePath();
-    g.fill();
-    g.stroke();
+    g.fillRect(x0, y0, w, h);
+    g.strokeRect(x0, y0, w, h);
+
+    // Cabecera decorativa, limpia y recta
+    g.fillStyle = "#113c76";
+    g.fillRect(x0 + 24, y0 + 24, w - 48, 58);
+    g.fillStyle = "#9ad400";
+    g.fillRect(x0 + 24, y0 + 82, w - 48, 8);
 
     g.fillStyle = "#1f1f1f";
-    g.font = "700 44px Segoe UI";
-    g.fillText("ESTADO DE CUENTA", 48, 72);
-    g.font = "600 30px Segoe UI";
-    g.fillText(clientLabel(clientName), 48, 120);
-    g.font = "500 24px Segoe UI";
-    g.fillText("Corte: " + L.formatLong(L.todayISO()), 48, 156);
-    g.strokeStyle = "#222";
+    g.font = "700 52px Segoe UI";
+    g.fillText("ESTADO DE CUENTA", x0 + 34, y0 + 160);
+    g.font = "700 36px Segoe UI";
+    g.fillText(clientLabel(clientName), x0 + 34, y0 + 208);
+    g.font = "600 28px Segoe UI";
+    g.fillText("Corte: " + L.formatLong(L.todayISO()), x0 + 34, y0 + 248);
+    g.strokeStyle = "#3a4654";
     g.setLineDash([6, 6]);
     g.beginPath();
-    g.moveTo(44, 180);
-    g.lineTo(856, 180);
+    g.moveTo(x0 + 28, y0 + 274);
+    g.lineTo(x0 + w - 28, y0 + 274);
     g.stroke();
     g.setLineDash([]);
 
@@ -816,69 +815,70 @@
       });
     }
     return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); })).then(function (imgs) {
-      var y = 214;
-      g.font = "700 22px Segoe UI";
-      g.fillText("PRODUCTO", 130, y);
-      g.fillText("CANT.", 560, y);
-      g.fillText("PRECIO", 660, y);
-      g.fillText("VALOR", 770, y);
+      var y = y0 + 314;
+      g.font = "700 28px Segoe UI";
+      g.fillText("PRODUCTO", x0 + 130, y);
+      g.fillText("CANT.", x0 + 550, y);
+      g.fillText("PRECIO", x0 + 650, y);
+      g.fillText("VALOR", x0 + 765, y);
       y += 26;
-      g.strokeStyle = "#cfcab9";
+      g.strokeStyle = "#d4dde8";
       g.beginPath();
-      g.moveTo(44, y);
-      g.lineTo(856, y);
+      g.moveTo(x0 + 28, y);
+      g.lineTo(x0 + w - 28, y);
       g.stroke();
       y += 24;
-      g.font = "500 22px Segoe UI";
+      g.font = "500 28px Segoe UI";
       rows.forEach(function (r, i) {
         var img = imgs[i];
-        g.fillStyle = "#f2f2f2";
-        g.fillRect(52, y - 28, 60, 60);
+        g.fillStyle = "#f5f8fc";
+        g.fillRect(x0 + 42, y - 32, 64, 64);
         if (img) {
-          g.drawImage(img, 52, y - 28, 60, 60);
+          g.drawImage(img, x0 + 44, y - 30, 60, 60);
         } else {
           g.fillStyle = "#222";
           g.font = "700 24px Segoe UI";
-          g.fillText(String(r.product || "?").charAt(0).toUpperCase(), 74, y + 10);
-          g.font = "500 22px Segoe UI";
+          g.fillText(String(r.product || "?").charAt(0).toUpperCase(), x0 + 66, y + 10);
+          g.font = "500 28px Segoe UI";
         }
         g.fillStyle = "#1f1f1f";
-        g.fillText(String(r.product).slice(0, 24), 130, y);
-        g.fillText(trimNum(r.qty), 570, y);
-        g.fillText(money(r.unit), 650, y);
-        g.fillText(money(r.total), 760, y);
-        y += 72;
+        g.fillText(String(r.product).slice(0, 24), x0 + 130, y);
+        g.fillText(trimNum(r.qty), x0 + 565, y);
+        g.fillText(money(r.unit), x0 + 640, y);
+        g.fillText(money(r.total), x0 + 750, y);
+        y += 78;
       });
 
       y += 10;
       g.setLineDash([6, 6]);
       g.beginPath();
-      g.moveTo(44, y);
-      g.lineTo(856, y);
+      g.moveTo(x0 + 28, y);
+      g.lineTo(x0 + w - 28, y);
       g.stroke();
       g.setLineDash([]);
       y += 44;
 
-      g.font = "600 32px Segoe UI";
-      g.fillText("Total compra", 56, y);
-      g.fillText(money(st.sold), 700, y);
+      g.font = "600 42px Segoe UI";
+      g.fillText("Total compra", x0 + 40, y);
+      g.fillText(money(st.sold), x0 + 610, y);
       y += 48;
-      g.fillText("Abonos", 56, y);
-      g.fillText("− " + money(st.paid), 700, y);
-      y += 56;
-      g.font = "700 42px Segoe UI";
-      g.fillText("Saldo pendiente", 56, y);
-      g.fillText(money(st.due), 650, y);
+      g.fillText("Abonos", x0 + 40, y);
+      g.fillText("− " + money(st.paid), x0 + 610, y);
+      y += 66;
+      g.font = "700 56px Segoe UI";
+      g.fillStyle = "#113c76";
+      g.fillText("Saldo pendiente", x0 + 40, y);
+      g.fillText(money(st.due), x0 + 550, y);
+      g.fillStyle = "#1f1f1f";
 
-      g.strokeStyle = "#222";
+      g.strokeStyle = "#3a4654";
       g.setLineDash([5, 8]);
       g.beginPath();
-      g.moveTo(44, y + 36);
-      g.lineTo(856, y + 36);
+      g.moveTo(x0 + 28, y + 36);
+      g.lineTo(x0 + w - 28, y + 36);
       g.stroke();
       g.setLineDash([]);
 
-      g.restore();
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
           resolve({ blob: blob, dataUrl: canvas.toDataURL("image/png"), due: st.due });
@@ -903,9 +903,7 @@
   }
   function statementPreviewHtml() {
     if (!statementPreview) return "";
-    var phone = clientPhone(statementPreview.client);
-    var wa = waUrl(phone, statementPreview.text);
-    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"><div class="stack"><button class="btn primary" data-act="statement-share">Compartir</button><button class="btn ghost" data-act="statement-wa"' + (wa ? '' : ' disabled') + '>Enviar por WhatsApp</button><button class="btn ghost" data-act="statement-download">Descargar imagen</button><button class="btn ghost" data-act="statement-close">Cerrar</button></div></div></div>';
+    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><div class="statement-head"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><button class="statement-close-x" data-act="statement-close" aria-label="Cerrar">×</button></div><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"><div class="stack"><button class="btn primary" data-act="statement-share">Compartir</button></div></div></div>';
   }
   function back() {
     ui.error = "";
@@ -3008,7 +3006,7 @@
         navigator.share({ title: "Estado de cuenta", text: statementPreview.text, files: [fileS] }).catch(function () {});
         return;
       }
-      toast("Tu celular no permite compartir archivo directo. Usa Descargar imagen.");
+      toast("Tu celular no permite compartir imagen desde aquí.");
       return;
     }
     if (act === "copy") {

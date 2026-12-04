@@ -282,19 +282,53 @@ textarea.input { min-height: 90px; resize: vertical; }
 .modal {
   width: min(560px, 100%); background: var(--card);
   border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
 }
 .modal h3 { margin: 0 0 8px; }
 .modal p { color: var(--muted); line-height: 1.45; }
 .modal .stack { margin-top: 12px; }
 .statement-modal {
   width: min(620px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 16px);
+  background: #fff;
+}
+.statement-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.statement-head h3 { margin: 0; }
+.statement-close-x {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: #1a2332;
+  font-size: 1.35rem;
+  line-height: 1;
+  padding: 0;
 }
 .statement-img {
   width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: #fff;
   display: block;
+}
+.statement-modal .stack {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(to top, #fff 85%, rgba(255,255,255,0));
+  padding-top: 10px;
+  margin-top: 0;
 }
 
 .phrase { font-size: 1.35rem; line-height: 1.35; margin: 0 0 8px; }
