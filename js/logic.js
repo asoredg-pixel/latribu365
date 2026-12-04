@@ -180,17 +180,17 @@
       r.id = c.id;
     });
     db.sales.forEach(function (s) {
-      if (!s.client || s.client === HOUSE) return;
+      if (!s.client) return;
       var r = row(s.client);
       r.sold += num(s.total);
       if (s.date && (!r.first || s.date < r.first)) r.first = s.date;
     });
     db.payments.forEach(function (p) {
-      if (!p.client || p.client === HOUSE) return;
+      if (!p.client) return;
       var r = row(p.client);
       r.paid += num(p.amount);
     });
-    return Object.keys(map).filter(function (n) { return n !== HOUSE; }).map(function (n) {
+    return Object.keys(map).map(function (n) {
       var r = map[n];
       r.balance = r.sold - r.paid;
       r.days = r.first ? daysBetween(r.first, today) : null;
@@ -206,7 +206,7 @@
     var lead = num(db.settings.reorderLeadDays) || 5;
     var latest = {};
     db.sales.forEach(function (s) {
-      if (!s.date || !s.product || s.client === HOUSE) return;
+      if (!s.date || !s.product) return;
       var prod = prods[s.product];
       var perUnit = prod && prod.durationDays ? num(prod.durationDays) : 0;
       if (!perUnit) return;
@@ -271,7 +271,7 @@
     var consumoPay = sum(consumption, function (c) { return num(c.dealerUnit) * num(c.qty); });
     var ajustes = sum(payments.filter(function (p) { return p.method === "Ajuste"; }), function (p) { return num(p.amount); });
     var net = gross - shipping + consumoPay - consumoCost - ajustes;
-    var collected = sum(payments.filter(function (p) { return p.client !== HOUSE; }), function (p) { return num(p.amount); });
+    var collected = sum(payments, function (p) { return num(p.amount); });
     var receivable = sold - collected;
     var housePaid = sum(payments.filter(function (p) { return p.client === HOUSE; }), function (p) { return num(p.amount); });
     var houseDue = consumoPay - housePaid;
