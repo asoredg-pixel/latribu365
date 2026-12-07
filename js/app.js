@@ -2038,8 +2038,9 @@
     var edges = [];
     var pulses = [];
     var wait = 0;
-    var spin = 0.55;
-    var bob = 0;
+    var yaw = 0.55;
+    var pitch = 0.32;
+    var roll = -0.18;
     var viewW = 320;
     var viewH = 240;
     var sizedW = 0;
@@ -2189,22 +2190,31 @@
     }
 
     function project(nx, ny, nz) {
-      var c = Math.cos(spin);
-      var s = Math.sin(spin);
-      var x1 = nx * c - nz * s;
-      var z1 = nx * s + nz * c;
-      var y1 = ny + Math.sin(bob + nx * 1.2) * 0.015;
-      var pitch = 0.28;
+      // Giro 3D completo (yaw / pitch / roll) mientras se arma.
+      var cy = Math.cos(yaw);
+      var sy = Math.sin(yaw);
+      var x1 = nx * cy - nz * sy;
+      var z1 = nx * sy + nz * cy;
+      var y1 = ny;
+
       var cp = Math.cos(pitch);
       var sp = Math.sin(pitch);
-      var ry = y1 * cp - z1 * sp;
-      var rz = y1 * sp + z1 * cp;
-      var rx = x1;
-      var persp = 3.5 / (3.5 + rz);
-      var scale = Math.min(viewW, viewH) * 0.5;
+      var y2 = y1 * cp - z1 * sp;
+      var z2 = y1 * sp + z1 * cp;
+      var x2 = x1;
+
+      var cr = Math.cos(roll);
+      var sr = Math.sin(roll);
+      var rx = x2 * cr - y2 * sr;
+      var ry = x2 * sr + y2 * cr;
+      var rz = z2;
+
+      var persp = 3.6 / (3.6 + rz);
+      // Radio del diamante ~1.3; caber con margen para que punta y mesa no se corten.
+      var scale = Math.min(viewW, viewH) * 0.32;
       return {
         x: viewW * 0.5 + rx * scale * persp,
-        y: viewH * 0.46 + ry * scale * persp,
+        y: viewH * 0.5 + ry * scale * persp,
         z: rz,
         p: persp
       };
@@ -2241,8 +2251,9 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       if (!reduce) {
-        spin += 0.0075;
-        bob += 0.012;
+        yaw += 0.0068;
+        pitch += 0.0042 + Math.sin(yaw * 0.35) * 0.0012;
+        roll += 0.0034 + Math.cos(pitch * 0.5) * 0.0009;
       }
       wait++;
       if (!reduce) {
