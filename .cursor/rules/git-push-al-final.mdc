@@ -1,0 +1,14 @@
+---
+description: Al terminar cada edición, commit en español y push a main
+alwaysApply: true
+---
+
+# Git al cerrar cada edición
+
+Al finalizar cambios en la app (no solo cuando el usuario lo pida):
+
+1. Subir ?v= en index.html y CACHE en sw.js juntos si hubo cambio de assets/JS/CSS.
+2. Commit en español UTF-8 no-BOM vía archivo + git commit --trailer "Co-authored-by: Cursor <cursoragent@cursor.com>" -F (sin tocar git config).
+3. Siempre git push origin main al final de la edición para GitHub Pages / celular.
+4. No dejar cambios locales sin publicar si el objetivo es verlos en la web.
+5. No commitear seed.js ni state.json.

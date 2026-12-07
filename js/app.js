@@ -958,6 +958,7 @@
     var paths = {
       home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
+      x: '<path d="M6 6l12 12M18 6 6 18"/>',
       coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
       shop: '<path d="M3 10h18"/><path d="M4 10 5.2 5h13.6L20 10"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/>',
       search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-3.5-3.5"/>',
@@ -1166,7 +1167,7 @@
         + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
         + "</div>"
       : "";
-    var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? "×" : "+") + "</button></div>";
+    var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
     return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + esc(listTitle) + "</h3>" + rows + "</section>" + side + fab + "</section>";
   }
 

@@ -655,13 +655,16 @@ button.field.pick {
   border-radius: 50%;
   background: #1c6b45;
   color: #fff;
-  font-size: 1.85rem;
-  font-weight: 500;
-  line-height: 1;
   display: grid;
   place-items: center;
   padding: 0;
   box-shadow: 0 8px 20px rgba(28, 107, 69, .28);
+}
+.shop-fab svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+  stroke-width: 2.4;
 }
 .shop-fab.open {
   background: #1a2332;
