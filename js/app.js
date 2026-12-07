@@ -1904,9 +1904,17 @@
 
   function stopNet() {
     if (netFrame) cancelAnimationFrame(netFrame);
-    if (rimFrame) cancelAnimationFrame(rimFrame);
     netFrame = 0;
+  }
+
+  function stopRim() {
+    if (rimFrame) cancelAnimationFrame(rimFrame);
     rimFrame = 0;
+  }
+
+  function stopPortalFx() {
+    stopNet();
+    stopRim();
   }
 
 
@@ -2020,7 +2028,8 @@
   }
 
   function startNet() {
-    stopNet();
+    if (netFrame) cancelAnimationFrame(netFrame);
+    netFrame = 0;
     var canvas = document.getElementById("net");
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
@@ -2035,7 +2044,7 @@
     var viewH = 240;
     var sizedW = 0;
     var sizedH = 0;
-    var MAX = 110;
+    var MAX = 78;
     var LINK = 1.05;
 
     function dist3(a, b) {
@@ -2062,27 +2071,30 @@
       return true;
     }
 
-    function randPoint(spread) {
-      var u = Math.random();
-      var v = Math.random();
-      var theta = 6.2832 * u;
-      var phi = Math.acos(2 * v - 1);
-      var r = Math.pow(Math.random(), 0.55) * spread;
+    // Punto cerca del contorno de un diamante (rombo) en 3D, con un poco de profundidad.
+    function diamondPoint() {
+      var verts = [
+        { x: 0, y: -1.15, z: 0 },
+        { x: 0.95, y: 0, z: 0.12 },
+        { x: 0, y: 1.15, z: 0 },
+        { x: -0.95, y: 0, z: -0.12 }
+      ];
+      var seg = Math.floor(Math.random() * 4);
+      var a = verts[seg];
+      var b = verts[(seg + 1) % 4];
+      var along = 0.12 + Math.random() * 0.76;
+      // A veces un punto un poco hacia adentro para tejer la malla.
+      var inset = Math.random() < 0.35 ? (0.25 + Math.random() * 0.45) : (0.02 + Math.random() * 0.12);
+      var x = a.x + (b.x - a.x) * along;
+      var y = a.y + (b.y - a.y) * along;
+      var z = a.z + (b.z - a.z) * along;
+      x *= (1 - inset);
+      y *= (1 - inset * 0.85);
+      z = z * (1 - inset) + (Math.random() - 0.5) * 0.35;
       return {
-        x: r * Math.sin(phi) * Math.cos(theta),
-        y: r * Math.cos(phi) * 0.72,
-        z: r * Math.sin(phi) * Math.sin(theta),
-        flash: 1,
-        born: performance.now()
-      };
-    }
-
-    function nearPoint(base, spread) {
-      var p = randPoint(spread * 0.55);
-      return {
-        x: base.x + p.x * 0.85,
-        y: base.y + p.y * 0.85,
-        z: base.z + p.z * 0.85,
+        x: x + (Math.random() - 0.5) * 0.08,
+        y: y + (Math.random() - 0.5) * 0.06,
+        z: z,
         flash: 1,
         born: performance.now()
       };
@@ -2098,22 +2110,18 @@
       list.sort(function (a, b) { return a.d - b.d; });
       var made = 0;
       for (i = 0; i < list.length && made < maxLinks; i++) {
-        if (list[i].d > 0.18 && list[i].d < LINK && addEdge(idx, list[i].i)) made++;
+        if (list[i].d > 0.12 && list[i].d < LINK && addEdge(idx, list[i].i)) made++;
       }
       return made;
     }
 
     function spawnNode() {
       var p;
-      if (!nodes.length) p = { x: 0, y: 0, z: 0, flash: 1, born: performance.now() };
-      else if (nodes.length < 8) p = randPoint(0.55 + nodes.length * 0.08);
-      else {
-        var base = nodes[Math.floor(Math.random() * nodes.length)];
-        p = nearPoint(base, 0.7 + Math.min(1.2, nodes.length * 0.012));
-      }
+      if (!nodes.length) p = { x: 0, y: -0.2, z: 0, flash: 1, born: performance.now() };
+      else p = diamondPoint();
       nodes.push(p);
       var idx = nodes.length - 1;
-      linkNearest(idx, nodes.length < 12 ? 2 : 3);
+      linkNearest(idx, nodes.length < 14 ? 2 : 3);
       return idx;
     }
 
@@ -2191,7 +2199,7 @@
       if (sizedW !== w || sizedH !== h) {
         sizedW = w;
         sizedH = h;
-        var dpr = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 2) / 2));
+        var dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2202,31 +2210,25 @@
       }
       wait++;
       if (!reduce) {
-        if (wait % 12 === 0) {
+        if (wait % 14 === 0) {
           if (nodes.length < MAX) spawnNode();
           else {
             dropOldestLeaf();
             spawnNode();
           }
         }
-        if (wait % 8 === 0 && nodes.length > 4) {
+        if (wait % 10 === 0 && nodes.length > 4) {
           var a = Math.floor(Math.random() * nodes.length);
           var b = Math.floor(Math.random() * nodes.length);
           if (a !== b && dist3(nodes[a], nodes[b]) < LINK * 1.15) addEdge(a, b);
         }
-        if (wait % 29 === 0 && nodes.length > 8) {
+        if (wait % 32 === 0 && nodes.length > 8) {
           var c = Math.floor(Math.random() * nodes.length);
           linkNearest(c, 2);
         }
       }
 
       ctx.clearRect(0, 0, viewW, viewH);
-      var fog = ctx.createRadialGradient(viewW * 0.5, viewH * 0.55, 10, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.62);
-      fog.addColorStop(0, "rgba(30, 70, 110, 0.18)");
-      fog.addColorStop(0.45, "rgba(90, 40, 120, 0.08)");
-      fog.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = fog;
-      ctx.fillRect(0, 0, viewW, viewH);
 
       var pts = [];
       var i;
@@ -2256,9 +2258,7 @@
         var alpha = (0.18 + L.hot * 0.55) * (0.35 + depth * 0.65);
         ctx.save();
         ctx.strokeStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
-        ctx.lineWidth = 0.65 + L.hot * 1.15;
-        ctx.shadowColor = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + (0.2 + L.hot * 0.45) + ")";
-        ctx.shadowBlur = 6 + L.hot * 8;
+        ctx.lineWidth = 0.7 + L.hot * 1.1;
         ctx.beginPath();
         ctx.moveTo(L.a.x, L.a.y);
         ctx.lineTo(L.b.x, L.b.y);
@@ -2279,11 +2279,9 @@
           var px = pa.x + (pb.x - pa.x) * pu.t;
           var py = pa.y + (pb.y - pa.y) * pu.t;
           ctx.save();
-          ctx.fillStyle = "rgba(255,255,255," + (0.9 * (1 - pu.t)) + ")";
-          ctx.shadowColor = "rgba(200,255,255,0.95)";
-          ctx.shadowBlur = 16;
+          ctx.fillStyle = "rgba(255,255,255," + (0.85 * (1 - pu.t)) + ")";
           ctx.beginPath();
-          ctx.arc(px, py, 1.8 + (1 - pu.t) * 2.4, 0, 6.2832);
+          ctx.arc(px, py, 1.6 + (1 - pu.t) * 2, 0, 6.2832);
           ctx.fill();
           ctx.restore();
         }
@@ -2294,20 +2292,11 @@
         var item = pts[i];
         var rgbN = tone(item.n);
         var hot = Math.max(0.18, item.n.flash);
-        var r = (1.6 + hot * 1.4) * item.p.p;
-        var alpha = 0.25 + item.p.p * 0.75;
+        var r = (1.6 + hot * 1.3) * item.p.p;
+        var alpha = 0.3 + item.p.p * 0.7;
         ctx.save();
         ctx.globalAlpha = alpha;
-        var glow = ctx.createRadialGradient(item.p.x, item.p.y, 0, item.p.x, item.p.y, r * 5);
-        glow.addColorStop(0, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + "," + (0.4 + hot * 0.4) + ")");
-        glow.addColorStop(1, "rgba(" + rgbN[0] + "," + rgbN[1] + "," + rgbN[2] + ",0)");
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(item.p.x, item.p.y, r * 5, 0, 6.2832);
-        ctx.fill();
         ctx.fillStyle = hot > 0.5 ? "#ffffff" : "rgb(" + Math.min(255, rgbN[0] + 40) + "," + Math.min(255, rgbN[1] + 40) + "," + Math.min(255, rgbN[2] + 20) + ")";
-        ctx.shadowColor = "rgba(255,255,255,0.75)";
-        ctx.shadowBlur = 5 + hot * 9;
         ctx.beginPath();
         ctx.arc(item.p.x, item.p.y, r, 0, 6.2832);
         ctx.fill();
@@ -2415,6 +2404,7 @@
     }
     return '<div class="gate fire-gate">'
       + '<canvas id="rim" class="gate-rim" aria-hidden="true"></canvas>'
+      + '<canvas id="net" aria-hidden="true"></canvas>'
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
@@ -2483,7 +2473,7 @@
   }
 
   function render() {
-    stopNet();
+    stopPortalFx();
     if (!authReady) {
       app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
       return;
@@ -2499,6 +2489,7 @@
     }
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
+      startNet();
       startRim();
       return;
     }
