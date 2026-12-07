@@ -297,6 +297,13 @@
     db.settings.ownerRegion = db.settings.ownerRegion || "";
     db.settings.ownerCountry = db.settings.ownerCountry || "";
     if (!db.settings.country) db.settings.country = "CO";
+    if (!db.settings.currency) {
+      var cur0 = "COP";
+      for (var ci = 0; ci < COUNTRIES.length; ci++) {
+        if (COUNTRIES[ci].id === db.settings.country) { cur0 = COUNTRIES[ci].currency; break; }
+      }
+      db.settings.currency = cur0;
+    }
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
     db.clients.forEach(function (c) {
       if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
@@ -1102,7 +1109,27 @@
     render();
   }
 
-  function money(n) { return L.money(n); }
+  function currencyMark(code) {
+    var map = {
+      COP: "$", ARS: "$", CLP: "$", MXN: "$", USD: "US$", BRL: "R$",
+      PEN: "S/", CRC: "₡", GTQ: "Q", HNL: "L", NIO: "C$", BOB: "Bs",
+      PYG: "₲", DOP: "RD$", UYU: "$U",
+    };
+    return map[code] || "$";
+  }
+  function money(n) {
+    var cur = (db && db.settings && db.settings.currency) || currentCountry().currency || "COP";
+    var v = Math.round(L.num(n));
+    var sign = v < 0 ? "−" : "";
+    var body = String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return sign + currencyMark(cur) + body;
+  }
+  function marketSourceFor(countryId) {
+    var sources = {
+      CO: { file: "js/market.js", ready: true },
+    };
+    return sources[countryId] || null;
+  }
   function pct(n) {
     var v = Math.round(n * 1000) / 10;
     return String(v).replace(".", ",") + "%";
@@ -1561,23 +1588,26 @@
     if (ui.catalogLine) {
       var inLine = db.products.filter(function (p) { return p.line === ui.catalogLine; });
       var group = CATALOG.filter(function (g) { return g.line === ui.catalogLine; })[0];
-      var jumps = group ? '<div class="shortcuts lines">' + group.items.map(function (item) {
+      var jumps = group ? '<div class="cat-grid">' + group.items.map(function (item) {
         var n = db.products.filter(function (p) { return p.line === group.line && p.item === item; }).length;
-        return '<button type="button" class="shortcut" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span class="sc-ico">' + icon("box") + "</span><b>" + esc(item) + "</b><small>" + n + "</small></button>";
+        return '<button type="button" class="cat-card" data-act="catalog-item" data-line="' + esc(group.line) + '" data-item="' + esc(item) + '"><span class="cat-ico">' + icon("box") + "</span><b>" + esc(item) + "</b><small>" + n + "</small></button>";
       }).join("") + "</div>" : "";
       return '<section class="screen shop">' + jumps + search + '<section class="card list-card">' + (productRows(inLine) || '<p class="help">Todavía no hay productos en esta categoría.</p>') + "</section></section>";
     }
     var loose = db.products.filter(function (p) { return !p.item; });
-    var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home", "Promociones": "bag" };
-    var menu = '<div class="shortcuts lines">' + CATALOG.filter(function (group) {
-      return db.products.some(function (p) { return p.line === group.line; });
-    }).map(function (group) {
+    var lineIcon = { "Nutrición": "leaf", "Cuidado de la Piel": "drop", "Maquillaje": "spark", "Cuidado Personal": "people", "Hogar": "home", "Otros": "box", "Promociones": "bag" };
+    var menu = '<div class="cat-grid">' + CATALOG.map(function (group) {
       var n = db.products.filter(function (p) { return p.line === group.line; }).length;
-      return '<button type="button" class="shortcut" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="sc-ico">' + icon(lineIcon[group.line] || "box") + "</span><b>" + esc(group.line) + "</b><small>" + n + " productos</small></button>";
+      return '<button type="button" class="cat-card" data-act="catalog-line" data-line="' + esc(group.line) + '"><span class="cat-ico">' + icon(lineIcon[group.line] || "box") + "</span><b>" + esc(group.line) + "</b><small>" + n + (n === 1 ? " producto" : " productos") + "</small></button>";
     }).join("") + "</div>";
     var looseHtml = loose.length ? '<section class="card list-card"><h3>Sin ubicar</h3>' + productRows(loose) + "</section>" : "";
-    var refresh = '<button type="button" class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Actualizando…" : "Actualizar precios de Amway") + "</button>";
-    return '<section class="screen shop">' + menu + refresh + looseHtml + "</section>";
+    var refreshLabel = ui.marketBusy
+      ? '<span class="spin" aria-hidden="true"></span>Actualizando precios…'
+      : "Actualizar precios de Amway";
+    var refresh = '<div class="market-refresh"><button type="button" class="btn ghost market-btn" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + refreshLabel + "</button>"
+      + (ui.marketNote ? '<p class="help market-note">' + esc(ui.marketNote) + "</p>" : "")
+      + '<p class="help">Precios y moneda: ' + esc(currentCountry().name) + " (" + esc(currentCountry().currency) + ").</p></div>";
+    return '<section class="screen shop"><p class="cat-intro">¿Qué categoría quieres ver?</p>' + menu + refresh + looseHtml + "</section>";
   }
 
   function viewClients() {
@@ -1705,16 +1735,30 @@
 
   function marketCard() {
     var when = marketWhen();
-    return '<section class="card"><h3>Precio sugerido</h3><p class="help">El día 1, cada domingo y cada miércoles, a la 1 de la mañana, se revisa Amway: precios, productos nuevos y paquetes de promoción. Quien abra la app ve esa lista. Te sale es el precio al público menos el descuento de distribuidor. No cambia el precio que tú cobras.</p>' + (when ? '<p class="help">Última lista: ' + esc(when) + ".</p>" : "") + (ui.marketNote ? '<p class="help">' + esc(ui.marketNote) + "</p>" : "") + '<button class="btn ghost" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? "Buscando…" : "Actualizar precios") + "</button></section>";
+    var country = currentCountry();
+    var busyLabel = '<span class="spin" aria-hidden="true"></span>Actualizando precios…';
+    return '<section class="card"><h3>Precio sugerido</h3><p class="help">Se toma de la página Amway del país seleccionado. Te sale es el precio al público menos el descuento de distribuidor. No cambia el precio que tú cobras.</p>'
+      + '<p class="help">País activo: ' + esc(country.name) + " · Moneda " + esc(country.currency) + ".</p>"
+      + (when ? '<p class="help">Última lista: ' + esc(when) + ".</p>" : "")
+      + (ui.marketNote ? '<p class="help market-note">' + esc(ui.marketNote) + "</p>" : "")
+      + '<button class="btn ghost market-btn" data-act="refresh-market"' + (ui.marketBusy ? " disabled" : "") + ">" + (ui.marketBusy ? busyLabel : "Actualizar precios") + "</button></section>";
   }
 
   function pullMarket() {
     if (ui.marketBusy) return;
+    var country = currentCountry();
+    var source = marketSourceFor(country.id);
+    if (!source || !source.ready) {
+      ui.marketNote = "Todavía no hay lista Amway lista para " + country.name + ". Hoy solo Colombia (COP) está activa.";
+      toast(ui.marketNote);
+      render();
+      return;
+    }
     ui.marketBusy = true;
-    ui.marketNote = "";
+    ui.marketNote = "Actualizando precios de " + country.name + "…";
     render();
     var before = db.products.length;
-    fetch("js/market.js?v=" + Date.now(), { cache: "no-store" })
+    fetch(source.file + "?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("status");
         return res.text();
@@ -1730,11 +1774,13 @@
         if (catalogPending) persist();
         var added = db.products.length - before;
         ui.marketNote = added > 0
-          ? "Listo. Entré " + added + (added === 1 ? " producto nuevo." : " productos nuevos.")
-          : "Listo. Los precios sugeridos ya están al día.";
+          ? "Precios actualizados. Entré " + added + (added === 1 ? " producto nuevo." : " productos nuevos.")
+          : "Precios actualizados.";
+        toast("Precios actualizados");
       })
       .catch(function () {
         ui.marketNote = "No pude traer la lista. Revisa la conexión y vuelve a intentar.";
+        toast(ui.marketNote);
       })
       .then(function () {
         ui.marketBusy = false;
@@ -1823,9 +1869,8 @@
     var kind = draft.kind;
     var body = "";
     if (kind === "producto") {
-      var where = ui.catalogItem ? "Queda en " + ui.catalogItem + "." : "Después lo ubicas en una categoría.";
       var preview = draft.photo ? shot("", String(draft.name || "?").trim().charAt(0).toUpperCase() || "?", true, draft.photo) : "";
-      body = preview + photoActions(!!draft.photo) + field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + field("Días que dura una unidad", "durationDays", "numeric", "Ej. 60") + '<p class="help">' + esc(where) + " El precio se escribe al vender o al comprar. Los días son un aproximado: al vender se multiplican por la cantidad y el aviso de recompra sale unos días antes. Si es un accesorio que no se gasta, deja los días vacíos.</p>";
+      body = preview + photoActions(!!draft.photo) + field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + field("Tiempo de uso", "durationDays", "numeric", "Ej. 60");
     } else if (kind === "cliente") {
       body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
     } else if (kind === "venta") {
@@ -3323,6 +3368,7 @@
     if (act === "country-menu") { ui.countryOpen = !ui.countryOpen; render(); return; }
     if (act === "country-pick") {
       db.settings.country = t.dataset.id || "CO";
+      db.settings.currency = currentCountry().currency || "COP";
       ui.countryOpen = false;
       persist();
       render();

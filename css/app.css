@@ -629,7 +629,80 @@ button.field.pick {
 .shortcut small { color: var(--muted); font-size: .72rem; }
 .sc-ico {
   width: 36px; height: 36px; border-radius: 12px;
-  display: grid; place-items: center; background: #fff4cc; color: #1a2332;
+  display: grid; place-items: center; background: #e8f5e0; color: #1c6b45;
+}
+.cat-intro {
+  margin: 4px 2px 12px;
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: #1a2332;
+}
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.cat-card {
+  background: #fff;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 4px 14px rgba(26, 35, 50, .08);
+  padding: 18px 12px 14px;
+  min-height: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #1a2332;
+}
+.cat-card .cat-ico {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: #e8f5e0;
+  color: #1c6b45;
+}
+.cat-card .cat-ico svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+.cat-card b {
+  font-size: .95rem;
+  font-weight: 750;
+  text-align: center;
+  line-height: 1.2;
+}
+.cat-card small {
+  color: var(--muted);
+  font-size: .75rem;
+}
+.market-refresh {
+  margin: 0 0 14px;
+}
+.market-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.market-note { color: #1c6b45; font-weight: 650; }
+.spin {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(28, 107, 69, .22);
+  border-top-color: #1c6b45;
+  border-radius: 50%;
+  display: inline-block;
+  animation: tribu-spin .7s linear infinite;
+  flex: 0 0 auto;
+}
+@keyframes tribu-spin {
+  to { transform: rotate(360deg); }
 }
 .shop-summary {
   display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
