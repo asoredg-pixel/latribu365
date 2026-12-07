@@ -1196,7 +1196,7 @@
       return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi tienda</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
-      ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
+      ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">' + icon("plus") + "</button>"
       : "";
     return '<header class="subbar"><button type="button" class="icon-btn" data-act="back" aria-label="Volver">←</button><h1>' + esc(titleFor(r)) + "</h1>" + tools + "</header>";
   }
@@ -1402,7 +1402,12 @@
       var prod = findProduct(it.name) || {};
       var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
       var tone = it.stock <= 0 ? "out" : (it.stock <= 2 ? "low" : "ok");
-      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '" data-from="stock">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="qty ' + tone + '">' + trimNum(it.stock) + "</span></button>";
+      var detail = prod.code || "Sin código";
+      if (prod.item) detail += " · " + prod.item;
+      else if (it.category) detail += " · " + it.category;
+      if (prod.durationDays) detail += " · " + prod.durationDays + " días";
+      if (prod.suggestedPrice) detail += " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice);
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '" data-from="stock">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + '</span></span><span class="qty ' + tone + '">' + trimNum(it.stock) + "</span></button>";
     }).join("");
     return '<section class="screen"><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
   }

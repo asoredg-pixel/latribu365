@@ -86,8 +86,22 @@ button { cursor: pointer; }
 }
 .subbar h1 { font-size: 1.15rem; margin: 0; font-weight: 650; flex: 1; }
 .plus-btn {
-  width: 42px; height: 42px; border-radius: 12px; border: 0;
-  background: #1a2332; color: #fff; font-size: 1.8rem; line-height: 1; font-weight: 500;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 0;
+  background: #1a2332;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 0;
+}
+.plus-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  stroke-width: 2.4;
 }
 .line-card { padding-top: 6px; padding-bottom: 6px; }
 .line-title, .item-link {
