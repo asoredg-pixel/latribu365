@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v41";
+var CACHE = "latribu365-v42";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (event) {

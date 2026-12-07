@@ -795,7 +795,7 @@ textarea.input { min-height: 90px; resize: vertical; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px 12px 120px;
+  padding: 24px 12px;
 }
 .gate-foot {
   position: absolute;
@@ -1240,8 +1240,7 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 }
 @keyframes caret { 50% { opacity: 0; } }
 @media (min-width: 900px) {
-  .fire-gate .gate-hero { padding-bottom: 140px; }
-  .gate-foot .type-line { font-size: 1.22rem; }
+  .fire-gate .gate-hero { padding: 32px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ring, .sat, .float-coin, .live-flame, .mote, .type-line::after { animation: none; }

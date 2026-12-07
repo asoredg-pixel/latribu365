@@ -1891,12 +1891,12 @@
   function moteField() {
     var bits = "";
     var i;
-    for (i = 0; i < 22; i++) {
+    for (i = 0; i < 10; i++) {
       var x = (i * 37 + 11) % 100;
-      var delay = (i * 1.35).toFixed(2);
-      var dur = (22 + (i % 5) * 5.5).toFixed(2);
-      var drift = (i % 2 ? 1 : -1) * (8 + (i % 4) * 5);
-      var size = i % 5 === 0 ? 3 : 2;
+      var delay = (i * 1.8).toFixed(2);
+      var dur = (24 + (i % 4) * 6).toFixed(2);
+      var drift = (i % 2 ? 1 : -1) * (8 + (i % 3) * 5);
+      var size = i % 4 === 0 ? 3 : 2;
       bits += '<i class="mote" style="--x:' + x + '%;--d:-' + delay + 's;--dur:' + dur + 's;--drift:' + drift + 'px;--s:' + size + 'px"></i>';
     }
     return '<div class="motes" aria-hidden="true">' + bits + "</div>";
@@ -1962,7 +1962,7 @@
 
     function seed() {
       particles = [];
-      var count = Math.min(120, Math.max(70, Math.floor((viewW + viewH) / 14)));
+      var count = Math.min(42, Math.max(28, Math.floor((viewW + viewH) / 36)));
       var i;
       for (i = 0; i < count; i++) particles.push(makeParticle(viewW, viewH, Math.random()));
     }
@@ -1977,10 +1977,8 @@
       if (sizedW !== w || sizedH !== h) {
         sizedW = w;
         sizedH = h;
-        var dpr = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 2) / 2));
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        canvas.width = w;
+        canvas.height = h;
         seed();
       }
 
@@ -1994,18 +1992,9 @@
           p.pull += p.speed;
           if (p.pull >= 1) particles[i] = makeParticle(w, h, 0);
         }
-        if (particles.length < 90 && Math.random() < 0.4) particles.push(makeParticle(w, h, 0));
       }
 
       ctx.clearRect(0, 0, w, h);
-
-      // soft frame glow, no spinning ribbon
-      var frame = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.2, cx, cy, Math.max(w, h) * 0.7);
-      frame.addColorStop(0, "rgba(255,170,40,0)");
-      frame.addColorStop(0.78, "rgba(255,160,30,0)");
-      frame.addColorStop(1, "rgba(255,150,20,0.1)");
-      ctx.fillStyle = frame;
-      ctx.fillRect(0, 0, w, h);
 
       for (i = 0; i < particles.length; i++) {
         p = particles[i];
@@ -2015,25 +2004,14 @@
         var oy = p.y0 + (cy - p.y0) * ease;
         var fade = Math.pow(1 - p.pull, 1.35);
         var alpha = p.bright * fade;
-        if (alpha < 0.03) continue;
+        if (alpha < 0.04) continue;
         var radius = p.size * (0.7 + fade * 0.7);
-        ctx.save();
-        ctx.shadowColor = "rgba(255, 170, 40, " + (0.35 + fade * 0.55) + ")";
-        ctx.shadowBlur = 8 + radius * 3.5;
         ctx.fillStyle = fade > 0.55
           ? "rgba(255, 245, 210, " + alpha + ")"
           : "rgba(255, 195, 80, " + alpha + ")";
         ctx.beginPath();
         ctx.arc(ox, oy, radius, 0, 6.2832);
         ctx.fill();
-        if (fade > 0.45) {
-          ctx.shadowBlur = 0;
-          ctx.fillStyle = "rgba(255, 255, 248, " + (alpha * 0.8) + ")";
-          ctx.beginPath();
-          ctx.arc(ox, oy, Math.max(0.5, radius * 0.32), 0, 6.2832);
-          ctx.fill();
-        }
-        ctx.restore();
       }
 
       if (!reduce) rimFrame = requestAnimationFrame(tick);
@@ -2435,11 +2413,8 @@
         return '<button type="button" data-act="country-pick" data-id="' + c.id + '"' + (c.id === country.id ? ' class="on"' : "") + ">" + flagMark(c.id) + "<span>" + esc(c.name) + "</span></button>";
       }).join("") + "</div>";
     }
-    if (!ui.phrase) ui.phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
-    var spoken = ui.phraseTyped ? esc(ui.phrase.line) : "";
     return '<div class="gate fire-gate">'
       + '<canvas id="rim" class="gate-rim" aria-hidden="true"></canvas>'
-      + '<canvas id="net" aria-hidden="true"></canvas>'
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
@@ -2447,7 +2422,6 @@
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
-      + '<div class="gate-foot"><p class="type-line' + (ui.phraseTyped ? " done" : "") + '" id="type-line">' + spoken + '</p><p class="type-from"><strong>' + esc(ui.phrase.author) + "</strong></p></div>"
       + '<div class="pin-sheet" id="pin-sheet" hidden>'
       + '<div class="pin-card" role="dialog" aria-label="Clave de acceso">'
       + '<p class="pin-title">Clave de acceso</p>'
@@ -2525,8 +2499,6 @@
     }
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
-      typePhrase();
-      startNet();
       startRim();
       return;
     }
