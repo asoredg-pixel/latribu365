@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -1611,7 +1611,79 @@
     return '<button type="button" class="row move-row tone-' + tone + '" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
   }
 
-  function viewHistory() {
+  function capitalSlices() {
+    var s = snap();
+    var stockVal = 0;
+    (s.items || []).forEach(function (it) { stockVal += L.num(it.stockValue); });
+    if (stockVal < 0) stockVal = 0;
+    var porCobrar = L.num(s.receivable);
+    if (porCobrar < 0) porCobrar = 0;
+    var cobrado = L.num(s.collected);
+    if (cobrado < 0) cobrado = 0;
+    var deudas = L.num(s.debtTotal);
+    if (deudas < 0) deudas = 0;
+    return [
+      { key: "stock", label: "En stock", hint: "Comprado y aún no vendido", value: stockVal, color: "#1c6b45" },
+      { key: "cobrar", label: "Por cobrar", hint: "Vendido fiado o con saldo", value: porCobrar, color: "#1d4e89" },
+      { key: "cobrado", label: "Ya cobrado", hint: "Pagos e ingresos recibidos", value: cobrado, color: "#c98412" },
+      { key: "deuda", label: "Deudas", hint: "Lo que el negocio debe", value: deudas, color: "#8f2d2d" },
+    ];
+  }
+
+  function donutSvg(slices, size) {
+    size = size || 220;
+    var total = 0;
+    slices.forEach(function (sl) { total += Math.max(0, L.num(sl.value)); });
+    var cx = size / 2;
+    var cy = size / 2;
+    var r = size * 0.38;
+    var stroke = size * 0.16;
+    if (!(total > 0)) {
+      return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">'
+        + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e5dccb" stroke-width="' + stroke + '"/>'
+        + '<text x="' + cx + '" y="' + (cy - 4) + '" text-anchor="middle" class="donut-total">0</text>'
+        + '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="donut-cap">Sin datos</text>'
+        + "</svg>";
+    }
+    var c = 2 * Math.PI * r;
+    var offset = 0;
+    var arcs = slices.filter(function (sl) { return L.num(sl.value) > 0; }).map(function (sl) {
+      var len = (L.num(sl.value) / total) * c;
+      var gap = Math.min(6, len * 0.04);
+      var dash = Math.max(0, len - gap);
+      var el = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + sl.color + '" stroke-width="' + stroke + '" stroke-linecap="butt" stroke-dasharray="' + dash.toFixed(2) + " " + (c - dash).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + " " + cy + ')"/>';
+      offset += len;
+      return el;
+    }).join("");
+    return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" role="img" aria-label="Distribución del dinero">'
+      + arcs
+      + '<text x="' + cx + '" y="' + (cy - 6) + '" text-anchor="middle" class="donut-total">' + esc(money(total)) + "</text>"
+      + '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="donut-cap">En juego</text>'
+      + "</svg>";
+  }
+
+  function viewHistoryChart() {
+    var slices = capitalSlices();
+    var total = 0;
+    slices.forEach(function (sl) { total += Math.max(0, L.num(sl.value)); });
+    var legend = slices.map(function (sl) {
+      var pctVal = total > 0 ? Math.round(L.num(sl.value) / total * 100) : 0;
+      return '<div class="cap-row">'
+        + '<span class="cap-ico" style="background:' + sl.color + '"></span>'
+        + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + esc(sl.hint) + " · " + pctVal + "%</small></span>"
+        + "<strong>" + money(sl.value) + "</strong>"
+        + "</div>";
+    }).join("");
+    return '<article class="card chart-card">'
+      + "<h3>¿Dónde está el dinero?</h3>"
+      + '<p class="help">De lo movido en el negocio: lo que sigue en stock, lo vendido por cobrar, lo ya cobrado y las deudas.</p>'
+      + '<div class="donut-wrap">' + donutSvg(slices, 230) + "</div>"
+      + '<div class="cap-list">' + legend + "</div>"
+      + "</article>"
+      + '<p class="help chart-note">La venta fiada aparece en por cobrar. Cuando pagan, pasa a ya cobrado (ingreso) sin duplicar el efectivo.</p>';
+  }
+
+  function viewHistoryList() {
     var filter = ui.histFilter || "Todos";
     if (filter === "Todo") filter = "Todos";
     var palettes = [
@@ -1631,7 +1703,16 @@
       if (filter === "Todos") return true;
       return m.group === filter;
     });
-    return '<section class="screen plain">' + chips + '<section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section></section>";
+    return chips + '<section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section>";
+  }
+
+  function viewHistory() {
+    var mode = ui.histMode === "lista" ? "lista" : "grafica";
+    var tabs = '<div class="hist-tabs">'
+      + '<button type="button" class="hist-tab' + (mode === "grafica" ? " on" : "") + '" data-act="hist-mode" data-mode="grafica">Gráfica</button>'
+      + '<button type="button" class="hist-tab' + (mode === "lista" ? " on" : "") + '" data-act="hist-mode" data-mode="lista">Datos</button>'
+      + "</div>";
+    return '<section class="screen plain">' + tabs + (mode === "lista" ? viewHistoryList() : viewHistoryChart()) + "</section>";
   }
 
   function draftFromMove(m) {
@@ -3903,9 +3984,15 @@
       render();
       return;
     }
+    if (act === "hist-mode") {
+      ui.histMode = t.dataset.mode === "lista" ? "lista" : "grafica";
+      render();
+      return;
+    }
     if (act === "histfilter") {
       var nextFilter = t.dataset.value || "Todos";
       ui.histFilter = ui.histFilter === nextFilter && nextFilter !== "Todos" ? "Todos" : nextFilter;
+      ui.histMode = "lista";
       render();
       return;
     }
