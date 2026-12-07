@@ -674,6 +674,11 @@
     }
     return base - used;
   }
+  function formatThousands(n) {
+    var v = Math.round(L.num(n));
+    if (!(v > 0)) return "";
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
   function syncSaleLine(line, lineIndex) {
     if (!line) return;
     var prod = findProduct(line.product);
@@ -684,11 +689,18 @@
     var qty = parseMoney(line.qty);
     if (!(qty > 0)) qty = 1;
     var unit = parseMoney(line.unitPrice);
-    if (!(unit > 0)) unit = unitCharge(prod, draft.client);
-    line.unitPrice = unit > 0 ? String(Math.round(unit)) : "";
-    line.total = unit > 0 ? String(Math.round(unit * qty)) : "";
+    var priceEmpty = String(line.unitPrice || "").trim() === "";
+    if (!(unit > 0) && priceEmpty) unit = unitCharge(prod, draft && draft.client);
+    if (unit > 0 && priceEmpty) line.unitPrice = String(Math.round(unit));
+    line.total = unit > 0 ? String(Math.round(unit * qty)) : "0";
     var left = lineStockRemaining(line.product, lineIndex);
-    if (left < qty) line.qty = String(Math.max(0, left));
+    if (left < qty) {
+      qty = Math.max(1, left);
+      line.qty = String(qty);
+      line.total = unit > 0 ? String(Math.round(unit * qty)) : "0";
+    } else {
+      line.qty = String(qty);
+    }
   }
   function saleTotals() {
     var lines = saleLines();
@@ -708,15 +720,16 @@
   function saleLineCard(line, idx) {
     var prod = findProduct(line.product);
     var left = line.product ? lineStockRemaining(line.product, idx) : 0;
-    var hint = line.product
-      ? ("Stock disponible: " + trimNum(left))
-      : "Elige producto";
-    return '<article class="card sale-line"><div class="sale-line-head"><b>Producto ' + (idx + 1) + '</b><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
+    var priceShown = line.unitPrice ? formatThousands(parseMoney(line.unitPrice)) : "";
+    var meta = line.product
+      ? ('<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>")
+      : "";
+    return '<article class="card sale-line" data-sale-card="' + idx + '"><div class="sale-line-head"><b>Producto ' + (idx + 1) + '</b><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
       + '<button type="button" class="field pick sale-pick" data-act="picker" data-which="lineProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>"
-      + '<div class="sale-line-meta">' + (line.product ? linePhoto(line.product) : '<span class="ava">?</span>') + '<small>' + esc(hint) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
-      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="decimal" value="' + esc(line.qty || "1") + '"></label>'
-      + '<label class="field"><span>Precio venta</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="decimal" value="' + esc(line.unitPrice || "") + '"></label></div>'
-      + '<div class="kv"><span>Total línea</span><strong>' + money(parseMoney(line.total)) + "</strong></div></article>";
+      + meta
+      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
+      + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
+      + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div></article>";
   }
   function statementRows(clientName) {
     var rows = db.sales.filter(function (s) {
@@ -2946,6 +2959,26 @@
       render();
       return;
     }
+    if (act === "sale-qty") {
+      if (!draft || draft.kind !== "venta") return;
+      var idxQty = Number(t.dataset.line);
+      var dirQty = Number(t.dataset.dir) || 0;
+      var linesQty = saleLines();
+      var lineQty = linesQty[idxQty];
+      if (!lineQty) return;
+      var nextQty = Math.max(1, (parseMoney(lineQty.qty) || 1) + dirQty);
+      if (lineQty.product) {
+        var leftQty = lineStockRemaining(lineQty.product, idxQty);
+        if (nextQty > leftQty) {
+          nextQty = Math.max(1, leftQty);
+          toast("Solo hay " + trimNum(leftQty) + " en stock.");
+        }
+      }
+      lineQty.qty = String(nextQty);
+      syncSaleLine(lineQty, idxQty);
+      render();
+      return;
+    }
     if (act === "sale-line-remove") {
       if (!draft || draft.kind !== "venta") return;
       var idxDrop = Number(t.dataset.line);
@@ -3359,8 +3392,23 @@
       var idx = Number(e.target.dataset.saleLine);
       var lines = saleLines();
       if (lines[idx]) {
-        lines[idx][e.target.dataset.lineField] = e.target.value;
+        var fieldName = e.target.dataset.lineField;
+        if (fieldName === "unitPrice") {
+          var digits = String(e.target.value || "").replace(/\D/g, "");
+          lines[idx].unitPrice = digits ? String(Number(digits)) : "";
+          var shown = digits ? formatThousands(Number(digits)) : "";
+          if (e.target.value !== shown) e.target.value = shown;
+        } else if (fieldName === "qty") {
+          var qDigits = String(e.target.value || "").replace(/\D/g, "");
+          lines[idx].qty = qDigits ? String(Math.max(1, Number(qDigits))) : "1";
+          if (e.target.value !== lines[idx].qty) e.target.value = lines[idx].qty;
+        } else {
+          lines[idx][fieldName] = e.target.value;
+        }
         syncSaleLine(lines[idx], idx);
+        if (fieldName === "qty" && e.target.value !== lines[idx].qty) e.target.value = lines[idx].qty;
+        var totalEl = document.querySelector('[data-line-total="' + idx + '"]');
+        if (totalEl) totalEl.textContent = money(parseMoney(lines[idx].total));
         var previewSale = document.querySelector(".preview");
         if (previewSale) {
           var sums = saleTotals();

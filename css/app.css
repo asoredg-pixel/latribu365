@@ -210,9 +210,71 @@ button { cursor: pointer; }
 textarea.input { min-height: 90px; resize: vertical; }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; font-size: .86rem; font-weight: 700; margin-bottom: 6px; }
-.pick { width: 100%; text-align: left; background: #fff; }
+.pick,
+button.field.pick {
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  min-height: 48px;
+  box-sizing: border-box;
+  appearance: none;
+  -webkit-appearance: none;
+}
 .pick strong { display: block; font-weight: 650; }
 .pick strong.ph { color: var(--muted); font-weight: 500; }
+.money-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  min-height: 48px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+.money-field .money-prefix {
+  font-weight: 750;
+  color: #1a2332;
+  flex: 0 0 auto;
+}
+.money-field .input {
+  border: 0;
+  border-radius: 0;
+  min-height: 46px;
+  padding-left: 0;
+  padding-right: 0;
+  background: transparent;
+}
+.qty-stepper {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  gap: 6px;
+  align-items: center;
+}
+.qty-stepper .qty-btn {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: #1a2332;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.qty-stepper .input {
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 6px;
+}
 
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .chip {
