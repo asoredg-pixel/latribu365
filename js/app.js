@@ -285,6 +285,8 @@
     db.personal = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
     db.personal.movements = db.personal.movements || [];
     db.cashMoves = db.cashMoves || [];
+    db.cashWallets = db.cashWallets || [];
+    db.incomeOrigins = db.incomeOrigins || [];
     db.checkins = db.checkins || {};
     if (!db.settings.owner) db.settings.owner = "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
@@ -1134,20 +1136,29 @@
     var shown = draft[name] ? formatThousands(parseMoney(draft[name])) : "";
     return '<label class="field"><span>' + esc(label) + '</span><div class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-field="' + esc(name) + '" inputmode="numeric" value="' + esc(shown) + '" placeholder="' + esc(placeholder || "0") + '"></div></label>';
   }
+  function walletBalance(name) {
+    var s = snap();
+    var ch = L.cashChannel(name) || name;
+    if (s.wallets && Object.prototype.hasOwnProperty.call(s.wallets, ch)) return L.num(s.wallets[ch]);
+    if (ch === "Efectivo") return s.efectivo;
+    if (ch === "Cuenta bancaria") return s.bank;
+    return 0;
+  }
   function cashShortMessage() {
     if (!draft || (draft.kind !== "sacar" && draft.kind !== "traslado")) return "";
     var amt = parseMoney(draft.amount);
     if (!(amt > 0)) return "";
-    var s = snap();
     var from = L.cashChannel(draft.from) || "Efectivo";
-    var have = from === "Cuenta bancaria" ? s.bank : s.efectivo;
+    var have = walletBalance(from);
     if (amt <= have + 0.01) return "";
-    var other = from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
-    var otherHave = from === "Efectivo" ? s.bank : s.efectivo;
-    if (otherHave >= amt - 0.01) {
-      return from + " no tiene " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + other + ".";
+    var alt = L.walletNames(db).filter(function (n) {
+      return n !== from && walletBalance(n) >= amt - 0.01;
+    });
+    if (alt.length) {
+      return from + " no tiene " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + alt[0] + ".";
     }
-    return "Ninguna fuente alcanza para sacar " + money(amt) + ". Efectivo: " + money(s.efectivo) + " · Cuenta bancaria: " + money(s.bank) + ".";
+    var bits = L.walletNames(db).map(function (n) { return n + ": " + money(walletBalance(n)); });
+    return "Ninguna fuente alcanza para sacar " + money(amt) + ". " + bits.join(" · ") + ".";
   }
   function updateCashShortNote() {
     var msg = cashShortMessage();
@@ -1164,16 +1175,26 @@
     }
     if (btn) btn.disabled = !!msg;
   }
-  function cashSourceChoices(fieldName) {
-    var s = snap();
+  function cashSourceChoices(fieldName, opts) {
     var selected = draft[fieldName] || "Efectivo";
-    var opts = [
-      { id: "Efectivo", bal: s.efectivo },
-      { id: "Cuenta bancaria", bal: s.bank },
-    ];
-    return '<div class="choices cash-pick">' + opts.map(function (o) {
-      return '<button type="button" class="chip cash-chip ' + (selected === o.id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(o.id) + '"><b>' + esc(o.id) + "</b><small>" + money(o.bal) + "</small></button>";
+    var names = L.walletNames(db);
+    var extra = (opts && opts.extra) || [];
+    var all = names.concat(extra.filter(function (x) { return names.indexOf(x) < 0; }));
+    var html = '<div class="choices cash-pick">' + all.map(function (id) {
+      var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
+      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '"><b>' + esc(id) + "</b>" + balBit + "</button>";
     }).join("") + "</div>";
+    return html;
+  }
+  function incomeOriginChoices() {
+    var selected = draft.origin || "Recurso propio";
+    var opts = ["Deuda", "Recurso propio"].concat((db.incomeOrigins || []).map(function (o) { return o.name; }).filter(Boolean));
+    var chips = opts.map(function (o) {
+      return '<button type="button" class="chip ' + (selected === o ? "on" : "") + '" data-act="choice" data-name="origin" data-value="' + esc(o) + '">' + esc(o) + "</button>";
+    }).join("");
+    return '<div class="choices compact">' + chips
+      + '<button type="button" class="chip add-chip" data-act="create-base" data-kind="origen-ingreso">+ Origen</button>'
+      + "</div>";
   }
   function marketSourceFor(countryId) {
     var sources = {
@@ -1214,6 +1235,7 @@
       chat: '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>',
       withdraw: '<path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
       swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
+      deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
@@ -1283,7 +1305,7 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", ingresar: "Ingresar dinero", "caja-fuente": "Nueva fuente de caja", "origen-ingreso": "Origen de ingreso", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
       picker: "Elegir",
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
@@ -1402,6 +1424,7 @@
         + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><b>Pago</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="sacar"><span class="biz-ico out">' + icon("withdraw") + "</span><b>Sacar</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="ingresar"><span class="biz-ico in">' + icon("deposit") + "</span><b>Ingresar</b></button>"
         + "</div>"
       : "";
     var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
@@ -1429,6 +1452,8 @@
     (db.cashMoves || []).forEach(function (m) {
       if (m.kind === "traslado") {
         rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Entre cuentas de la caja", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id, legacy: false });
+      } else if (m.kind === "ingresar") {
+        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id, legacy: false });
       } else {
         rows.push({ date: m.date, kind: "Sacar", title: "Salida de caja", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false });
       }
@@ -1453,6 +1478,8 @@
     (db.cashMoves || []).forEach(function (m) {
       if (m.kind === "traslado") {
         rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Movimiento interno", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id });
+      } else if (m.kind === "ingresar") {
+        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id });
       } else {
         rows.push({ date: m.date, kind: "Sacar", title: "Uso personal u otro", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id });
       }
@@ -1495,18 +1522,19 @@
     var sources = (db.sources || []).map(function (f) {
       return '<div class="kv"><span>' + esc(f.name) + "</span><strong>" + money(f.amount) + "</strong></div>";
     }).join("");
+    var walletCards = L.walletNames(db).map(function (n) {
+      return '<div><small>' + esc(n) + "</small><strong>" + money(walletBalance(n)) + "</strong></div>";
+    }).join("");
     return '<section class="screen">'
       + '<article class="cash-hero">'
       + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
-      + '<div class="cash-split">'
-      + '<div><small>En efectivo</small><strong>' + money(s.efectivo) + "</strong></div>"
-      + '<div><small>En cuenta bancaria</small><strong>' + money(s.bank) + "</strong></div>"
-      + "</div>"
+      + '<div class="cash-split">' + walletCards + "</div>"
+      + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
       + '<div class="cash-actions">'
+      + '<button type="button" class="btn ghost" data-act="form" data-kind="ingresar">' + icon("deposit") + " Ingresar</button>"
       + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado">' + icon("swap") + " Trasladar</button>"
       + '<button type="button" class="btn ghost" data-act="form" data-kind="sacar">' + icon("withdraw") + " Sacar</button>"
       + "</div>"
-      + '<p class="help">Trasladar mueve entre efectivo y cuenta. Sacar baja la caja (uso personal u otros gastos).</p>'
       + "</article>"
       + '<div class="stat-grid"><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Hogar debe</span><b>' + money(s.houseDue) + "</b></article></div>"
       + '<section class="card list-card"><h3>Movimientos de caja</h3>'
@@ -1933,6 +1961,8 @@
       paidWith: "Cuenta bancaria",
       from: "Efectivo",
       to: "Cuenta bancaria",
+      origin: "Recurso propio",
+      originDetail: "",
       cashKind: "sacar",
       ivaPct: "19",
       who: "Hogar",
@@ -1955,9 +1985,17 @@
     if (kind === "personal" && !d.category) d.category = "Mercado";
     if (kind === "personal" && !d.method) d.method = "Efectivo";
     if (kind === "sacar" && !d.from) d.from = "Efectivo";
+    if (kind === "ingresar") {
+      if (!d.to) d.to = "Cuenta bancaria";
+      if (!d.origin) d.origin = "Recurso propio";
+    }
     if (kind === "traslado") {
       if (!d.from) d.from = "Efectivo";
       if (!d.to) d.to = "Cuenta bancaria";
+    }
+    if ((kind === "pago" || kind === "venta") && !d.method && !d.payMethod) {
+      d.method = "Cuenta bancaria";
+      d.payMethod = "Cuenta bancaria";
     }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
@@ -2007,21 +2045,26 @@
         + '<p class="help">Puedes agregar varios productos. Solo salen con stock y primero los más vendidos.</p>'
         + lineCards
         + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
-        + '<label class="field"><span>Abono o pago recibido ahora</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-field="abono" inputmode="numeric" value="' + esc(draft.abono ? formatThousands(parseMoney(draft.abono)) : "") + '" placeholder="0"></span></label>'
-        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Cuenta bancaria"], "compact")
+        + moneyField("Abono o pago recibido ahora", "abono")
+        + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")
         + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
         + '<div class="preview"><span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p></div>';
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + "</p>";
+      body = field("Fecha", "date", "text")
+        + pickButton("Cliente", "client", "Elegir cliente u Hogar")
+        + moneyField("Monto", "amount")
+        + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("method")
+        + field("Nota", "note", "text", "Ej. abono parcial o pago del producto")
+        + '<p class="help">' + esc(hint) + "</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
       var buyProd = findProduct(draft.product);
       var buyHint = buyProd && buyProd.suggestedPrice
         ? '<p class="help">Referencia Amway: Te sale ' + money(entrepreneurPrice(buyProd.suggestedPrice)) + " · Público " + money(buyProd.suggestedPrice) + ". Escribe lo que realmente pagaste por esta línea.</p>"
         : '<p class="help">Elige un producto ya creado en Productos. Al guardar, esas unidades entran al stock.</p>';
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Cuenta bancaria", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y cuenta bancaria sí.</p></div>';
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith", { extra: ["Dinero de la casa"] }) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Las fuentes de caja sí.</p></div>';
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
@@ -2042,14 +2085,31 @@
         + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal")
         + '<p class="err" id="cash-short"' + (shortSacar ? "" : " hidden") + ">" + esc(shortSacar) + "</p>";
     } else if (kind === "traslado") {
-      if (draft.from === draft.to) draft.to = draft.from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+      if (draft.from === draft.to) {
+        var altTo = L.walletNames(db).filter(function (n) { return n !== draft.from; })[0] || "Cuenta bancaria";
+        draft.to = altTo;
+      }
       var shortMove = cashShortMessage();
       body = field("Fecha", "date", "text")
         + moneyField("Valor a trasladar", "amount")
         + '<span class="field"><span>Desde</span></span>' + cashSourceChoices("from")
-        + '<span class="field"><span>Hacia</span></span>' + choices("to", ["Efectivo", "Cuenta bancaria"], "compact")
+        + '<span class="field"><span>Hacia</span></span>' + cashSourceChoices("to")
         + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco")
         + '<p class="err" id="cash-short"' + (shortMove ? "" : " hidden") + ">" + esc(shortMove) + "</p>";
+    } else if (kind === "ingresar") {
+      body = field("Fecha", "date", "text")
+        + moneyField("Valor a ingresar", "amount")
+        + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("to")
+        + '<span class="field"><span>De dónde proviene el dinero</span></span>' + incomeOriginChoices()
+        + (draft.origin === "Deuda" ? field("A quién se le debe", "originDetail", "text", "Ej. banco, familiar o socio") : "")
+        + field("Nota", "note", "text", "Ej. préstamo, ahorro propio o premio");
+    } else if (kind === "caja-fuente") {
+      body = field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata")
+        + moneyField("Saldo inicial", "amount")
+        + '<p class="help">Se suma a la caja del negocio junto con efectivo y cuenta bancaria.</p>';
+    } else if (kind === "origen-ingreso") {
+      body = field("Nombre del origen", "name", "text", "Ej. premio, reembolso, socio")
+        + '<p class="help">Quedará disponible al ingresar dinero a la caja.</p>';
     } else if (kind === "deuda") {
       body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
     } else if (kind === "fuente") {
@@ -2961,7 +3021,8 @@
   function pullDraft() {
     if (!draft) return;
     document.querySelectorAll("[data-field]").forEach(function (el) {
-      var moneyFieldName = el.dataset.field === "abono" || (el.dataset.field === "amount" && (draft.kind === "sacar" || draft.kind === "traslado"));
+      var moneyKindsPull = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1 };
+      var moneyFieldName = el.dataset.field === "abono" || (el.dataset.field === "amount" && moneyKindsPull[draft.kind]);
       if (moneyFieldName) {
         var digits = String(el.value || "").replace(/\D/g, "");
         draft[el.dataset.field] = digits ? String(Number(digits)) : "";
@@ -3192,6 +3253,45 @@
       if (shortMoveSave) return fail(shortMoveSave);
       db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "traslado", amount: moveAmt, from: fromMove, to: toMove, note: d.note || "", by: person(), legacy: false });
       afterSave("Traslado guardado.");
+    } else if (d.kind === "ingresar") {
+      var inAmt = parseMoney(d.amount);
+      if (!(inAmt > 0)) return fail("Escribe el valor a ingresar.");
+      var toIn = L.cashChannel(d.to) || "Cuenta bancaria";
+      if (!toIn) return fail("Elige a qué fuente de caja llega.");
+      var origin = String(d.origin || "Recurso propio").trim() || "Recurso propio";
+      var originDetail = String(d.originDetail || "").trim();
+      if (origin === "Deuda" && !originDetail) return fail("Escribe a quién se le debe ese dinero.");
+      db.cashMoves.push({
+        id: L.uid("x"), date: d.date, kind: "ingresar", amount: inAmt, from: "", to: toIn,
+        origin: origin, originDetail: originDetail, note: d.note || "", by: person(), legacy: false,
+      });
+      if (origin === "Deuda") {
+        db.debts.push({ id: L.uid("d"), name: originDetail, amount: inAmt, note: "Ingreso a " + toIn + (d.note ? " · " + d.note : ""), paid: false, legacy: false });
+      } else {
+        db.sources.push({ id: L.uid("f"), name: origin + (originDetail ? " · " + originDetail : ""), amount: inAmt, legacy: false });
+      }
+      afterSave("Ingreso a caja guardado.");
+    } else if (d.kind === "caja-fuente") {
+      var walletName = String(d.name || "").trim();
+      if (!walletName) return fail("Escribe el nombre de la fuente.");
+      if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
+        return fail("Esa fuente ya existe. Usa otro nombre.");
+      }
+      if ((db.cashWallets || []).some(function (w) { return String(w.name || "").toLowerCase() === walletName.toLowerCase(); })) {
+        return fail("Ya tienes una fuente con ese nombre.");
+      }
+      db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: parseMoney(d.amount) || 0 });
+      afterSave("Fuente de caja creada.");
+    } else if (d.kind === "origen-ingreso") {
+      var originName = String(d.name || "").trim();
+      if (!originName) return fail("Escribe el nombre del origen.");
+      if (originName === "Deuda" || originName === "Recurso propio") return fail("Ese origen ya existe.");
+      if ((db.incomeOrigins || []).some(function (o) { return String(o.name || "").toLowerCase() === originName.toLowerCase(); })) {
+        return fail("Ya tienes ese origen.");
+      }
+      db.incomeOrigins.push({ id: L.uid("o"), name: originName });
+      draft._savedName = originName;
+      afterSave("Origen agregado.");
     } else if (d.kind === "deuda") {
       if (!d.name) return fail("Escribe a quién le debes.");
       var debtAmt = parseMoney(d.amount);
@@ -3213,13 +3313,14 @@
   function afterSave(msg) {
     var kind = draft.kind;
     var savedName = draft._savedName || "";
-    if (resume && (kind === "producto" || kind === "cliente")) {
+    if (resume && (kind === "producto" || kind === "cliente" || kind === "origen-ingreso")) {
       var backDraft = resume.draft;
       var backStack = resume.stack.slice();
       resume = null;
       draft = backDraft;
       if (kind === "producto") draft.product = savedName;
       if (kind === "cliente") draft.client = savedName;
+      if (kind === "origen-ingreso") draft.origin = savedName;
       if (draft.kind === "venta") fillSaleTotal(false);
       if (backStack.length && backStack[backStack.length - 1].name === "picker") backStack.pop();
       ui.q = "";
@@ -3235,6 +3336,7 @@
     persist();
     if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
+    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado") stack = [{ name: "home" }, { name: "money" }];
     else stack = [{ name: "home" }];
     toast(msg);
     render();
@@ -3810,8 +3912,8 @@
 
   function onInput(e) {
     if (e.target.dataset.field && draft) {
-      var moneyKinds = { abono: true, amount: draft.kind === "sacar" || draft.kind === "traslado" };
-      if (e.target.dataset.field === "abono" || (e.target.dataset.field === "amount" && moneyKinds.amount)) {
+      var moneyKindsAmt = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1 };
+      if (e.target.dataset.field === "abono" || (e.target.dataset.field === "amount" && moneyKindsAmt[draft.kind])) {
         var moneyDigits = String(e.target.value || "").replace(/\D/g, "");
         draft[e.target.dataset.field] = moneyDigits ? String(Number(moneyDigits)) : "";
         var moneyShown = moneyDigits ? formatThousands(Number(moneyDigits)) : "";

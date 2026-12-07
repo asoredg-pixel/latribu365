@@ -382,7 +382,7 @@ button.field.pick {
 }
 .choices.cash-pick {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
 }
 .chip.cash-chip {
@@ -1022,9 +1022,9 @@ button.field.pick {
 }
 .cash-split {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .cash-split div {
   background: rgba(255, 253, 248, .12);
@@ -1042,11 +1042,23 @@ button.field.pick {
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
 }
+.cash-add {
+  width: 100%;
+  margin-bottom: 10px;
+  background: rgba(255, 253, 248, .1) !important;
+  color: #fff !important;
+  border-color: rgba(255, 253, 248, .28) !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.cash-add svg { width: 18px; height: 18px; }
 .cash-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 .cash-actions .btn {
   background: rgba(255, 253, 248, .14);
@@ -1056,9 +1068,17 @@ button.field.pick {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  padding: 10px 8px;
+  font-size: .86rem;
 }
 .cash-actions .btn svg { width: 18px; height: 18px; }
 .cash-hero .help { color: rgba(246, 241, 231, .78); margin: 0; }
+.biz-ico.in { background: #e7f6ec; color: #1c6b45; }
+.chip.add-chip {
+  border-style: dashed;
+  color: var(--teal-2);
+  font-weight: 700;
+}
 .photo-actions { display: flex; gap: 8px; margin: 0 0 8px; }
 .photo-actions .btn { position: relative; flex: 1; width: auto; display: grid; place-items: center; cursor: pointer; text-align: center; overflow: hidden; }
 .photo-actions input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

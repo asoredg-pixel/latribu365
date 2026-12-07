@@ -72,15 +72,25 @@
 
   function cashChannel(name) {
     var n = String(name || "").trim();
-    if (n === "Efectivo") return "Efectivo";
-    if (n === "Nequi" || n === "Cuenta bancaria" || n === "Banco") return "Cuenta bancaria";
-    return "";
+    if (!n) return "";
+    if (n === "Nequi" || n === "Banco") return "Cuenta bancaria";
+    if (n === "Dinero de la casa" || n === "Ajuste") return "";
+    return n;
   }
 
   function cashLabel(name) {
     var ch = cashChannel(name);
     if (ch) return ch;
     return String(name || "");
+  }
+
+  function walletNames(db) {
+    var names = ["Efectivo", "Cuenta bancaria"];
+    ((db && db.cashWallets) || []).forEach(function (w) {
+      var n = String(w.name || "").trim();
+      if (n && names.indexOf(n) < 0) names.push(n);
+    });
+    return names;
   }
 
   function paymentMovesCash(p) {
@@ -302,35 +312,45 @@
     var housePaid = sum(payments.filter(function (p) { return isHouseName(p.client); }), function (p) { return num(p.amount); });
     var houseDue = consumoPay - housePaid;
 
-    var cashIn = { Efectivo: 0, "Cuenta bancaria": 0 };
-    var cashOut = { Efectivo: 0, "Cuenta bancaria": 0 };
+    var wallets = {};
+    walletNames(db).forEach(function (n) { wallets[n] = 0; });
+    wallets.Efectivo = num(settings.openingCash);
+    wallets["Cuenta bancaria"] = num(settings.openingNequi);
+    (db.cashWallets || []).forEach(function (w) {
+      var n = String(w.name || "").trim();
+      if (!n) return;
+      wallets[n] = (wallets[n] || 0) + num(w.opening);
+    });
     payments.forEach(function (p) {
       if (!paymentMovesCash(p)) return;
       var ch = cashChannel(p.method);
-      cashIn[ch] = (cashIn[ch] || 0) + num(p.amount);
+      if (!ch) return;
+      wallets[ch] = (wallets[ch] || 0) + num(p.amount);
     });
     purchases.forEach(function (p) {
       if (!purchaseMovesCash(p)) return;
       var ch = cashChannel(p.paidWith);
-      cashOut[ch] = (cashOut[ch] || 0) + costOfPurchase(p);
+      if (!ch) return;
+      wallets[ch] = (wallets[ch] || 0) - costOfPurchase(p);
     });
-    var efectivo = num(settings.openingCash) + cashIn.Efectivo - cashOut.Efectivo;
-    var nequi = num(settings.openingNequi) + cashIn["Cuenta bancaria"] - cashOut["Cuenta bancaria"];
     (db.cashMoves || []).forEach(function (m) {
       var amt = num(m.amount);
       if (!(amt > 0)) return;
       var from = cashChannel(m.from);
       var to = cashChannel(m.to);
       if (m.kind === "traslado") {
-        if (from === "Efectivo") efectivo -= amt;
-        else if (from === "Cuenta bancaria") nequi -= amt;
-        if (to === "Efectivo") efectivo += amt;
-        else if (to === "Cuenta bancaria") nequi += amt;
+        if (from) wallets[from] = (wallets[from] || 0) - amt;
+        if (to) wallets[to] = (wallets[to] || 0) + amt;
       } else if (m.kind === "sacar") {
-        if (from === "Efectivo") efectivo -= amt;
-        else if (from === "Cuenta bancaria") nequi -= amt;
+        if (from) wallets[from] = (wallets[from] || 0) - amt;
+      } else if (m.kind === "ingresar") {
+        if (to) wallets[to] = (wallets[to] || 0) + amt;
       }
     });
+    var efectivo = wallets.Efectivo || 0;
+    var nequi = wallets["Cuenta bancaria"] || 0;
+    var cashTotal = 0;
+    Object.keys(wallets).forEach(function (k) { cashTotal += num(wallets[k]); });
 
     var items = inventory(db);
     var stockValue = sum(items, function (i) { return i.stockValue; });
@@ -355,7 +375,7 @@
 
     var debts = (db.debts || []).filter(function (d) { return !d.paid && num(d.amount) > 0; });
     var debtTotal = sum(debts, function (d) { return num(d.amount); });
-    var coverageBase = efectivo + nequi + receivable;
+    var coverageBase = cashTotal + receivable;
     var coverage = debtTotal > 0 ? coverageBase / debtTotal : 0;
 
     return {
@@ -376,7 +396,8 @@
       efectivo: efectivo,
       nequi: nequi,
       bank: nequi,
-      cash: efectivo + nequi,
+      wallets: wallets,
+      cash: cashTotal,
       where: where,
       whereTotal: whereTotal,
       control: whereTotal - investment,
@@ -493,5 +514,6 @@
     purchaseMovesCash: purchaseMovesCash,
     cashChannel: cashChannel,
     cashLabel: cashLabel,
+    walletNames: walletNames,
   };
 });
