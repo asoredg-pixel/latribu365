@@ -13,9 +13,9 @@ Al finalizar cambios en la app (no solo cuando el usuario lo pida):
 4. No dejar cambios locales sin publicar si el objetivo es verlos en la web.
 5. No commitear `seed.js` ni `state.json`.
 
-# Preview local: NUNCA pedir Run al usuario
+# Preview: NUNCA pedir Run ni dejar terminal colgada
 
-- No digas “ dale Run”, “abre el servidor” ni esperes un clic del usuario para probar.
-- Al editar UI/PWA, arranca solo el servidor local (p. ej. `http://localhost:5173`) si no está corriendo.
-- Abre o recarga la app en el navegador integrado/herramientas disponibles.
-- Si el servidor ya corre, reutilízalo; no dejes procesos colgados innecesarios al cerrar la sesión.
+- No digas “dale Run” ni esperes un clic del usuario para probar.
+- **No** dejes un servidor HTTP en background en la terminal del agente: provoca “Waiting for terminal” y se queda pegado.
+- Para ver cambios: `git push origin main` y abrir/recargar `https://asoredg-pixel.github.io/latribu365/` (PC/celular).
+- Solo usa servidor local si el usuario lo pide explícitamente; al terminar, deténlo en el mismo turno.
