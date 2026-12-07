@@ -1,14 +1,21 @@
 ---
-description: Al terminar cada edición, commit en español y push a main
+description: Al terminar cada edición, preview local automático, commit y push a main
 alwaysApply: true
 ---
 
-# Git al cerrar cada edición
+# Cierre automático de cada edición
 
 Al finalizar cambios en la app (no solo cuando el usuario lo pida):
 
-1. Subir ?v= en index.html y CACHE en sw.js juntos si hubo cambio de assets/JS/CSS.
-2. Commit en español UTF-8 no-BOM vía archivo + git commit --trailer "Co-authored-by: Cursor <cursoragent@cursor.com>" -F (sin tocar git config).
-3. Siempre git push origin main al final de la edición para GitHub Pages / celular.
+1. Subir `?v=` en `index.html` y `CACHE` en `sw.js` juntos si hubo cambio de assets/JS/CSS.
+2. Commit en español UTF-8 no-BOM vía archivo + `git commit -F` (sin tocar git config).
+3. Siempre `git push origin main` al final de la edición para GitHub Pages / celular.
 4. No dejar cambios locales sin publicar si el objetivo es verlos en la web.
-5. No commitear seed.js ni state.json.
+5. No commitear `seed.js` ni `state.json`.
+
+# Preview local: NUNCA pedir Run al usuario
+
+- No digas “ dale Run”, “abre el servidor” ni esperes un clic del usuario para probar.
+- Al editar UI/PWA, arranca solo el servidor local (p. ej. `http://localhost:5173`) si no está corriendo.
+- Abre o recarga la app en el navegador integrado/herramientas disponibles.
+- Si el servidor ya corre, reutilízalo; no dejes procesos colgados innecesarios al cerrar la sesión.
