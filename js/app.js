@@ -2121,7 +2121,7 @@
         + moneyField("Abono o pago recibido ahora", "abono")
         + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")
         + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
-        + '<div class="preview"><span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p></div>';
+        + '<div class="preview"><div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div></div>';
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
@@ -4102,7 +4102,7 @@
         var previewSale = document.querySelector(".preview");
         if (previewSale) {
           var sums = saleTotals();
-          previewSale.innerHTML = '<span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p>';
+          previewSale.innerHTML = '<div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>';
         }
       }
     }
