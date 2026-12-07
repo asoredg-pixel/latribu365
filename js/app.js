@@ -284,6 +284,7 @@
     db.sources = db.sources || [];
     db.personal = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
     db.personal.movements = db.personal.movements || [];
+    db.cashMoves = db.cashMoves || [];
     db.checkins = db.checkins || {};
     if (!db.settings.owner) db.settings.owner = "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
@@ -1161,6 +1162,8 @@
       menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
       check: '<path d="M5 12.5 10 17.5 19 7"/>',
       chat: '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>',
+      withdraw: '<path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
+      swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
     };
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
@@ -1230,7 +1233,7 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
       picker: "Elegir",
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
@@ -1331,7 +1334,7 @@
       listTitle = "Últimos pagos";
       var pays = db.payments.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
       rows = pays.map(function (p) {
-        return '<button type="button" class="row" data-act="open-move" data-bucket="payments" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(clientLabel(p.client)) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.method) + (p.note ? " · " + esc(p.note) : "") + '</span></span><span class="amt in">' + money(p.amount) + "</span></button>";
+        return '<button type="button" class="row" data-act="open-move" data-bucket="payments" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(clientLabel(p.client)) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(L.cashLabel(p.method)) + (p.note ? " · " + esc(p.note) : "") + '</span></span><span class="amt in">' + money(p.amount) + "</span></button>";
       }).join("") || '<p class="help">Todavía no hay pagos. La mayoría se fía: anota la venta y luego el abono aquí.</p>';
     } else {
       listTitle = "Últimas compras";
@@ -1348,6 +1351,7 @@
         + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><b>Venta</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><b>Pago</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="sacar"><span class="biz-ico out">' + icon("withdraw") + "</span><b>Sacar</b></button>"
         + "</div>"
       : "";
     var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
@@ -1364,16 +1368,44 @@
       rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy });
     });
     db.payments.forEach(function (p) {
-      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: p.method + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy });
+      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy });
     });
     db.purchases.forEach(function (p) {
-      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty, amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
+      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
     });
     db.consumption.forEach(function (c) {
       rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy });
     });
+    (db.cashMoves || []).forEach(function (m) {
+      if (m.kind === "traslado") {
+        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Entre cuentas de la caja", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id, legacy: false });
+      } else {
+        rows.push({ date: m.date, kind: "Sacar", title: "Salida de caja", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false });
+      }
+    });
     (db.personal.movements || []).forEach(function (m) {
-      rows.push({ date: m.date, kind: m.kind === "ingreso" ? "Ingreso personal" : "Gasto personal", title: m.category || "Personal", detail: m.method + (m.note ? " · " + m.note : ""), amount: m.amount, sign: m.kind === "ingreso" ? "in" : "out", bucket: "personal", id: m.id, legacy: false });
+      rows.push({ date: m.date, kind: m.kind === "ingreso" ? "Ingreso personal" : "Gasto personal", title: m.category || "Personal", detail: L.cashLabel(m.method) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: m.kind === "ingreso" ? "in" : "out", bucket: "personal", id: m.id, legacy: false });
+    });
+    rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+    return rows;
+  }
+
+  function cashLedger() {
+    var rows = [];
+    (db.payments || []).forEach(function (p) {
+      if (!L.paymentMovesCash(p)) return;
+      rows.push({ date: p.date, kind: "Pago", title: clientLabel(p.client), detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id });
+    });
+    (db.purchases || []).forEach(function (p) {
+      if (!L.purchaseMovesCash(p)) return;
+      rows.push({ date: p.date, kind: "Compra", title: p.product, detail: L.cashLabel(p.paidWith) + (p.document ? " · " + p.document : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id });
+    });
+    (db.cashMoves || []).forEach(function (m) {
+      if (m.kind === "traslado") {
+        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Movimiento interno", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id });
+      } else {
+        rows.push({ date: m.date, kind: "Sacar", title: "Uso personal u otro", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id });
+      }
     });
     rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
     return rows;
@@ -1385,7 +1417,7 @@
 
   function viewHistory() {
     var filter = ui.histFilter || "Todo";
-    var filters = ["Todo", "Ventas", "Pagos", "Compras", "Consumo", "Personal"];
+    var filters = ["Todo", "Ventas", "Pagos", "Compras", "Caja", "Consumo", "Personal"];
     var map = { Ventas: "Venta", Pagos: "Pago", Compras: "Compra", Consumo: "Consumo", Personal: "personal" };
     var chips = filters.map(function (f) {
       return '<button type="button" class="chip ' + (f === filter ? "on" : "") + '" data-act="histfilter" data-value="' + f + '">' + f + "</button>";
@@ -1395,6 +1427,7 @@
       if (filter === "Personal") return m.kind.indexOf("personal") >= 0;
       if (filter === "Pagos") return m.kind === "Pago";
       if (filter === "Compras") return m.bucket === "purchases";
+      if (filter === "Caja") return m.bucket === "cashMoves";
       return m.kind === map[filter];
     });
     return '<section class="screen plain"><div class="filters">' + chips + '</div><section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section></section>";
@@ -1403,13 +1436,45 @@
   function viewMoney() {
     var s = snap();
     var p = s.personal;
+    var ledger = cashLedger().slice(0, 40).map(function (m) {
+      return '<button type="button" class="row" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + (m.sign === "out" ? "−" : (m.sign === "in" ? "+" : "")) + money(m.amount) + "</span></button>";
+    }).join("");
     var debts = (db.debts || []).map(function (d) {
       return '<div class="row"><span><span class="t">' + esc(d.name) + '</span><span class="d">' + esc(d.note || "") + (d.paid ? " · pagada" : "") + '</span></span><span><span class="amt">' + money(d.amount) + '</span>' + (d.paid ? "" : ' <button type="button" class="chip" data-act="paid-debt" data-id="' + esc(d.id) + '">Ya pagué</button>') + "</span></div>";
     }).join("");
     var sources = (db.sources || []).map(function (f) {
       return '<div class="kv"><span>' + esc(f.name) + "</span><strong>" + money(f.amount) + "</strong></div>";
     }).join("");
-    return '<section class="screen"><div class="stat-grid"><article class="stat wide"><span>Caja del negocio</span><b>' + money(s.cash) + "</b><small>Nequi " + money(s.nequi) + " · Efectivo " + money(s.efectivo) + '</small></article><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Hogar debe</span><b>' + money(s.houseDue) + "</b></article></div><section class=\"card\"><h3>Dinero personal</h3><div class=\"kv\"><span>Efectivo</span><strong>" + money(p.cash) + "</strong></div><div class=\"kv\"><span>Nequi personal</span><strong>" + money(p.nequi) + "</strong></div><div class=\"kv\"><span>Banco</span><strong>" + money(p.bank) + "</strong></div><p class=\"help\">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p><button class=\"btn primary\" data-act=\"form\" data-kind=\"personal\">Anotar gasto o ingreso</button></section><section class=\"card list-card\"><h3>Deudas</h3>" + (debts || '<p class="help">No hay deudas anotadas.</p>') + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p><button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section><section class="card"><h3>De dónde salió la inversión</h3>' + sources + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section><section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button><button class="more" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button><button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
+    return '<section class="screen">'
+      + '<article class="cash-hero">'
+      + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
+      + '<div class="cash-split">'
+      + '<div><small>En efectivo</small><strong>' + money(s.efectivo) + "</strong></div>"
+      + '<div><small>En cuenta bancaria</small><strong>' + money(s.bank) + "</strong></div>"
+      + "</div>"
+      + '<div class="cash-actions">'
+      + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado">' + icon("swap") + " Trasladar</button>"
+      + '<button type="button" class="btn ghost" data-act="form" data-kind="sacar">' + icon("withdraw") + " Sacar</button>"
+      + "</div>"
+      + '<p class="help">Trasladar mueve entre efectivo y cuenta. Sacar baja la caja (uso personal u otros gastos).</p>'
+      + "</article>"
+      + '<div class="stat-grid"><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Hogar debe</span><b>' + money(s.houseDue) + "</b></article></div>"
+      + '<section class="card list-card"><h3>Movimientos de caja</h3>'
+      + (ledger || '<p class="help">Aquí aparecen pagos, compras pagadas con caja, traslados y retiros.</p>')
+      + "</section>"
+      + '<section class="card"><h3>Dinero personal</h3>'
+      + '<div class="kv"><span>Efectivo</span><strong>' + money(p.cash) + "</strong></div>"
+      + '<div class="kv"><span>Cuenta bancaria</span><strong>' + money(p.bank) + "</strong></div>"
+      + '<p class="help">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p>'
+      + '<button class="btn primary" data-act="form" data-kind="personal">Anotar gasto o ingreso</button></section>'
+      + '<section class="card list-card"><h3>Deudas</h3>' + (debts || '<p class="help">No hay deudas anotadas.</p>')
+      + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p>'
+      + '<button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section>'
+      + '<section class="card"><h3>De dónde salió la inversión</h3>' + sources
+      + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section>'
+      + '<section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button>'
+      + '<button class="more" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button>'
+      + '<button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
   }
 
   function viewInventory() {
@@ -1644,7 +1709,7 @@
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
     }).join("");
     var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
-      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
+      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(L.cashLabel(x.method)) + "</span><strong>" + money(x.amount) + "</strong></div>";
     }).join("");
     var open = ui.clientOpen || {};
     var datos = '<details class="fold card" data-fold="datos"' + (open.datos ? " open" : "") + '><summary>Datos del cliente</summary><div class="fold-body">'
@@ -1802,7 +1867,7 @@
       ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
       : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
     var session = "";
-    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Nequi inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Nequi</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingNequi || 0) + "\"></label><label class=\"field\"><span>Banco</span><input class=\"input\" id=\"pBank\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingBank || 0) + "\"></label><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
+    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Cuenta bancaria inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Cuenta bancaria</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc((db.personal.openingNequi || 0) + (db.personal.openingBank || 0)) + "\"></label><input type=\"hidden\" id=\"pBank\" value=\"0\"><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
   }
 
   function defaultDraft(kind, preset) {
@@ -1811,11 +1876,14 @@
       date: L.todayISO(),
       qty: "1",
       abono: "",
-      payMethod: "Nequi",
-      method: "Nequi",
+      payMethod: "Cuenta bancaria",
+      method: "Cuenta bancaria",
       type: "Producto",
       arrival: "Recibida",
-      paidWith: "Nequi",
+      paidWith: "Cuenta bancaria",
+      from: "Efectivo",
+      to: "Cuenta bancaria",
+      cashKind: "sacar",
       ivaPct: "19",
       who: "Hogar",
       personalKind: "Gasto",
@@ -1835,6 +1903,12 @@
     };
     if (preset) Object.assign(d, preset);
     if (kind === "personal" && !d.category) d.category = "Mercado";
+    if (kind === "personal" && !d.method) d.method = "Efectivo";
+    if (kind === "sacar" && !d.from) d.from = "Efectivo";
+    if (kind === "traslado") {
+      if (!d.from) d.from = "Efectivo";
+      if (!d.to) d.to = "Cuenta bancaria";
+    }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
       var prod0 = findProduct(d.product);
@@ -1884,20 +1958,20 @@
         + lineCards
         + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
         + '<label class="field"><span>Abono o pago recibido ahora</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-field="abono" inputmode="numeric" value="' + esc(draft.abono ? formatThousands(parseMoney(draft.abono)) : "") + '" placeholder="0"></span></label>'
-        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Nequi"], "compact")
+        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Cuenta bancaria"], "compact")
         + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
         + '<div class="preview"><span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p></div>';
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi"], "compact") + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + "</p>";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + "</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
       var buyProd = findProduct(draft.product);
       var buyHint = buyProd && buyProd.suggestedPrice
         ? '<p class="help">Referencia Amway: Te sale ' + money(entrepreneurPrice(buyProd.suggestedPrice)) + " · Público " + money(buyProd.suggestedPrice) + ". Escribe lo que realmente pagaste por esta línea.</p>"
         : '<p class="help">Elige un producto ya creado en Productos. Al guardar, esas unidades entran al stock.</p>';
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Nequi", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y Nequi sí.</p></div>';
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + choices("paidWith", ["Cuenta bancaria", "Efectivo", "Dinero de la casa"]) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Efectivo y cuenta bancaria sí.</p></div>';
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
@@ -1909,7 +1983,24 @@
         : "";
       body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">Hogar quedará debiendo</span><b>' + money(owe) + "</b></div>";
     } else if (kind === "personal") {
-      body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Nequi", "Banco"]) + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
+      body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
+    } else if (kind === "sacar") {
+      var sacarSnap = snap();
+      var fromBal = draft.from === "Cuenta bancaria" ? sacarSnap.bank : sacarSnap.efectivo;
+      body = field("Fecha", "date", "text")
+        + field("Valor a sacar", "amount", "decimal")
+        + '<span class="field"><span>De qué fuente</span></span>' + choices("from", ["Efectivo", "Cuenta bancaria"], "compact")
+        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal")
+        + '<div class="preview"><span class="help">Disponible en ' + esc(draft.from || "Efectivo") + '</span><b>' + money(fromBal) + '</b><p class="help">Esto baja la caja del negocio. Sirve para uso personal u otros gastos.</p></div>';
+    } else if (kind === "traslado") {
+      var moveSnap = snap();
+      if (draft.from === draft.to) draft.to = draft.from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+      body = field("Fecha", "date", "text")
+        + field("Valor a trasladar", "amount", "decimal")
+        + '<span class="field"><span>Desde</span></span>' + choices("from", ["Efectivo", "Cuenta bancaria"], "compact")
+        + '<span class="field"><span>Hacia</span></span>' + choices("to", ["Efectivo", "Cuenta bancaria"], "compact")
+        + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco")
+        + '<div class="preview"><span class="help">Efectivo ' + money(moveSnap.efectivo) + " · Cuenta " + money(moveSnap.bank) + '</span><p class="help">No cambia el total de la caja: solo mueve entre efectivo y cuenta bancaria.</p></div>';
     } else if (kind === "deuda") {
       body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
     } else if (kind === "fuente") {
@@ -2970,7 +3061,7 @@
           date: d.date,
           client: d.client,
           amount: paid,
-          method: d.payMethod || "Nequi",
+          method: L.cashLabel(d.payMethod) || "Cuenta bancaria",
           note: "Abono registrado con la venta",
           by: person(),
           legacy: false,
@@ -2983,7 +3074,7 @@
       var amount = parseMoney(d.amount);
       if (!(amount > 0)) return fail("Escribe el monto.");
       ensureClient(d.client);
-      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: d.method || "Nequi", note: d.note || "", by: person(), legacy: false });
+      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method) || "Cuenta bancaria", note: d.note || "", by: person(), legacy: false });
       afterSave("Pago guardado.");
     } else if (d.kind === "compra") {
       if (!d.product) return fail("Elige o escribe el producto.");
@@ -2991,10 +3082,11 @@
       var line = parseMoney(d.lineNoTax);
       if (!(q2 > 0) || !Number.isFinite(line)) return fail("Revisa cantidad y total sin IVA.");
       ensureProduct(d.product);
+      var paidWith = d.paidWith === "Dinero de la casa" ? "Dinero de la casa" : (L.cashLabel(d.paidWith) || "Cuenta bancaria");
       db.purchases.push({
         id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
         qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
-        paidWith: d.paidWith || "Nequi", arrival: "Recibida", by: person(), legacy: false,
+        paidWith: paidWith, arrival: "Recibida", by: person(), legacy: false,
       });
       afterSave("Compra guardada.");
     } else if (d.kind === "consumo") {
@@ -3016,8 +3108,28 @@
     } else if (d.kind === "personal") {
       var amt = parseMoney(d.amount);
       if (!(amt > 0)) return fail("Escribe el valor.");
-      db.personal.movements.push({ id: L.uid("m"), date: d.date, kind: d.personalKind === "Ingreso" ? "ingreso" : "gasto", amount: amt, method: d.method || "Efectivo", category: d.category || "Otro", note: d.note || "", by: person() });
+      db.personal.movements.push({ id: L.uid("m"), date: d.date, kind: d.personalKind === "Ingreso" ? "ingreso" : "gasto", amount: amt, method: L.cashLabel(d.method) || "Efectivo", category: d.category || "Otro", note: d.note || "", by: person() });
       afterSave("Listo. Quedó en el dinero de la casa.");
+    } else if (d.kind === "sacar") {
+      var outAmt = parseMoney(d.amount);
+      if (!(outAmt > 0)) return fail("Escribe el valor a sacar.");
+      var fromCh = L.cashChannel(d.from) || "Efectivo";
+      var balNow = snap();
+      var available = fromCh === "Cuenta bancaria" ? balNow.bank : balNow.efectivo;
+      if (outAmt > available + 0.01) return fail("No hay suficiente en " + fromCh.toLowerCase() + ". Solo hay " + money(available) + ".");
+      db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "", note: d.note || "", by: person(), legacy: false });
+      afterSave("Salida de caja anotada.");
+    } else if (d.kind === "traslado") {
+      var moveAmt = parseMoney(d.amount);
+      if (!(moveAmt > 0)) return fail("Escribe el valor a trasladar.");
+      var fromMove = L.cashChannel(d.from) || "Efectivo";
+      var toMove = L.cashChannel(d.to) || "Cuenta bancaria";
+      if (fromMove === toMove) return fail("Elige dos fuentes distintas.");
+      var balMove = snap();
+      var have = fromMove === "Cuenta bancaria" ? balMove.bank : balMove.efectivo;
+      if (moveAmt > have + 0.01) return fail("No hay suficiente en " + fromMove.toLowerCase() + ". Solo hay " + money(have) + ".");
+      db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "traslado", amount: moveAmt, from: fromMove, to: toMove, note: d.note || "", by: person(), legacy: false });
+      afterSave("Traslado guardado.");
     } else if (d.kind === "deuda") {
       if (!d.name) return fail("Escribe a quién le debes.");
       var debtAmt = parseMoney(d.amount);
@@ -3245,6 +3357,12 @@
       draft[t.dataset.name] = t.dataset.value;
       if (t.dataset.name === "type" && !draft.ivaTouched) {
         draft.ivaPct = t.dataset.value === "Producto" ? "19" : "0";
+      }
+      if (draft.kind === "traslado" && t.dataset.name === "from") {
+        draft.to = t.dataset.value === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+      }
+      if (draft.kind === "traslado" && t.dataset.name === "to" && draft.from === t.dataset.value) {
+        draft.from = t.dataset.value === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
       }
       render();
       return;
@@ -3525,7 +3643,8 @@
       st.openingNequi = parseMoney(document.getElementById("openingNequi").value);
       db.personal.openingCash = parseMoney(document.getElementById("pCash").value);
       db.personal.openingNequi = parseMoney(document.getElementById("pNequi").value);
-      db.personal.openingBank = parseMoney(document.getElementById("pBank").value);
+      var pBankEl = document.getElementById("pBank");
+      db.personal.openingBank = pBankEl ? parseMoney(pBankEl.value) : 0;
       persist();
       toast("Ajustes guardados.");
       return;

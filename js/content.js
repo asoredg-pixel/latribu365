@@ -16,8 +16,8 @@
     },
     {
       phrase: "Lo que no está en la caja, no está en el bolsillo.",
-      reading: "Vender se siente bien. Cobrar es lo que paga el mercado, el transporte y la deuda. Antes de celebrar una venta, mira si el dinero ya entró por efectivo o por Nequi, o si quedó por cobrar. Las dos cosas son reales, pero no son lo mismo. Separa también el dinero de la casa y el del negocio. Cuando se mezclan, parece que hay más de lo que hay. Hoy mira tu caja y di en voz alta cuánto es efectivo y cuánto es Nequi.",
-      goal: "Revisar la caja y confirmar que efectivo y Nequi coinciden con lo que tienes.",
+      reading: "Vender se siente bien. Cobrar es lo que paga el mercado, el transporte y la deuda. Antes de celebrar una venta, mira si el dinero ya entró por efectivo o por cuenta bancaria, o si quedó por cobrar. Las dos cosas son reales, pero no son lo mismo. Separa también el dinero de la casa y el del negocio. Cuando se mezclan, parece que hay más de lo que hay. Hoy mira tu caja y di en voz alta cuánto es efectivo y cuánto está en la cuenta.",
+      goal: "Revisar la caja y confirmar que efectivo y cuenta bancaria coinciden con lo que tienes.",
     },
     {
       phrase: "El inventario quieto es dinero dormido.",

@@ -23,6 +23,7 @@ var SEED = {
   debts: [],
   sources: [],
   personal: { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] },
+  cashMoves: [],
   checkins: {},
 };
 if (typeof module !== "undefined" && module.exports) module.exports = SEED;

@@ -70,14 +70,27 @@
     return !isShipping(p) && !isIncoming(p);
   }
 
+  function cashChannel(name) {
+    var n = String(name || "").trim();
+    if (n === "Efectivo") return "Efectivo";
+    if (n === "Nequi" || n === "Cuenta bancaria" || n === "Banco") return "Cuenta bancaria";
+    return "";
+  }
+
+  function cashLabel(name) {
+    var ch = cashChannel(name);
+    if (ch) return ch;
+    return String(name || "");
+  }
+
   function paymentMovesCash(p) {
     if (p.legacy) return false;
-    return p.method === "Efectivo" || p.method === "Nequi";
+    return !!cashChannel(p.method);
   }
 
   function purchaseMovesCash(p) {
     if (p.legacy) return false;
-    return p.paidWith === "Efectivo" || p.paidWith === "Nequi";
+    return !!cashChannel(p.paidWith);
   }
 
   function priority(balance, first, today) {
@@ -256,16 +269,15 @@
   function personalBalances(db) {
     var p = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
     var cash = num(p.openingCash);
-    var nequi = num(p.openingNequi);
-    var bank = num(p.openingBank);
+    var bank = num(p.openingNequi) + num(p.openingBank);
     (p.movements || []).forEach(function (m) {
       var sign = m.kind === "ingreso" ? 1 : -1;
       var amt = sign * num(m.amount);
-      if (m.method === "Efectivo") cash += amt;
-      else if (m.method === "Nequi") nequi += amt;
-      else bank += amt;
+      var ch = cashChannel(m.method);
+      if (ch === "Efectivo") cash += amt;
+      else if (ch === "Cuenta bancaria") bank += amt;
     });
-    return { cash: cash, nequi: nequi, bank: bank, total: cash + nequi + bank };
+    return { cash: cash, bank: bank, nequi: bank, total: cash + bank };
   }
 
   function snapshot(db, today) {
@@ -290,18 +302,35 @@
     var housePaid = sum(payments.filter(function (p) { return isHouseName(p.client); }), function (p) { return num(p.amount); });
     var houseDue = consumoPay - housePaid;
 
-    var cashIn = { Efectivo: 0, Nequi: 0 };
-    var cashOut = { Efectivo: 0, Nequi: 0 };
+    var cashIn = { Efectivo: 0, "Cuenta bancaria": 0 };
+    var cashOut = { Efectivo: 0, "Cuenta bancaria": 0 };
     payments.forEach(function (p) {
       if (!paymentMovesCash(p)) return;
-      cashIn[p.method] = (cashIn[p.method] || 0) + num(p.amount);
+      var ch = cashChannel(p.method);
+      cashIn[ch] = (cashIn[ch] || 0) + num(p.amount);
     });
     purchases.forEach(function (p) {
       if (!purchaseMovesCash(p)) return;
-      cashOut[p.paidWith] = (cashOut[p.paidWith] || 0) + costOfPurchase(p);
+      var ch = cashChannel(p.paidWith);
+      cashOut[ch] = (cashOut[ch] || 0) + costOfPurchase(p);
     });
     var efectivo = num(settings.openingCash) + cashIn.Efectivo - cashOut.Efectivo;
-    var nequi = num(settings.openingNequi) + cashIn.Nequi - cashOut.Nequi;
+    var nequi = num(settings.openingNequi) + cashIn["Cuenta bancaria"] - cashOut["Cuenta bancaria"];
+    (db.cashMoves || []).forEach(function (m) {
+      var amt = num(m.amount);
+      if (!(amt > 0)) return;
+      var from = cashChannel(m.from);
+      var to = cashChannel(m.to);
+      if (m.kind === "traslado") {
+        if (from === "Efectivo") efectivo -= amt;
+        else if (from === "Cuenta bancaria") nequi -= amt;
+        if (to === "Efectivo") efectivo += amt;
+        else if (to === "Cuenta bancaria") nequi += amt;
+      } else if (m.kind === "sacar") {
+        if (from === "Efectivo") efectivo -= amt;
+        else if (from === "Cuenta bancaria") nequi -= amt;
+      }
+    });
 
     var items = inventory(db);
     var stockValue = sum(items, function (i) { return i.stockValue; });
@@ -346,6 +375,7 @@
       houseDue: houseDue,
       efectivo: efectivo,
       nequi: nequi,
+      bank: nequi,
       cash: efectivo + nequi,
       where: where,
       whereTotal: whereTotal,
@@ -461,5 +491,7 @@
     recentDays: recentDays,
     paymentMovesCash: paymentMovesCash,
     purchaseMovesCash: purchaseMovesCash,
+    cashChannel: cashChannel,
+    cashLabel: cashLabel,
   };
 });
