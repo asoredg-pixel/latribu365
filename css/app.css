@@ -502,7 +502,7 @@ button.field.pick {
 }
 .move-pal.sell.on { background: #e7f6ec; }
 .move-pal.buy.on { background: #e7f0ff; }
-.move-pal.in.on { background: #e7f6ec; }
+.move-pal.in.on { background: #fff0d6; }
 .move-pal.out.on { background: #fdecec; }
 .move-pal.all.on { background: #f3efe6; }
 .move-row {
@@ -512,24 +512,15 @@ button.field.pick {
 }
 .move-row.tone-sell { border-left-color: #1c6b45; }
 .move-row.tone-buy { border-left-color: #1d4e89; }
-.move-row.tone-in { border-left-color: #1c6b45; }
+.move-row.tone-in { border-left-color: #c98412; }
 .move-row.tone-out { border-left-color: #8f2d2d; }
 .move-row.tone-swap { border-left-color: #8a5a00; }
-.move-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-}
-.move-dot.sell, .move-dot.in { background: #1c6b45; }
-.move-dot.buy { background: #1d4e89; }
-.move-dot.out { background: #8f2d2d; }
-.move-dot.swap { background: #8a5a00; }
-.move-dot.mute { background: #9aa5b1; }
 .move-hero.tone-sell { box-shadow: inset 0 0 0 2px #cfe9d9; }
 .move-hero.tone-buy { box-shadow: inset 0 0 0 2px #d4e2f7; }
-.move-hero.tone-in { box-shadow: inset 0 0 0 2px #cfe9d9; }
+.move-hero.tone-in { box-shadow: inset 0 0 0 2px #f3e0b8; }
 .move-hero.tone-out { box-shadow: inset 0 0 0 2px #f3d0d0; }
+.amt.in.move-amt-pago,
+.move-row.tone-in .amt.in { color: #8a5a00; }
 
 .nav {
   position: fixed; left: 50%; transform: translateX(-50%);
@@ -1248,7 +1239,7 @@ button.field.pick {
 }
 .cash-actions .btn svg { width: 18px; height: 18px; }
 .cash-hero .help { color: rgba(246, 241, 231, .78); margin: 0; }
-.biz-ico.in { background: #e7f6ec; color: #1c6b45; }
+.biz-ico.in { background: #fff0d6; color: #8a5a00; }
 .chip.add-chip {
   border-style: dashed;
   color: var(--teal-2);

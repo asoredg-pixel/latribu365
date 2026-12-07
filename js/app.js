@@ -1530,7 +1530,8 @@
   }
 
   function moveTone(kind, bucket, cashKind) {
-    if (bucket === "sales" || kind === "Venta" || kind === "Pago") return "sell";
+    if (bucket === "sales" || kind === "Venta") return "sell";
+    if (bucket === "payments" || kind === "Pago") return "in";
     if (bucket === "purchases" || kind === "Compra" || kind === "Envío" || kind === "Kit inicio" || kind === "Regalo") return "buy";
     if (kind === "Ingreso" || cashKind === "ingresar") return "in";
     if (kind === "Sacar" || cashKind === "sacar") return "out";
@@ -1543,7 +1544,8 @@
       rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy, tone: "sell", group: "venta" });
     });
     db.payments.forEach(function (p) {
-      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "sell", group: "venta" });
+      if (p.method === "Ajuste") return;
+      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "in", group: "ingreso" });
     });
     db.purchases.forEach(function (p) {
       rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy, tone: "buy", group: "compra" });
@@ -1606,7 +1608,7 @@
 
   function rowHtml(m) {
     var tone = m.tone || moveTone(m.kind, m.bucket);
-    return '<button type="button" class="row move-row tone-' + tone + '" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span class="move-dot ' + tone + '" aria-hidden="true"></span><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
+    return '<button type="button" class="row move-row tone-' + tone + '" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
   }
 
   function viewHistory() {
