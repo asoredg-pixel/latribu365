@@ -1118,12 +1118,32 @@
     };
     return map[code] || "$";
   }
+  function activeCurrency() {
+    return (db && db.settings && db.settings.currency) || currentCountry().currency || "COP";
+  }
+  function currencyPrefix() {
+    return currencyMark(activeCurrency());
+  }
   function money(n) {
-    var cur = (db && db.settings && db.settings.currency) || currentCountry().currency || "COP";
     var v = Math.round(L.num(n));
     var sign = v < 0 ? "−" : "";
     var body = String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return sign + currencyMark(cur) + body;
+    return sign + currencyPrefix() + body;
+  }
+  function moneyField(label, name, placeholder) {
+    var shown = draft[name] ? formatThousands(parseMoney(draft[name])) : "";
+    return '<label class="field"><span>' + esc(label) + '</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-field="' + esc(name) + '" inputmode="numeric" value="' + esc(shown) + '" placeholder="' + esc(placeholder || "0") + '"></span></label>';
+  }
+  function cashSourceChoices(fieldName) {
+    var s = snap();
+    var selected = draft[fieldName] || "Efectivo";
+    var opts = [
+      { id: "Efectivo", bal: s.efectivo },
+      { id: "Cuenta bancaria", bal: s.bank },
+    ];
+    return '<div class="choices cash-pick">' + opts.map(function (o) {
+      return '<button type="button" class="chip cash-chip ' + (selected === o.id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(o.id) + '"><b>' + esc(o.id) + "</b><small>" + money(o.bal) + "</small></button>";
+    }).join("") + "</div>";
   }
   function marketSourceFor(countryId) {
     var sources = {
@@ -1985,22 +2005,17 @@
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "sacar") {
-      var sacarSnap = snap();
-      var fromBal = draft.from === "Cuenta bancaria" ? sacarSnap.bank : sacarSnap.efectivo;
       body = field("Fecha", "date", "text")
-        + field("Valor a sacar", "amount", "decimal")
-        + '<span class="field"><span>De qué fuente</span></span>' + choices("from", ["Efectivo", "Cuenta bancaria"], "compact")
-        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal")
-        + '<div class="preview"><span class="help">Disponible en ' + esc(draft.from || "Efectivo") + '</span><b>' + money(fromBal) + '</b><p class="help">Esto baja la caja del negocio. Sirve para uso personal u otros gastos.</p></div>';
+        + moneyField("Valor a sacar", "amount")
+        + '<span class="field"><span>De qué fuente</span></span>' + cashSourceChoices("from")
+        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal");
     } else if (kind === "traslado") {
-      var moveSnap = snap();
       if (draft.from === draft.to) draft.to = draft.from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
       body = field("Fecha", "date", "text")
-        + field("Valor a trasladar", "amount", "decimal")
-        + '<span class="field"><span>Desde</span></span>' + choices("from", ["Efectivo", "Cuenta bancaria"], "compact")
+        + moneyField("Valor a trasladar", "amount")
+        + '<span class="field"><span>Desde</span></span>' + cashSourceChoices("from")
         + '<span class="field"><span>Hacia</span></span>' + choices("to", ["Efectivo", "Cuenta bancaria"], "compact")
-        + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco")
-        + '<div class="preview"><span class="help">Efectivo ' + money(moveSnap.efectivo) + " · Cuenta " + money(moveSnap.bank) + '</span><p class="help">No cambia el total de la caja: solo mueve entre efectivo y cuenta bancaria.</p></div>';
+        + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco");
     } else if (kind === "deuda") {
       body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
     } else if (kind === "fuente") {
@@ -2911,9 +2926,10 @@
   function pullDraft() {
     if (!draft) return;
     document.querySelectorAll("[data-field]").forEach(function (el) {
-      if (el.dataset.field === "abono") {
+      var moneyFieldName = el.dataset.field === "abono" || (el.dataset.field === "amount" && (draft.kind === "sacar" || draft.kind === "traslado"));
+      if (moneyFieldName) {
         var digits = String(el.value || "").replace(/\D/g, "");
-        draft.abono = digits ? String(Number(digits)) : "";
+        draft[el.dataset.field] = digits ? String(Number(digits)) : "";
       } else {
         draft[el.dataset.field] = el.value;
       }
@@ -3761,11 +3777,12 @@
 
   function onInput(e) {
     if (e.target.dataset.field && draft) {
-      if (e.target.dataset.field === "abono") {
-        var abonoDigits = String(e.target.value || "").replace(/\D/g, "");
-        draft.abono = abonoDigits ? String(Number(abonoDigits)) : "";
-        var abonoShown = abonoDigits ? formatThousands(Number(abonoDigits)) : "";
-        if (e.target.value !== abonoShown) e.target.value = abonoShown;
+      var moneyKinds = { abono: true, amount: draft.kind === "sacar" || draft.kind === "traslado" };
+      if (e.target.dataset.field === "abono" || (e.target.dataset.field === "amount" && moneyKinds.amount)) {
+        var moneyDigits = String(e.target.value || "").replace(/\D/g, "");
+        draft[e.target.dataset.field] = moneyDigits ? String(Number(moneyDigits)) : "";
+        var moneyShown = moneyDigits ? formatThousands(Number(moneyDigits)) : "";
+        if (e.target.value !== moneyShown) e.target.value = moneyShown;
       } else {
         draft[e.target.dataset.field] = e.target.value;
       }
