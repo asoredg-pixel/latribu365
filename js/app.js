@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -677,6 +677,10 @@
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
     var base = productStock(product);
+    if (draft && draft.editId && draft.kind === "venta") {
+      var oldSale = (db.sales || []).filter(function (s) { return s.id === draft.editId; })[0];
+      if (oldSale && oldSale.product === product) base += L.num(oldSale.qty);
+    }
     var lines = saleLines();
     var used = 0;
     for (var i = 0; i < lines.length; i++) {
@@ -1151,6 +1155,10 @@
     if (!(amt > 0)) return "";
     var from = L.cashChannel(draft.from) || "Efectivo";
     var have = walletBalance(from);
+    if (draft.editId && draft.kind === "sacar") {
+      var oldOut = (db.cashMoves || []).filter(function (m) { return m.id === draft.editId; })[0];
+      if (oldOut && L.cashChannel(oldOut.from) === from) have += L.num(oldOut.amount);
+    }
     if (amt <= have + 0.01) return "";
     var alt = L.walletNames(db).filter(function (n) {
       return n !== from && walletBalance(n) >= amt - 0.01;
@@ -1366,7 +1374,26 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", ingresar: "Otro ingreso", "caja-fuente": "Nueva fuente de caja", "origen-ingreso": "Fuente de ingreso", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      form: (function () {
+        var editing = draft && draft.editId;
+        var labels = {
+          venta: editing ? "Ajustar venta" : "Nueva venta",
+          pago: editing ? "Ajustar pago" : "Registrar pago",
+          compra: editing ? "Ajustar compra" : "Nueva compra",
+          consumo: "Consumo de hogar",
+          personal: "Dinero personal",
+          sacar: editing ? "Ajustar sacada" : "Sacar dinero",
+          traslado: "Trasladar en caja",
+          ingresar: editing ? "Ajustar ingreso" : "Otro ingreso",
+          "caja-fuente": "Nueva fuente de caja",
+          "origen-ingreso": "Fuente de ingreso",
+          deuda: "Nueva deuda",
+          fuente: "Nueva fuente",
+          producto: "Nuevo producto",
+          cliente: "Nuevo cliente",
+        };
+        return labels[r.kind] || "Registrar";
+      })(),
       "ingreso-pick": "Ingresar",
       picker: "Elegir",
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
@@ -1502,34 +1529,46 @@
     return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Hogar</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button></div></section>';
   }
 
+  function moveTone(kind, bucket, cashKind) {
+    if (bucket === "sales" || kind === "Venta" || kind === "Pago") return "sell";
+    if (bucket === "purchases" || kind === "Compra" || kind === "Envío" || kind === "Kit inicio" || kind === "Regalo") return "buy";
+    if (kind === "Ingreso" || cashKind === "ingresar") return "in";
+    if (kind === "Sacar" || cashKind === "sacar") return "out";
+    if (kind === "Traslado") return "swap";
+    return "mute";
+  }
   function movements() {
     var rows = [];
     db.sales.forEach(function (s) {
-      rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy });
+      rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy, tone: "sell", group: "venta" });
     });
     db.payments.forEach(function (p) {
-      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy });
+      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: p.method === "Ajuste" ? "out" : "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "sell", group: "venta" });
     });
     db.purchases.forEach(function (p) {
-      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy });
+      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy, tone: "buy", group: "compra" });
     });
     db.consumption.forEach(function (c) {
-      rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy });
+      rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy, tone: "mute", group: "otros" });
     });
     (db.cashMoves || []).forEach(function (m) {
       if (m.kind === "traslado") {
-        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Entre cuentas de la caja", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id, legacy: false });
+        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Entre cuentas de la caja", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id, legacy: false, tone: "swap", group: "otros" });
       } else if (m.kind === "ingresar") {
-        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id, legacy: false });
+        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id, legacy: false, tone: "in", group: "ingreso" });
       } else {
         var sacarDetail = L.cashLabel(m.from) + (m.reason === "prestamo" ? " · Pagar préstamo" : "") + (m.note ? " · " + m.note : "");
-        rows.push({ date: m.date, kind: "Sacar", title: m.reason === "prestamo" ? "Pago de préstamo" : "Salida de caja", detail: sacarDetail, amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false });
+        rows.push({ date: m.date, kind: "Sacar", title: m.reason === "prestamo" ? "Pago de préstamo" : "Salida de caja", detail: sacarDetail, amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false, tone: "out", group: "sacada" });
       }
     });
     (db.personal.movements || []).forEach(function (m) {
-      rows.push({ date: m.date, kind: m.kind === "ingreso" ? "Ingreso personal" : "Gasto personal", title: m.category || "Personal", detail: L.cashLabel(m.method) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: m.kind === "ingreso" ? "in" : "out", bucket: "personal", id: m.id, legacy: false });
+      rows.push({ date: m.date, kind: m.kind === "ingreso" ? "Ingreso personal" : "Gasto personal", title: m.category || "Personal", detail: L.cashLabel(m.method) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: m.kind === "ingreso" ? "in" : "out", bucket: "personal", id: m.id, legacy: false, tone: "mute", group: "otros" });
     });
-    rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+    rows.sort(function (a, b) {
+      var byDate = String(b.date || "").localeCompare(String(a.date || ""));
+      if (byDate) return byDate;
+      return String(b.id || "").localeCompare(String(a.id || ""));
+    });
     return rows;
   }
 
@@ -1566,25 +1605,104 @@
   }
 
   function rowHtml(m) {
-    return '<button type="button" class="row" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
+    var tone = m.tone || moveTone(m.kind, m.bucket);
+    return '<button type="button" class="row move-row tone-' + tone + '" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span class="move-dot ' + tone + '" aria-hidden="true"></span><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + money(m.amount) + "</span></button>";
   }
 
   function viewHistory() {
-    var filter = ui.histFilter || "Todo";
-    var filters = ["Todo", "Ventas", "Pagos", "Compras", "Caja", "Consumo", "Personal"];
-    var map = { Ventas: "Venta", Pagos: "Pago", Compras: "Compra", Consumo: "Consumo", Personal: "personal" };
-    var chips = filters.map(function (f) {
-      return '<button type="button" class="chip ' + (f === filter ? "on" : "") + '" data-act="histfilter" data-value="' + f + '">' + f + "</button>";
-    }).join("");
+    var filter = ui.histFilter || "Todos";
+    if (filter === "Todo") filter = "Todos";
+    var palettes = [
+      { id: "venta", label: "Venta", tone: "sell", ico: "bag" },
+      { id: "compra", label: "Compra", tone: "buy", ico: "cart" },
+      { id: "ingreso", label: "Ingreso", tone: "in", ico: "deposit" },
+      { id: "sacada", label: "Sacada", tone: "out", ico: "withdraw" },
+    ];
+    var chips = '<div class="move-palettes">'
+      + palettes.map(function (p) {
+        return '<button type="button" class="move-pal ' + p.tone + (filter === p.id ? " on" : "") + '" data-act="histfilter" data-value="' + p.id + '"><span class="biz-ico ' + p.tone + '">' + icon(p.ico) + "</span><b>" + p.label + "</b></button>";
+      }).join("")
+      + '<button type="button" class="move-pal all' + (filter === "Todos" ? " on" : "") + '" data-act="histfilter" data-value="Todos"><b>Todos</b></button>'
+      + "</div>";
     var rows = movements().filter(function (m) {
-      if (filter === "Todo") return true;
-      if (filter === "Personal") return m.kind.indexOf("personal") >= 0;
-      if (filter === "Pagos") return m.kind === "Pago";
-      if (filter === "Compras") return m.bucket === "purchases";
-      if (filter === "Caja") return m.bucket === "cashMoves";
-      return m.kind === map[filter];
+      if (m.group === "otros") return false;
+      if (filter === "Todos") return true;
+      return m.group === filter;
     });
-    return '<section class="screen plain"><div class="filters">' + chips + '</div><section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section></section>";
+    return '<section class="screen plain">' + chips + '<section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section></section>";
+  }
+
+  function draftFromMove(m) {
+    if (!m) return null;
+    if (m.bucket === "sales") {
+      var sale = (db.sales || []).filter(function (x) { return x.id === m.id; })[0];
+      if (!sale) return null;
+      var unit = L.num(sale.qty) > 0 ? Math.round(L.num(sale.total) / L.num(sale.qty)) : L.num(sale.total);
+      return defaultDraft("venta", {
+        editId: sale.id,
+        date: sale.date,
+        client: sale.client,
+        note: sale.note || "",
+        abono: "",
+        payMethod: "",
+        saleLines: [createSaleLine({ product: sale.product, qty: String(sale.qty), unitPrice: String(unit), total: String(sale.total) })],
+      });
+    }
+    if (m.bucket === "payments") {
+      var pay = (db.payments || []).filter(function (x) { return x.id === m.id; })[0];
+      if (!pay) return null;
+      return defaultDraft("pago", {
+        editId: pay.id,
+        date: pay.date,
+        client: pay.client,
+        amount: String(Math.round(L.num(pay.amount))),
+        method: L.cashLabel(pay.method) || "",
+        note: pay.note || "",
+      });
+    }
+    if (m.bucket === "purchases") {
+      var buy = (db.purchases || []).filter(function (x) { return x.id === m.id; })[0];
+      if (!buy) return null;
+      return defaultDraft("compra", {
+        editId: buy.id,
+        date: buy.date,
+        product: buy.product,
+        qty: String(buy.qty),
+        lineNoTax: String(buy.lineNoTax),
+        ivaPct: String(Math.round(L.num(buy.iva) * 100) || 19),
+        document: buy.document || "",
+        type: buy.type || "Producto",
+        paidWith: L.cashLabel(buy.paidWith) || "",
+        note: buy.note || "",
+      });
+    }
+    if (m.bucket === "cashMoves") {
+      var cm = (db.cashMoves || []).filter(function (x) { return x.id === m.id; })[0];
+      if (!cm) return null;
+      if (cm.kind === "ingresar") {
+        return defaultDraft("ingresar", {
+          editId: cm.id,
+          date: cm.date,
+          amount: String(Math.round(L.num(cm.amount))),
+          to: L.cashLabel(cm.to) || "",
+          origin: cm.origin || "",
+          originDetail: cm.originDetail || "",
+          note: cm.note || "",
+        });
+      }
+      if (cm.kind === "sacar") {
+        return defaultDraft("sacar", {
+          editId: cm.id,
+          date: cm.date,
+          amount: String(Math.round(L.num(cm.amount))),
+          from: L.cashLabel(cm.from) || "",
+          sacarReason: cm.reason === "prestamo" ? "prestamo" : "uso",
+          debtId: cm.debtId || "",
+          note: cm.note || "",
+        });
+      }
+    }
+    return null;
   }
 
   function viewMoney() {
@@ -2079,13 +2197,13 @@
       if (!d.from) d.from = "Efectivo";
       if (!d.to) d.to = "Cuenta bancaria";
     }
-    if (kind === "venta") {
+    if (kind === "venta" && !d.editId) {
       d.payMethod = "";
     }
-    if (kind === "pago") {
+    if (kind === "pago" && !d.editId) {
       d.method = "";
     }
-    if (kind === "compra") {
+    if (kind === "compra" && !d.editId) {
       d.paidWith = "";
     }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
@@ -2131,14 +2249,17 @@
       for (var li = 0; li < lines.length; li++) syncSaleLine(lines[li], li);
       var sums = saleTotals();
       var lineCards = lines.map(function (line, idx) { return saleLineCard(line, idx); }).join("");
+      var editingSale = !!draft.editId;
       body = field("Fecha", "date", "text")
         + pickButton("Cliente", "client", "Elegir cliente")
         + lineCards
-        + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
-        + moneyField("Abono o pago recibido ahora", "abono")
-        + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")
-        + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
-        + '<div class="preview"><div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div></div>';
+        + (editingSale ? "" : '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>')
+        + (editingSale ? "" : (moneyField("Abono o pago recibido ahora", "abono")
+          + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")))
+        + field(editingSale ? "Nota" : "Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
+        + '<div class="preview"><div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div>'
+        + (editingSale ? "" : '<div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>')
+        + "</div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
@@ -2226,8 +2347,9 @@
     } else if (kind === "fuente") {
       body = field("De dónde salió", "name", "text") + field("Valor", "amount", "decimal");
     }
-    var shortBlock = (kind === "sacar" || kind === "traslado") && !!cashShortMessage();
-    return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit"' + (shortBlock ? " disabled" : "") + ">Guardar</button></form></section>";
+    var shortBlock = (kind === "sacar" || kind === "traslado") && !!cashShortMessage() && !draft.editId;
+    var saveLabel = draft.editId ? "Guardar ajuste" : "Guardar";
+    return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit"' + (shortBlock ? " disabled" : "") + ">" + saveLabel + "</button></form></section>";
   }
 
   function viewPicker() {
@@ -2296,8 +2418,12 @@
     var r = route();
     var m = movements().filter(function (x) { return x.bucket === r.bucket && x.id === r.id; })[0];
     if (!m) return '<section class="screen plain"><p>Ese registro ya no está.</p></section>';
-    var warn = m.legacy ? "Este movimiento vino del Excel. Si lo quitas, cambian los saldos y el inventario. La caja de corte no se recalcula sola: si el dinero ya estaba en el saldo inicial, ajústalo en Ajustes." : "Se quita de las cuentas y el stock vuelve a calcularse.";
-    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(m.kind) + "</p><h2>" + money(m.amount) + '</h2><p>' + esc(m.title) + "</p><p class=\"help\">" + esc(L.formatLong(m.date)) + " · " + esc(m.detail) + '</p></article><section class="card"><p class="help">' + esc(warn) + '</p><button class="btn danger" data-act="delete" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Eliminar registro</button></section></section>';
+    var tone = m.tone || moveTone(m.kind, m.bucket);
+    var canAdjust = !!draftFromMove(m);
+    var warn = m.legacy ? "Este movimiento vino del Excel. Si lo ajustas o lo quitas, cambian los saldos y el inventario." : "Al ajustar se actualizan las cuentas y el stock. Si lo eliminas, se quita del historial.";
+    return '<section class="screen plain"><article class="hero-card move-hero tone-' + tone + '"><p class="kicker">' + esc(m.kind) + '</p><h2>' + money(m.amount) + '</h2><p>' + esc(m.title) + '</p><p class="help">' + esc(L.formatLong(m.date)) + " · " + esc(m.detail) + '</p></article><section class="card"><p class="help">' + esc(warn) + "</p>"
+      + (canAdjust ? '<button class="btn primary" data-act="adjust-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Ajustar</button>' : "")
+      + '<button class="btn danger" data-act="delete" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Eliminar registro</button></section></section>';
   }
 
   function leadLine() {
@@ -3284,49 +3410,76 @@
       }
       if (!(subtotal > 0)) return fail("La venta debe tener valor mayor a cero.");
       ensureClient(d.client);
-      lines.forEach(function (line) {
-        var qty = parseMoney(line.qty);
-        var totalLine = parseMoney(line.total);
-        var cost = L.receivedCost(db, line.product).unit;
-        db.sales.push({
-          id: L.uid("v"),
-          date: d.date,
-          client: d.client,
-          product: line.product,
-          qty: qty,
-          total: totalLine,
-          costUnit: cost,
-          note: [d.note, line.note].filter(Boolean).join(" · "),
-          by: person(),
-          legacy: false,
+      if (d.editId) {
+        var editSale = (db.sales || []).filter(function (s) { return s.id === d.editId; })[0];
+        if (!editSale) return fail("No encuentro esa venta.");
+        var one = lines[0];
+        editSale.date = d.date;
+        editSale.client = d.client;
+        editSale.product = one.product;
+        editSale.qty = parseMoney(one.qty);
+        editSale.total = parseMoney(one.total);
+        editSale.costUnit = L.receivedCost(db, one.product).unit;
+        editSale.note = [d.note, one.note].filter(Boolean).join(" · ");
+        editSale.legacy = false;
+        afterSave("Venta ajustada.");
+      } else {
+        lines.forEach(function (line) {
+          var qty = parseMoney(line.qty);
+          var totalLine = parseMoney(line.total);
+          var cost = L.receivedCost(db, line.product).unit;
+          db.sales.push({
+            id: L.uid("v"),
+            date: d.date,
+            client: d.client,
+            product: line.product,
+            qty: qty,
+            total: totalLine,
+            costUnit: cost,
+            note: [d.note, line.note].filter(Boolean).join(" · "),
+            by: person(),
+            legacy: false,
+          });
         });
-      });
-      var paid = parseMoney(d.abono);
-      if (paid < 0) paid = 0;
-      if (paid > subtotal) paid = subtotal;
-      if (paid > 0) {
-        if (!L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
-        db.payments.push({
-          id: L.uid("g"),
-          date: d.date,
-          client: d.client,
-          amount: paid,
-          method: L.cashLabel(d.payMethod),
-          note: "Abono registrado con la venta",
-          by: person(),
-          legacy: false,
-        });
+        var paid = parseMoney(d.abono);
+        if (paid < 0) paid = 0;
+        if (paid > subtotal) paid = subtotal;
+        if (paid > 0) {
+          if (!L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
+          db.payments.push({
+            id: L.uid("g"),
+            date: d.date,
+            client: d.client,
+            amount: paid,
+            method: L.cashLabel(d.payMethod),
+            note: "Abono registrado con la venta",
+            by: person(),
+            legacy: false,
+          });
+        }
+        var due = subtotal - paid;
+        afterSave("Venta guardada. Total " + money(subtotal) + (due > 0 ? " · saldo " + money(due) + "." : " · pagada completa."));
       }
-      var due = subtotal - paid;
-      afterSave("Venta guardada. Total " + money(subtotal) + (due > 0 ? " · saldo " + money(due) + "." : " · pagada completa."));
     } else if (d.kind === "pago") {
       if (!d.client) return fail("Elige el cliente.");
       var amount = parseMoney(d.amount);
       if (!(amount > 0)) return fail("Escribe el monto.");
       if (!L.cashChannel(d.method)) return fail("Elige a qué fuente de caja llega el pago.");
       ensureClient(d.client);
-      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method), note: d.note || "", by: person(), legacy: false });
-      afterSave("Pago guardado.");
+      if (d.editId) {
+        var editPay = (db.payments || []).filter(function (p) { return p.id === d.editId; })[0];
+        if (!editPay) return fail("No encuentro ese pago.");
+        editPay.date = d.date;
+        editPay.client = d.client;
+        editPay.amount = amount;
+        editPay.method = L.cashLabel(d.method);
+        editPay.note = d.note || "";
+        editPay.legacy = false;
+        afterSave("Pago ajustado.");
+      } else {
+        db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method), note: d.note || "", by: person(), legacy: false });
+        afterSave("Pago guardado.");
+      }
     } else if (d.kind === "compra") {
       if (!d.product) return fail("Elige o escribe el producto.");
       var q2 = parseMoney(d.qty);
@@ -3335,12 +3488,29 @@
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
       ensureProduct(d.product);
       var paidWith = L.cashLabel(d.paidWith);
-      db.purchases.push({
-        id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
-        qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
-        paidWith: paidWith, arrival: "Recibida", by: person(), legacy: false,
-      });
-      afterSave("Compra guardada.");
+      if (d.editId) {
+        var editBuy = (db.purchases || []).filter(function (p) { return p.id === d.editId; })[0];
+        if (!editBuy) return fail("No encuentro esa compra.");
+        editBuy.date = d.date;
+        editBuy.document = d.document || "";
+        editBuy.product = d.product;
+        editBuy.type = d.type || "Producto";
+        editBuy.qty = q2;
+        editBuy.lineNoTax = line;
+        editBuy.iva = parseMoney(d.ivaPct) / 100;
+        editBuy.note = d.note || "";
+        editBuy.paidWith = paidWith;
+        editBuy.arrival = "Recibida";
+        editBuy.legacy = false;
+        afterSave("Compra ajustada.");
+      } else {
+        db.purchases.push({
+          id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
+          qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
+          paidWith: paidWith, arrival: "Recibida", by: person(), legacy: false,
+        });
+        afterSave("Compra guardada.");
+      }
     } else if (d.kind === "consumo") {
       if (!d.product) return fail("Elige el producto.");
       var q3 = parseMoney(d.qty);
@@ -3370,19 +3540,31 @@
       var fromCh = L.cashChannel(d.from) || "Efectivo";
       var reason = d.sacarReason === "prestamo" ? "prestamo" : "uso";
       var debtId = "";
-      if (reason === "prestamo") {
-        if (!d.debtId) return fail("Elige el préstamo que vas a pagar.");
-        var debtPay = (db.debts || []).filter(function (x) { return x.id === d.debtId; })[0];
-        if (!debtPay || debtPay.paid) return fail("Ese préstamo ya no está pendiente.");
-        debtId = debtPay.id;
-        debtPay.amount = Math.max(0, L.num(debtPay.amount) - outAmt);
-        if (debtPay.amount <= 0.5) { debtPay.amount = 0; debtPay.paid = true; }
+      if (d.editId) {
+        var editOut = (db.cashMoves || []).filter(function (m) { return m.id === d.editId; })[0];
+        if (!editOut) return fail("No encuentro esa sacada.");
+        editOut.date = d.date;
+        editOut.amount = outAmt;
+        editOut.from = fromCh;
+        editOut.note = d.note || "";
+        editOut.reason = reason;
+        editOut.debtId = d.debtId || editOut.debtId || "";
+        afterSave("Sacada ajustada.");
+      } else {
+        if (reason === "prestamo") {
+          if (!d.debtId) return fail("Elige el préstamo que vas a pagar.");
+          var debtPay = (db.debts || []).filter(function (x) { return x.id === d.debtId; })[0];
+          if (!debtPay || debtPay.paid) return fail("Ese préstamo ya no está pendiente.");
+          debtId = debtPay.id;
+          debtPay.amount = Math.max(0, L.num(debtPay.amount) - outAmt);
+          if (debtPay.amount <= 0.5) { debtPay.amount = 0; debtPay.paid = true; }
+        }
+        db.cashMoves.push({
+          id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "",
+          note: d.note || "", by: person(), legacy: false, reason: reason, debtId: debtId,
+        });
+        afterSave(reason === "prestamo" ? "Salida anotada y préstamo actualizado." : "Salida de caja anotada.");
       }
-      db.cashMoves.push({
-        id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "",
-        note: d.note || "", by: person(), legacy: false, reason: reason, debtId: debtId,
-      });
-      afterSave(reason === "prestamo" ? "Salida anotada y préstamo actualizado." : "Salida de caja anotada.");
     } else if (d.kind === "traslado") {
       var moveAmt = parseMoney(d.amount);
       if (!(moveAmt > 0)) return fail("Escribe el valor a trasladar.");
@@ -3402,16 +3584,28 @@
       var origin = String(d.origin || "").trim() || ((db.incomeOrigins[0] && db.incomeOrigins[0].name) || "Préstamo");
       var originDetail = String(d.originDetail || "").trim();
       if (originIsLoan(origin) && !originDetail) return fail("Escribe a quién le pediste prestado.");
-      db.cashMoves.push({
-        id: L.uid("x"), date: d.date, kind: "ingresar", amount: inAmt, from: "", to: toIn,
-        origin: origin, originDetail: originDetail, note: d.note || "", by: person(), legacy: false,
-      });
-      if (originIsLoan(origin)) {
-        db.debts.push({ id: L.uid("d"), name: originDetail, amount: inAmt, note: "Ingreso a " + toIn + (d.note ? " · " + d.note : ""), paid: false, legacy: false });
+      if (d.editId) {
+        var editIn = (db.cashMoves || []).filter(function (m) { return m.id === d.editId; })[0];
+        if (!editIn) return fail("No encuentro ese ingreso.");
+        editIn.date = d.date;
+        editIn.amount = inAmt;
+        editIn.to = toIn;
+        editIn.origin = origin;
+        editIn.originDetail = originDetail;
+        editIn.note = d.note || "";
+        afterSave("Ingreso ajustado.");
       } else {
-        db.sources.push({ id: L.uid("f"), name: origin + (originDetail ? " · " + originDetail : ""), amount: inAmt, legacy: false });
+        db.cashMoves.push({
+          id: L.uid("x"), date: d.date, kind: "ingresar", amount: inAmt, from: "", to: toIn,
+          origin: origin, originDetail: originDetail, note: d.note || "", by: person(), legacy: false,
+        });
+        if (originIsLoan(origin)) {
+          db.debts.push({ id: L.uid("d"), name: originDetail, amount: inAmt, note: "Ingreso a " + toIn + (d.note ? " · " + d.note : ""), paid: false, legacy: false });
+        } else {
+          db.sources.push({ id: L.uid("f"), name: origin + (originDetail ? " · " + originDetail : ""), amount: inAmt, legacy: false });
+        }
+        afterSave("Ingreso a caja guardado.");
       }
-      afterSave("Ingreso a caja guardado.");
     } else if (d.kind === "caja-fuente") {
       var walletName = String(d.name || "").trim();
       if (!walletName) return fail("Escribe el nombre de la fuente.");
@@ -3494,11 +3688,13 @@
       render();
       return;
     }
+    var wasEdit = !!(draft && draft.editId);
     resume = null;
     draft = null;
     ui.q = "";
     persist();
-    if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
+    if (wasEdit) stack = [{ name: "home" }, { name: "history" }];
+    else if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
     else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado") stack = [{ name: "home" }, { name: "money" }];
     else stack = [{ name: "home" }];
@@ -3705,7 +3901,22 @@
       render();
       return;
     }
-    if (act === "histfilter") { ui.histFilter = t.dataset.value; render(); return; }
+    if (act === "histfilter") {
+      var nextFilter = t.dataset.value || "Todos";
+      ui.histFilter = ui.histFilter === nextFilter && nextFilter !== "Todos" ? "Todos" : nextFilter;
+      render();
+      return;
+    }
+    if (act === "adjust-move") {
+      var moveRow = movements().filter(function (x) { return x.bucket === t.dataset.bucket && x.id === t.dataset.id; })[0];
+      var adj = draftFromMove(moveRow);
+      if (!adj) { toast("Este movimiento no se puede ajustar."); return; }
+      draft = adj;
+      ui.q = "";
+      ui.error = "";
+      push({ name: "form", kind: draft.kind });
+      return;
+    }
     if (act === "product") {
       push({ name: "product", product: t.dataset.name, from: t.dataset.from || "" });
       return;
