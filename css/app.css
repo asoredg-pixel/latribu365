@@ -689,6 +689,9 @@ button.field.pick {
 .shop-top .people-menu button.on { background: #1a2332; color: #fff; }
 
 .screen.shop { padding-bottom: calc(var(--nav-safe) + 88px); }
+.shell:has(.fab-wrap) .screen {
+  padding-bottom: calc(var(--nav-safe) + 88px);
+}
 .shop-label { margin: 8px 0 10px; font-weight: 750; }
 .shortcuts {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px;
@@ -1079,6 +1082,87 @@ button.field.pick {
   color: var(--teal-2);
   font-weight: 700;
 }
+.ingreso-pick .pick-kicker {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: .86rem;
+  font-weight: 700;
+}
+.ingreso-pick h2 {
+  margin: 0 0 16px;
+  font-size: 1.35rem;
+  letter-spacing: -.02em;
+}
+.in-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.in-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 8px 22px rgba(26, 35, 50, .06);
+}
+.in-card b { display: block; font-size: 1.05rem; font-weight: 750; }
+.in-card small { display: block; margin-top: 4px; color: var(--muted); line-height: 1.35; }
+.in-card.pay { border-color: #f0d9a0; background: linear-gradient(180deg, #fffaf0, #fff); }
+.in-card.other { border-color: #cfe8d8; background: linear-gradient(180deg, #f4fbf7, #fff); }
+.origin-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.origin-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+}
+.origin-card.on {
+  border-color: #1c6b45;
+  box-shadow: 0 0 0 1px #1c6b45 inset;
+  background: #f3faf6;
+}
+.origin-main {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 14px 14px 14px 16px;
+}
+.origin-main b { display: block; font-size: 1rem; font-weight: 750; }
+.origin-main small { display: block; margin-top: 3px; color: var(--muted); font-size: .86rem; }
+.origin-edit {
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: #faf7f1;
+  color: var(--muted);
+  min-width: 48px;
+  font-size: 1rem;
+}
+.origin-card.add {
+  display: block;
+  border-style: dashed;
+  background: #fbfaf7;
+  padding: 0;
+}
+.origin-card.add b, .origin-card.add small {
+  display: block;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.origin-card.add b { padding-top: 14px; color: var(--teal-2); }
+.origin-card.add small { padding-bottom: 14px; color: var(--muted); }
 .photo-actions { display: flex; gap: 8px; margin: 0 0 8px; }
 .photo-actions .btn { position: relative; flex: 1; width: auto; display: grid; place-items: center; cursor: pointer; text-align: center; overflow: hidden; }
 .photo-actions input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

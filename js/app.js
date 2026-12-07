@@ -287,6 +287,7 @@
     db.cashMoves = db.cashMoves || [];
     db.cashWallets = db.cashWallets || [];
     db.incomeOrigins = db.incomeOrigins || [];
+    ensureIncomeOrigins();
     db.checkins = db.checkins || {};
     if (!db.settings.owner) db.settings.owner = "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
@@ -1186,15 +1187,58 @@
     }).join("") + "</div>";
     return html;
   }
+  function ensureIncomeOrigins() {
+    db.incomeOrigins = db.incomeOrigins || [];
+    if (!db.incomeOrigins.length) {
+      db.incomeOrigins = [
+        { id: "o_prestamo", name: "Préstamo", key: "prestamo" },
+        { id: "o_propio", name: "Recurso propio", key: "propio" },
+      ];
+      return;
+    }
+    var hasPrestamo = db.incomeOrigins.some(function (o) { return o.key === "prestamo" || o.name === "Deuda" || o.name === "Préstamo"; });
+    var hasPropio = db.incomeOrigins.some(function (o) { return o.key === "propio" || o.name === "Recurso propio"; });
+    if (!hasPrestamo) db.incomeOrigins.unshift({ id: "o_prestamo", name: "Préstamo", key: "prestamo" });
+    if (!hasPropio) db.incomeOrigins.push({ id: "o_propio", name: "Recurso propio", key: "propio" });
+    db.incomeOrigins.forEach(function (o) {
+      if (o.name === "Deuda") { o.name = "Préstamo"; o.key = "prestamo"; }
+      if (!o.key && o.name === "Préstamo") o.key = "prestamo";
+      if (!o.key && o.name === "Recurso propio") o.key = "propio";
+    });
+  }
+  function originIsLoan(name) {
+    var o = (db.incomeOrigins || []).filter(function (x) { return x.name === name; })[0];
+    if (o && (o.key === "prestamo" || o.name === "Préstamo" || o.name === "Deuda")) return true;
+    return name === "Préstamo" || name === "Deuda";
+  }
   function incomeOriginChoices() {
-    var selected = draft.origin || "Recurso propio";
-    var opts = ["Deuda", "Recurso propio"].concat((db.incomeOrigins || []).map(function (o) { return o.name; }).filter(Boolean));
-    var chips = opts.map(function (o) {
-      return '<button type="button" class="chip ' + (selected === o ? "on" : "") + '" data-act="choice" data-name="origin" data-value="' + esc(o) + '">' + esc(o) + "</button>";
+    ensureIncomeOrigins();
+    var selected = draft.origin || ((db.incomeOrigins[0] && db.incomeOrigins[0].name) || "Préstamo");
+    if (!draft.origin) draft.origin = selected;
+    var cards = db.incomeOrigins.map(function (o) {
+      var on = selected === o.name ? " on" : "";
+      var sub = o.key === "prestamo" ? "Dinero prestado al negocio" : (o.key === "propio" ? "Tu dinero o de la casa" : "Fuente de ingreso");
+      return '<div class="origin-card' + on + '">'
+        + '<button type="button" class="origin-main" data-act="choice" data-name="origin" data-value="' + esc(o.name) + '">'
+        + "<b>" + esc(o.name) + "</b><small>" + esc(sub) + "</small></button>"
+        + '<button type="button" class="origin-edit" data-act="create-base" data-kind="origen-ingreso" data-origin-id="' + esc(o.id) + '" aria-label="Editar nombre">✎</button>'
+        + "</div>";
     }).join("");
-    return '<div class="choices compact">' + chips
-      + '<button type="button" class="chip add-chip" data-act="create-base" data-kind="origen-ingreso">+ Origen</button>'
+    return '<div class="origin-grid">' + cards
+      + '<button type="button" class="origin-card add" data-act="create-base" data-kind="origen-ingreso"><b>+ Otra fuente</b><small>Trabajo, premio, socio…</small></button>'
       + "</div>";
+  }
+  function shopFabHtml() {
+    if (sectionName() !== "home") return "";
+    var fabMenu = ui.fabOpen
+      ? '<div class="fab-menu">'
+        + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><b>Venta</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="sacar"><span class="biz-ico out">' + icon("withdraw") + "</span><b>Sacar</b></button>"
+        + '<button type="button" class="fab-option" data-act="push" data-to="ingreso-pick"><span class="biz-ico in">' + icon("deposit") + "</span><b>Ingresar</b></button>"
+        + "</div>"
+      : "";
+    return '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
   }
   function marketSourceFor(countryId) {
     var sources = {
@@ -1305,7 +1349,8 @@
 
   function titleFor(r) {
     var map = {
-      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", ingresar: "Ingresar dinero", "caja-fuente": "Nueva fuente de caja", "origen-ingreso": "Origen de ingreso", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      form: { venta: "Nueva venta", pago: "Registrar pago", compra: "Nueva compra", consumo: "Consumo de hogar", personal: "Dinero personal", sacar: "Sacar dinero", traslado: "Trasladar en caja", ingresar: "Otro ingreso", "caja-fuente": "Nueva fuente de caja", "origen-ingreso": "Fuente de ingreso", deuda: "Nueva deuda", fuente: "Nueva fuente", producto: "Nuevo producto", cliente: "Nuevo cliente" }[r.kind] || "Registrar",
+      "ingreso-pick": "Ingresar",
       picker: "Elegir",
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
@@ -1418,17 +1463,21 @@
     var side = tab === "compra"
       ? '<button type="button" class="btn ghost" data-act="push" data-to="catalog">Ver productos</button>'
       : "";
-    var fabMenu = ui.fabOpen
-      ? '<div class="fab-menu">'
-        + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><b>Venta</b></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><b>Pago</b></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="sacar"><span class="biz-ico out">' + icon("withdraw") + "</span><b>Sacar</b></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="ingresar"><span class="biz-ico in">' + icon("deposit") + "</span><b>Ingresar</b></button>"
-        + "</div>"
-      : "";
-    var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
-    return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + esc(listTitle) + "</h3>" + rows + "</section>" + side + fab + "</section>";
+    return '<section class="screen shop">' + hero + tabs + (alerts ? '<div class="alerts">' + alerts + "</div>" : "") + rebuy + '<section class="card list-card"><h3>' + esc(listTitle) + "</h3>" + rows + "</section>" + side + "</section>";
+  }
+
+  function viewIngresoPick() {
+    return '<section class="screen plain ingreso-pick">'
+      + '<p class="pick-kicker">Ingresar a caja</p>'
+      + "<h2>¿De qué tipo es el ingreso?</h2>"
+      + '<div class="in-pick">'
+      + '<button type="button" class="in-card pay" data-act="form" data-kind="pago">'
+      + '<span class="biz-ico pay">' + icon("cardpay") + "</span>"
+      + "<div><b>Registrar pago</b><small>Abono o pago de un cliente / Hogar</small></div></button>"
+      + '<button type="button" class="in-card other" data-act="form" data-kind="ingresar">'
+      + '<span class="biz-ico in">' + icon("deposit") + "</span>"
+      + "<div><b>Otro ingreso</b><small>Dinero a la caja para invertir o comprar</small></div></button>"
+      + "</div></section>";
   }
 
   function viewRegister() {
@@ -1455,7 +1504,8 @@
       } else if (m.kind === "ingresar") {
         rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id, legacy: false });
       } else {
-        rows.push({ date: m.date, kind: "Sacar", title: "Salida de caja", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false });
+        var sacarDetail = L.cashLabel(m.from) + (m.reason === "prestamo" ? " · Pagar préstamo" : "") + (m.note ? " · " + m.note : "");
+        rows.push({ date: m.date, kind: "Sacar", title: m.reason === "prestamo" ? "Pago de préstamo" : "Salida de caja", detail: sacarDetail, amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id, legacy: false });
       }
     });
     (db.personal.movements || []).forEach(function (m) {
@@ -1481,7 +1531,16 @@
       } else if (m.kind === "ingresar") {
         rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id });
       } else {
-        rows.push({ date: m.date, kind: "Sacar", title: "Uso personal u otro", detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "out", bucket: "cashMoves", id: m.id });
+        rows.push({
+          date: m.date,
+          kind: "Sacar",
+          title: m.reason === "prestamo" ? "Pago de préstamo" : "Uso personal u otro",
+          detail: L.cashLabel(m.from) + (m.note ? " · " + m.note : ""),
+          amount: m.amount,
+          sign: "out",
+          bucket: "cashMoves",
+          id: m.id,
+        });
       }
     });
     rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
@@ -1531,7 +1590,7 @@
       + '<div class="cash-split">' + walletCards + "</div>"
       + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
       + '<div class="cash-actions">'
-      + '<button type="button" class="btn ghost" data-act="form" data-kind="ingresar">' + icon("deposit") + " Ingresar</button>"
+      + '<button type="button" class="btn ghost" data-act="push" data-to="ingreso-pick">' + icon("deposit") + " Ingresar</button>"
       + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado">' + icon("swap") + " Trasladar</button>"
       + '<button type="button" class="btn ghost" data-act="form" data-kind="sacar">' + icon("withdraw") + " Sacar</button>"
       + "</div>"
@@ -1961,9 +2020,12 @@
       paidWith: "Cuenta bancaria",
       from: "Efectivo",
       to: "Cuenta bancaria",
-      origin: "Recurso propio",
+      origin: "",
       originDetail: "",
+      sacarReason: "uso",
+      debtId: "",
       cashKind: "sacar",
+      editOriginId: "",
       ivaPct: "19",
       who: "Hogar",
       personalKind: "Gasto",
@@ -1987,7 +2049,13 @@
     if (kind === "sacar" && !d.from) d.from = "Efectivo";
     if (kind === "ingresar") {
       if (!d.to) d.to = "Cuenta bancaria";
-      if (!d.origin) d.origin = "Recurso propio";
+      ensureIncomeOrigins();
+      if (!d.origin) d.origin = (db.incomeOrigins[0] && db.incomeOrigins[0].name) || "Préstamo";
+    }
+    if (kind === "sacar" && !d.sacarReason) d.sacarReason = "uso";
+    if (kind === "origen-ingreso" && d.editOriginId) {
+      var ed = (db.incomeOrigins || []).filter(function (o) { return o.id === d.editOriginId; })[0];
+      if (ed && !d.name) d.name = ed.name;
     }
     if (kind === "traslado") {
       if (!d.from) d.from = "Efectivo";
@@ -2079,10 +2147,28 @@
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "sacar") {
       var shortSacar = cashShortMessage();
+      var openDebts = (db.debts || []).filter(function (d) { return !d.paid && L.num(d.amount) > 0; });
+      var debtPick = "";
+      if (draft.sacarReason === "prestamo") {
+        if (!openDebts.length) {
+          debtPick = '<p class="help">No hay préstamos pendientes anotados. Primero registra un ingreso por préstamo.</p>';
+        } else {
+          debtPick = '<span class="field"><span>Préstamo a pagar</span></span><div class="choices compact">'
+            + openDebts.map(function (d) {
+              return '<button type="button" class="chip ' + (draft.debtId === d.id ? "on" : "") + '" data-act="choice" data-name="debtId" data-value="' + esc(d.id) + '">' + esc(d.name) + " · " + money(d.amount) + "</button>";
+            }).join("") + "</div>";
+        }
+      }
       body = field("Fecha", "date", "text")
         + moneyField("Valor a sacar", "amount")
         + '<span class="field"><span>De qué fuente</span></span>' + cashSourceChoices("from")
-        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal")
+        + '<span class="field"><span>Para qué sale</span></span>'
+        + '<div class="choices compact">'
+        + '<button type="button" class="chip ' + (draft.sacarReason === "uso" ? "on" : "") + '" data-act="choice" data-name="sacarReason" data-value="uso">Uso personal u otro</button>'
+        + '<button type="button" class="chip ' + (draft.sacarReason === "prestamo" ? "on" : "") + '" data-act="choice" data-name="sacarReason" data-value="prestamo">Pagar préstamo</button>'
+        + "</div>"
+        + debtPick
+        + field("Nota", "note", "text", "Ej. mercado, transporte o cuota del préstamo")
         + '<p class="err" id="cash-short"' + (shortSacar ? "" : " hidden") + ">" + esc(shortSacar) + "</p>";
     } else if (kind === "traslado") {
       if (draft.from === draft.to) {
@@ -2101,15 +2187,18 @@
         + moneyField("Valor a ingresar", "amount")
         + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("to")
         + '<span class="field"><span>De dónde proviene el dinero</span></span>' + incomeOriginChoices()
-        + (draft.origin === "Deuda" ? field("A quién se le debe", "originDetail", "text", "Ej. banco, familiar o socio") : "")
-        + field("Nota", "note", "text", "Ej. préstamo, ahorro propio o premio");
+        + (originIsLoan(draft.origin) ? field("¿A quién le pediste prestado?", "originDetail", "text", "Ej. banco, familiar o socio") : "")
+        + field("Nota", "note", "text", "Ej. para reponer stock o capital de trabajo");
     } else if (kind === "caja-fuente") {
       body = field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata")
         + moneyField("Saldo inicial", "amount")
         + '<p class="help">Se suma a la caja del negocio junto con efectivo y cuenta bancaria.</p>';
     } else if (kind === "origen-ingreso") {
-      body = field("Nombre del origen", "name", "text", "Ej. premio, reembolso, socio")
-        + '<p class="help">Quedará disponible al ingresar dinero a la caja.</p>';
+      var editing = draft.editOriginId
+        ? (db.incomeOrigins || []).filter(function (o) { return o.id === draft.editOriginId; })[0]
+        : null;
+      body = field(editing ? "Nuevo nombre" : "Nombre del origen", "name", "text", "Ej. Trabajo, premio, socio")
+        + (editing ? '<p class="help">Así se verá al ingresar dinero. Puedes poner Trabajo, Premio, Socio, etc.</p>' : '<p class="help">Quedará disponible al ingresar dinero a la caja.</p>');
     } else if (kind === "deuda") {
       body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
     } else if (kind === "fuente") {
@@ -2256,6 +2345,7 @@
     if (r.name === "settings") return viewSettings();
     if (r.name === "history") return viewHistory();
     if (r.name === "form") return viewForm();
+    if (r.name === "ingreso-pick") return viewIngresoPick();
     if (r.name === "picker") return viewPicker();
     if (r.name === "move") return viewMove();
     return viewHome();
@@ -3005,7 +3095,7 @@
       return;
     }
     var r = route();
-    app.innerHTML = '<div class="shell">' + header() + view() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
+    app.innerHTML = '<div class="shell">' + header() + view() + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
@@ -3241,8 +3331,21 @@
       var shortOut = cashShortMessage();
       if (shortOut) return fail(shortOut);
       var fromCh = L.cashChannel(d.from) || "Efectivo";
-      db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "", note: d.note || "", by: person(), legacy: false });
-      afterSave("Salida de caja anotada.");
+      var reason = d.sacarReason === "prestamo" ? "prestamo" : "uso";
+      var debtId = "";
+      if (reason === "prestamo") {
+        if (!d.debtId) return fail("Elige el préstamo que vas a pagar.");
+        var debtPay = (db.debts || []).filter(function (x) { return x.id === d.debtId; })[0];
+        if (!debtPay || debtPay.paid) return fail("Ese préstamo ya no está pendiente.");
+        debtId = debtPay.id;
+        debtPay.amount = Math.max(0, L.num(debtPay.amount) - outAmt);
+        if (debtPay.amount <= 0.5) { debtPay.amount = 0; debtPay.paid = true; }
+      }
+      db.cashMoves.push({
+        id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "",
+        note: d.note || "", by: person(), legacy: false, reason: reason, debtId: debtId,
+      });
+      afterSave(reason === "prestamo" ? "Salida anotada y préstamo actualizado." : "Salida de caja anotada.");
     } else if (d.kind === "traslado") {
       var moveAmt = parseMoney(d.amount);
       if (!(moveAmt > 0)) return fail("Escribe el valor a trasladar.");
@@ -3258,14 +3361,15 @@
       if (!(inAmt > 0)) return fail("Escribe el valor a ingresar.");
       var toIn = L.cashChannel(d.to) || "Cuenta bancaria";
       if (!toIn) return fail("Elige a qué fuente de caja llega.");
-      var origin = String(d.origin || "Recurso propio").trim() || "Recurso propio";
+      ensureIncomeOrigins();
+      var origin = String(d.origin || "").trim() || ((db.incomeOrigins[0] && db.incomeOrigins[0].name) || "Préstamo");
       var originDetail = String(d.originDetail || "").trim();
-      if (origin === "Deuda" && !originDetail) return fail("Escribe a quién se le debe ese dinero.");
+      if (originIsLoan(origin) && !originDetail) return fail("Escribe a quién le pediste prestado.");
       db.cashMoves.push({
         id: L.uid("x"), date: d.date, kind: "ingresar", amount: inAmt, from: "", to: toIn,
         origin: origin, originDetail: originDetail, note: d.note || "", by: person(), legacy: false,
       });
-      if (origin === "Deuda") {
+      if (originIsLoan(origin)) {
         db.debts.push({ id: L.uid("d"), name: originDetail, amount: inAmt, note: "Ingreso a " + toIn + (d.note ? " · " + d.note : ""), paid: false, legacy: false });
       } else {
         db.sources.push({ id: L.uid("f"), name: origin + (originDetail ? " · " + originDetail : ""), amount: inAmt, legacy: false });
@@ -3285,13 +3389,25 @@
     } else if (d.kind === "origen-ingreso") {
       var originName = String(d.name || "").trim();
       if (!originName) return fail("Escribe el nombre del origen.");
-      if (originName === "Deuda" || originName === "Recurso propio") return fail("Ese origen ya existe.");
-      if ((db.incomeOrigins || []).some(function (o) { return String(o.name || "").toLowerCase() === originName.toLowerCase(); })) {
-        return fail("Ya tienes ese origen.");
+      ensureIncomeOrigins();
+      if (d.editOriginId) {
+        var editRow = db.incomeOrigins.filter(function (o) { return o.id === d.editOriginId; })[0];
+        if (!editRow) return fail("No encuentro esa fuente.");
+        var clashEdit = db.incomeOrigins.some(function (o) {
+          return o.id !== d.editOriginId && String(o.name || "").toLowerCase() === originName.toLowerCase();
+        });
+        if (clashEdit) return fail("Ya tienes una fuente con ese nombre.");
+        editRow.name = originName;
+        draft._savedName = originName;
+        afterSave("Nombre actualizado.");
+      } else {
+        if (db.incomeOrigins.some(function (o) { return String(o.name || "").toLowerCase() === originName.toLowerCase(); })) {
+          return fail("Ya tienes esa fuente de ingreso.");
+        }
+        db.incomeOrigins.push({ id: L.uid("o"), name: originName });
+        draft._savedName = originName;
+        afterSave("Fuente de ingreso agregada.");
       }
-      db.incomeOrigins.push({ id: L.uid("o"), name: originName });
-      draft._savedName = originName;
-      afterSave("Origen agregado.");
     } else if (d.kind === "deuda") {
       if (!d.name) return fail("Escribe a quién le debes.");
       var debtAmt = parseMoney(d.amount);
@@ -3446,6 +3562,7 @@
       var preset = {};
       if (t.dataset.product) preset.product = t.dataset.product;
       if (t.dataset.client) preset.client = t.dataset.client;
+      if (t.dataset.originId) preset.editOriginId = t.dataset.originId;
       draft = defaultDraft(t.dataset.kind, preset);
       ui.q = "";
       ui.fabOpen = false;
@@ -3456,7 +3573,9 @@
     if (act === "create-base") {
       pullDraft();
       resume = { draft: clone(draft), stack: stack.slice() };
-      draft = defaultDraft(t.dataset.kind, {});
+      var basePreset = {};
+      if (t.dataset.originId) basePreset.editOriginId = t.dataset.originId;
+      draft = defaultDraft(t.dataset.kind, basePreset);
       ui.q = "";
       push({ name: "form", kind: t.dataset.kind });
       return;
