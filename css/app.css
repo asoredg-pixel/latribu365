@@ -412,33 +412,48 @@ button.field.pick {
   justify-content: space-between;
   gap: 10px;
 }
-.statement-head h3 { margin: 0; }
+.statement-head h3 { margin: 0; flex: 1 1 auto; }
+.statement-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.statement-share-ico,
 .statement-close-x {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 0;
+}
+.statement-share-ico {
+  background: #8bc34a;
+  color: #fff;
+}
+.statement-close-x {
   background: #fff;
   color: #1a2332;
-  font-size: 1.35rem;
-  line-height: 1;
-  padding: 0;
+  border: 1px solid var(--line);
+}
+.statement-share-ico svg,
+.statement-close-x svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  stroke-width: 2.2;
 }
 .statement-img {
   width: 100%;
-  max-height: 62vh;
+  max-height: 72vh;
   object-fit: contain;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: #fff;
   display: block;
-}
-.statement-modal .stack {
-  position: sticky;
-  bottom: 0;
-  background: linear-gradient(to top, #fff 85%, rgba(255,255,255,0));
-  padding-top: 10px;
-  margin-top: 0;
 }
 
 .phrase { font-size: 1.35rem; line-height: 1.35; margin: 0 0 8px; }

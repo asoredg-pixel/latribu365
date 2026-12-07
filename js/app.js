@@ -783,13 +783,12 @@
   }
   function drawStatementImage(clientName) {
     var st = statementRows(clientName);
-    var raw = db.clients.filter(function (x) { return x.name === clientName; })[0] || {};
     var rows = st.rows.slice(-10);
     var canvas = document.createElement("canvas");
     canvas.width = 1080;
     var rowH = 86;
     var bodyH = Math.max(rowH, rows.length * rowH);
-    canvas.height = Math.max(1480, 620 + bodyH + 420);
+    canvas.height = Math.max(1320, 520 + bodyH + 360);
     var g = canvas.getContext("2d");
     var W = canvas.width;
     var H = canvas.height;
@@ -909,20 +908,24 @@
     ticketPath();
     g.fillStyle = "#ffffff";
     g.fill();
-    g.strokeStyle = lime;
-    g.lineWidth = 3;
-    g.stroke();
 
-    // Acabados tipo Nutrilite: hexágonos verdes
+    // Hexágonos recortados a la silueta de la tirilla (dientes incluidos)
+    g.save();
+    ticketPath();
+    g.clip();
     hexCluster(x0 + 92, y0 + 56, 1.05);
     hexCluster(x0 + w - 92, y0 + 58, 0.95);
     hexCluster(x0 + 100, y0 + h - 48, 1.0);
     hexCluster(x0 + w / 2, y0 + h - 42, 0.85);
     hexCluster(x0 + w - 100, y0 + h - 50, 1.0);
-
-    // Franja verde suave bajo el título
     g.fillStyle = "rgba(139, 195, 74, .16)";
     g.fillRect(x0 + 36, y0 + 96, w - 72, 48);
+    g.restore();
+
+    ticketPath();
+    g.strokeStyle = lime;
+    g.lineWidth = 3;
+    g.stroke();
 
     // Título
     g.fillStyle = greenDark;
@@ -943,18 +946,6 @@
     g.fillText(L.formatLong(L.todayISO()), x0 + w - 280, infoY + 36);
     dashLine(x0 + 56, infoY + 48, x0 + w / 2 - 20);
     dashLine(x0 + w - 280, infoY + 48, x0 + w - 56);
-
-    infoY += 78;
-    g.font = "600 26px Segoe UI, system-ui, sans-serif";
-    g.fillStyle = mute;
-    g.fillText("Celular", x0 + 56, infoY);
-    g.fillText("Dirección", x0 + w / 2 + 10, infoY);
-    g.fillStyle = ink;
-    g.font = "600 28px Segoe UI, system-ui, sans-serif";
-    g.fillText(String(raw.phone || "—").slice(0, 18), x0 + 56, infoY + 34);
-    g.fillText(String(raw.address || "—").slice(0, 28), x0 + w / 2 + 10, infoY + 34);
-    dashLine(x0 + 56, infoY + 46, x0 + w / 2 - 20);
-    dashLine(x0 + w / 2 + 10, infoY + 46, x0 + w - 56);
 
     // Tabla de productos
     var tableX = x0 + 48;
@@ -1060,12 +1051,6 @@
       g.font = "700 40px Segoe UI, system-ui, sans-serif";
       g.fillText(money(st.due), boxX + 22, footY + 72);
 
-      g.fillStyle = greenDark;
-      g.font = "700 24px Segoe UI, system-ui, sans-serif";
-      g.textAlign = "center";
-      g.fillText("La Tribu 365", W / 2, y0 + h - 58);
-      g.textAlign = "left";
-
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
           resolve({ blob: blob, dataUrl: canvas.toDataURL("image/png"), due: st.due });
@@ -1090,7 +1075,7 @@
   }
   function statementPreviewHtml() {
     if (!statementPreview) return "";
-    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><div class="statement-head"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><button class="statement-close-x" data-act="statement-close" aria-label="Cerrar">×</button></div><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"><div class="stack"><button class="btn primary" data-act="statement-share">Compartir</button></div></div></div>';
+    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><div class="statement-head"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><div class="statement-tools"><button type="button" class="statement-share-ico" data-act="statement-share" aria-label="Compartir">' + icon("share") + '</button><button type="button" class="statement-close-x" data-act="statement-close" aria-label="Cerrar">' + icon("x") + '</button></div></div><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"></div></div>';
   }
   function back() {
     ui.error = "";
@@ -1128,6 +1113,7 @@
       home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
       x: '<path d="M6 6l12 12M18 6 6 18"/>',
+      share: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.6 10.8 15.4 7.2M8.6 13.2 15.4 16.8"/>',
       coin: '<ellipse cx="12" cy="12" rx="8" ry="8"/><path d="M12 8v8M9.5 9.5c.6-1 3.4-1 4.2.6.7 1.4-.2 2.2-2.2 2.6-2 .4-2.8 1.1-2.2 2.4.7 1.4 3.6 1.5 4.4.4"/>',
       shop: '<path d="M3 10h18"/><path d="M4 10 5.2 5h13.6L20 10"/><path d="M5 10v9h14v-9"/><path d="M10 19v-5h4v5"/>',
       search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-3.5-3.5"/>',
