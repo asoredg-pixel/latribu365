@@ -2386,8 +2386,9 @@
     var viewH = 240;
     var sizedW = 0;
     var sizedH = 0;
-    var MAX = 88;
+    var MAX = 72;
     var LINK = 0.95;
+    var formed = false;
 
     function dist3(a, b) {
       var dx = a.x - b.x;
@@ -2504,30 +2505,23 @@
       return idx;
     }
 
-    function dropOldestLeaf() {
-      if (nodes.length < 20) return;
-      var cut = -1;
-      var oldest = Infinity;
+    function markFormed() {
+      if (formed) return;
+      formed = true;
+      canvas.classList.add("formed");
       var i;
-      for (i = 0; i < nodes.length; i++) {
-        var deg = 0;
-        var e;
-        for (e = 0; e < edges.length; e++) if (edges[e].a === i || edges[e].b === i) deg++;
-        if (deg <= 2 && nodes[i].born < oldest) {
-          oldest = nodes[i].born;
-          cut = i;
-        }
-      }
-      if (cut < 0) cut = 0;
-      edges = edges.filter(function (e) { return e.a !== cut && e.b !== cut; });
-      edges.forEach(function (e) {
-        if (e.a > cut) e.a--;
-        if (e.b > cut) e.b--;
-      });
-      pulses = pulses.filter(function (p) { return p.a !== cut && p.b !== cut; }).map(function (p) {
-        return { a: p.a > cut ? p.a - 1 : p.a, b: p.b > cut ? p.b - 1 : p.b, t: p.t };
-      });
-      nodes.splice(cut, 1);
+      for (i = 0; i < edges.length; i++) edges[i].flash = Math.max(edges[i].flash, 0.55);
+      for (i = 0; i < nodes.length; i++) nodes[i].flash = Math.max(nodes[i].flash, 0.45);
+    }
+
+    function fireNeuralPulse() {
+      if (!edges.length) return;
+      var e = edges[Math.floor(Math.random() * edges.length)];
+      var forward = Math.random() > 0.45;
+      pulses.push({ a: forward ? e.a : e.b, b: forward ? e.b : e.a, t: 0, glow: 0.7 + Math.random() * 0.3 });
+      nodes[e.a].flash = Math.max(nodes[e.a].flash, 0.75);
+      nodes[e.b].flash = Math.max(nodes[e.b].flash, 0.75);
+      e.flash = Math.max(e.flash, 0.7);
     }
 
     function project(nx, ny, nz) {
@@ -2571,9 +2565,10 @@
 
     spawnNode();
     if (reduce) {
-      while (nodes.length < 42) spawnNode();
+      while (nodes.length < MAX) spawnNode();
       var ri;
       for (ri = 0; ri < nodes.length; ri++) linkNearest(ri, 3);
+      markFormed();
     }
 
     function tick() {
@@ -2598,21 +2593,26 @@
       }
       wait++;
       if (!reduce) {
-        if (wait % 14 === 0) {
-          if (nodes.length < MAX) spawnNode();
-          else {
-            dropOldestLeaf();
-            spawnNode();
+        if (!formed) {
+          if (wait % 12 === 0 && nodes.length < MAX) spawnNode();
+          if (wait % 9 === 0 && nodes.length > 4) {
+            var a = Math.floor(Math.random() * nodes.length);
+            var b = Math.floor(Math.random() * nodes.length);
+            if (a !== b && dist3(nodes[a], nodes[b]) < LINK * 1.15) addEdge(a, b);
           }
-        }
-        if (wait % 10 === 0 && nodes.length > 4) {
-          var a = Math.floor(Math.random() * nodes.length);
-          var b = Math.floor(Math.random() * nodes.length);
-          if (a !== b && dist3(nodes[a], nodes[b]) < LINK * 1.15) addEdge(a, b);
-        }
-        if (wait % 32 === 0 && nodes.length > 8) {
-          var c = Math.floor(Math.random() * nodes.length);
-          linkNearest(c, 2);
+          if (wait % 28 === 0 && nodes.length > 8) {
+            var c = Math.floor(Math.random() * nodes.length);
+            linkNearest(c, 2);
+          }
+          if (nodes.length >= MAX) markFormed();
+        } else {
+          // Diamante listo: pulsos tipo transmisión neuronal mientras se espera el ingreso.
+          if (wait % 7 === 0) fireNeuralPulse();
+          if (wait % 11 === 0) fireNeuralPulse();
+          if (wait % 19 === 0 && edges.length > 4) {
+            fireNeuralPulse();
+            fireNeuralPulse();
+          }
         }
       }
 
@@ -2621,20 +2621,26 @@
       var pts = [];
       var i;
       for (i = 0; i < nodes.length; i++) {
-        if (!reduce) nodes[i].flash *= 0.978;
+        if (!reduce) {
+          if (formed) nodes[i].flash = Math.max(0.28, nodes[i].flash * 0.985);
+          else nodes[i].flash *= 0.978;
+        }
         pts.push({ n: nodes[i], p: project(nodes[i].x, nodes[i].y, nodes[i].z), i: i });
       }
 
       var drawn = [];
       for (i = 0; i < edges.length; i++) {
         var e = edges[i];
-        if (!reduce) e.flash *= 0.99;
+        if (!reduce) {
+          if (formed) e.flash = Math.max(0.42, e.flash * 0.992);
+          else e.flash *= 0.99;
+        }
         if (!pts[e.a] || !pts[e.b]) continue;
         drawn.push({
           a: pts[e.a].p,
           b: pts[e.b].p,
           na: pts[e.a].n,
-          hot: Math.max(0.14, e.flash),
+          hot: Math.max(formed ? 0.42 : 0.14, e.flash),
           z: (pts[e.a].p.z + pts[e.b].p.z) * 0.5
         });
       }
@@ -2644,6 +2650,7 @@
         var rgb = tone(L.na);
         var depth = Math.min(L.a.p, L.b.p);
         var alpha = (0.18 + L.hot * 0.55) * (0.35 + depth * 0.65);
+        if (formed) alpha = Math.min(0.95, alpha + 0.12);
         ctx.save();
         ctx.strokeStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
         ctx.lineWidth = 0.7 + L.hot * 1.1;
@@ -2657,7 +2664,7 @@
       if (!reduce) {
         for (i = pulses.length - 1; i >= 0; i--) {
           var pu = pulses[i];
-          pu.t += 0.03;
+          pu.t += formed ? 0.038 : 0.03;
           if (pu.t > 1 || !pts[pu.a] || !pts[pu.b]) {
             pulses.splice(i, 1);
             continue;
@@ -2666,10 +2673,16 @@
           var pb = pts[pu.b].p;
           var px = pa.x + (pb.x - pa.x) * pu.t;
           var py = pa.y + (pb.y - pa.y) * pu.t;
+          var glow = pu.glow == null ? 0.85 : pu.glow;
+          var trail = 1 - pu.t;
           ctx.save();
-          ctx.fillStyle = "rgba(255,255,255," + (0.85 * (1 - pu.t)) + ")";
+          ctx.fillStyle = "rgba(255, 236, 180," + (glow * trail * 0.35) + ")";
           ctx.beginPath();
-          ctx.arc(px, py, 1.6 + (1 - pu.t) * 2, 0, 6.2832);
+          ctx.arc(px, py, 4.5 + trail * 3.5, 0, 6.2832);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255," + (glow * trail) + ")";
+          ctx.beginPath();
+          ctx.arc(px, py, 1.5 + trail * 2.2, 0, 6.2832);
           ctx.fill();
           ctx.restore();
         }
@@ -2679,11 +2692,11 @@
       for (i = 0; i < pts.length; i++) {
         var item = pts[i];
         var rgbN = tone(item.n);
-        var hot = Math.max(0.18, item.n.flash);
+        var hot = Math.max(formed ? 0.28 : 0.18, item.n.flash);
         var r = (1.6 + hot * 1.3) * item.p.p;
-        var alpha = 0.3 + item.p.p * 0.7;
+        var alphaN = 0.3 + item.p.p * 0.7;
         ctx.save();
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = alphaN;
         ctx.fillStyle = hot > 0.5 ? "#ffffff" : "rgb(" + Math.min(255, rgbN[0] + 40) + "," + Math.min(255, rgbN[1] + 40) + "," + Math.min(255, rgbN[2] + 20) + ")";
         ctx.beginPath();
         ctx.arc(item.p.x, item.p.y, r, 0, 6.2832);
