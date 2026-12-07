@@ -1171,9 +1171,9 @@
     if (!ui.menu) return "";
     var items = [
       ["clients", "Clientes", "people", "push"],
-      ["inventory", "Stock", "shelves", "tab"],
+      ["inventory", "Stock", "shelves", "push"],
       ["catalog", "Productos", "box", "push"],
-      ["money", "Caja", "wallet", "tab"],
+      ["money", "Caja", "wallet", "push"],
       ["agenda", "Recompra", "chat", "push"],
       ["history", "Movimientos", "coin", "push"],
       ["settings", "Ajustes", "gear", "push"],
@@ -1188,13 +1188,12 @@
     var r = route();
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
-    if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register" || r.name === "money" || r.name === "inventory") {
+    if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register") {
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
         return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
       }
-      var shopTitle = r.name === "money" ? "Caja" : (r.name === "inventory" ? "Stock" : "Mi tienda");
-      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>' + esc(shopTitle) + '</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi tienda</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">+</button>'
@@ -1209,6 +1208,8 @@
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
       client: r.client || "Cliente",
+      inventory: "Stock",
+      money: "Caja",
       agenda: "Recompra",
       history: "Movimientos",
       settings: "Ajustes",
@@ -1401,9 +1402,9 @@
       var prod = findProduct(it.name) || {};
       var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
       var tone = it.stock <= 0 ? "out" : (it.stock <= 2 ? "low" : "ok");
-      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="qty ' + tone + '">' + trimNum(it.stock) + "</span></button>";
+      return '<button type="button" class="row person" data-act="product" data-name="' + esc(it.name) + '" data-from="stock">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(it.category || "") + '</span></span><span class="qty ' + tone + '">' + trimNum(it.stock) + "</span></button>";
     }).join("");
-    return '<section class="screen"><p class="help">Solo lo comprado, primero lo más vendido. Verde: más de 2. Amarillo: 1 o 2. Rojo: nada.</p><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
+    return '<section class="screen"><label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre"></label><section class="card list-card">' + (rows || '<p class="help">Todavía no hay productos comprados.</p>') + "</section></section>";
   }
 
   function trimNum(n) {
@@ -1426,11 +1427,13 @@
     var nameEl = document.getElementById("productName");
     var codeEl = document.getElementById("productCode");
     var daysEl = document.getElementById("durationDays");
-    if (!nameEl && !daysEl) return;
+    var stockEl = document.getElementById("stockQty");
+    if (!nameEl && !daysEl && !stockEl) return;
     ui.editBuffer = {
       name: nameEl ? nameEl.value : "",
       code: codeEl ? codeEl.value : "",
       days: daysEl ? daysEl.value : "",
+      stock: stockEl ? stockEl.value : null,
     };
   }
   function squeezePhoto(file) {
@@ -1495,6 +1498,7 @@
 
   function viewProduct() {
     var name = route().product;
+    var fromStock = route().from === "stock";
     var prod = db.products.filter(function (p) { return p.name === name; })[0];
     if (!prod) return '<section class="screen plain"><p>No encuentro ese producto.</p></section>';
     if (ui.editFor !== name) {
@@ -1505,11 +1509,6 @@
       ui.pendingPhoto = undefined;
       ui.editBuffer = null;
     }
-    var used = db.sales.some(function (s) { return s.product === name; }) || db.purchases.some(function (p) { return p.product === name; }) || db.consumption.some(function (c) { return c.product === name; });
-    var states = [["activo", "Activo"], ["agotado", "Agotado"], ["descontinuado", "Descontinuado"]].map(function (pair) {
-      return '<button type="button" class="chip' + (ui.editStatus === pair[0] ? " on" : "") + '" data-act="set-status" data-status="' + pair[0] + '">' + pair[1] + "</button>";
-    }).join("");
-    var remove = '<button class="btn danger" data-act="delete-product" data-name="' + esc(name) + '">Quitar de la lista</button>';
     var lines = CATALOG.map(function (group) {
       return '<button type="button" class="chip' + (ui.editLine === group.line ? " on" : "") + '" data-act="set-line" data-line="' + esc(group.line) + '">' + esc(group.line) + "</button>";
     }).join("");
@@ -1517,20 +1516,28 @@
     var items = group ? group.items.map(function (item) {
       return '<button type="button" class="chip' + (ui.editItem === item ? " on" : "") + '" data-act="set-item" data-item="' + esc(item) + '">' + esc(item) + "</button>";
     }).join("") : "";
-    var lead = db.settings.reorderLeadDays || 5;
     var daysNow = prod.durationDays || "";
     var editName = ui.editBuffer ? ui.editBuffer.name : (prod.name || name);
     var editCode = ui.editBuffer ? ui.editBuffer.code : (prod.code || "");
     var editDays = ui.editBuffer ? ui.editBuffer.days : daysNow;
-    var useHelp = editDays
-      ? "Una unidad alcanza cerca de " + editDays + " días. Al vender, se multiplica por la cantidad. El aviso sale " + lead + " días antes de que se acabe."
-      : "Si lo dejas vacío, este producto no avisa recompra. Sirve para accesorios que no se gastan.";
     var suggest = prod.suggestedPrice
-      ? '<p class="help">Te sale ' + money(entrepreneurPrice(prod.suggestedPrice)) + ". Es el precio de Amway menos el " + Math.round(memberRate() * 100) + "%. Al público " + money(prod.suggestedPrice) + ". El precio de tu venta se escribe al vender.</p>"
+      ? '<p class="help">Te sale: ' + money(entrepreneurPrice(prod.suggestedPrice)) + " · Precio público: " + money(prod.suggestedPrice) + "</p>"
       : "";
-    var shownPhoto = ui.pendingPhoto !== undefined ? ui.pendingPhoto : prod.photo;
-    var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, shownPhoto);
-    return '<section class="screen plain">' + face + '<section class="card">' + photoActions(!!shownPhoto) + suggest + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label><h3>Tiempo de uso</h3><label class="field"><span>Días que dura una unidad</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label><p class="help">' + esc(useHelp) + '</p><h3>Estado</h3><div class="filters">' + states + '</div><p class="help">' + (used ? "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí. Las ventas ya anotadas se conservan." : "Si Amway lo agota, lo descontinúa o cambia el código, ajústalo aquí.") + '</p><h3>Categoría</h3><div class="filters">' + lines + '</div>' + (items ? '<div class="filters">' + items + "</div>" : "") + '<button class="btn primary" data-act="save-product">Guardar producto</button></section>' + remove + "</section>";
+    var face = shot(prod.code, String(name || "?").trim().charAt(0).toUpperCase(), true, prod.photo);
+    var stockNow = productStock(name);
+    var stockShown = ui.editBuffer && ui.editBuffer.stock != null ? ui.editBuffer.stock : String(Math.round(L.num(stockNow) * 100) / 100);
+    var stockBlock = fromStock
+      ? '<h3>Stock</h3><label class="field"><span>Cantidad en bodega</span><input class="input" id="stockQty" inputmode="decimal" value="' + esc(stockShown) + '" placeholder="0"></label><p class="help">Si la cuenta no cuadra, ajústalo aquí. Las ventas y compras siguen igual.</p>'
+      : "";
+    var categoryBlock = fromStock
+      ? ""
+      : '<h3>Categoría</h3><div class="filters">' + lines + "</div>" + (items ? '<div class="filters">' + items + "</div>" : "");
+    return '<section class="screen plain">' + face + '<section class="card">' + suggest
+      + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label>'
+      + stockBlock
+      + '<label class="field"><span>Tiempo de uso</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label>'
+      + categoryBlock
+      + '<button class="btn primary" data-act="save-product">Guardar producto</button></section></section>';
   }
 
   function viewCatalog() {
@@ -3194,11 +3201,16 @@
     }
     if (act === "stock") {
       ui.q = "";
-      goTab("inventory");
+      ui.menu = false;
+      stack = [{ name: "home" }, { name: "inventory" }];
+      render();
       return;
     }
     if (act === "histfilter") { ui.histFilter = t.dataset.value; render(); return; }
-    if (act === "product") { push({ name: "product", product: t.dataset.name }); return; }
+    if (act === "product") {
+      push({ name: "product", product: t.dataset.name, from: t.dataset.from || "" });
+      return;
+    }
     if (act === "client") {
       ui.clientOpen = { datos: false, cobros: false, ventas: false };
       push({ name: "client", client: t.dataset.name });
@@ -3388,15 +3400,24 @@
         prod.durationDays = days;
       }
       prod.durationCustom = true;
+      var stockEl = document.getElementById("stockQty");
+      if (stockEl) {
+        var wanted = parseMoney(stockEl.value);
+        if (!Number.isFinite(wanted) || wanted < 0) { toast("Revisa la cantidad en bodega."); return; }
+        var oldAdj = L.num(prod.stockAdj);
+        var natural = productStock(prod.name) - oldAdj;
+        prod.stockAdj = Math.round((wanted - natural) * 100) / 100;
+      }
       if (ui.pendingPhoto !== undefined) {
         prod.photo = ui.pendingPhoto || "";
         ui.pendingPhoto = undefined;
       }
       ui.editBuffer = null;
-      prod.status = ui.editStatus || "activo";
-      prod.line = ui.editLine || "";
-      prod.item = ui.editItem || "";
-      prod.category = prod.item || "Sin ubicar";
+      if (route().from !== "stock") {
+        prod.line = ui.editLine || "";
+        prod.item = ui.editItem || "";
+        prod.category = prod.item || "Sin ubicar";
+      }
       prod.filed = true;
       persist();
       toast("Producto actualizado.");

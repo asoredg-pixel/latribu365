@@ -140,9 +140,10 @@
         arriving += num(p.qty);
         arrivingCost += costOfPurchase(p);
       });
-      var stock = recv.qty + arriving - soldQty - usedQty;
+      var stockAdj = num(prod.stockAdj);
+      var stock = recv.qty + arriving - soldQty - usedQty + stockAdj;
       var stockValue = recv.cost + arrivingCost - soldCost - usedCost;
-      var bought = recv.qty + arriving > 0 || soldQty > 0 || usedQty > 0;
+      var bought = recv.qty + arriving > 0 || soldQty > 0 || usedQty > 0 || stockAdj !== 0;
       var status = "Sin compras";
       if (bought) {
         if (stock <= 0) status = "Agotado";
