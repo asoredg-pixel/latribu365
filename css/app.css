@@ -960,6 +960,17 @@ button.field.pick {
 .drawer-link b { font-size: .95rem; }
 
 .sale-line { padding-top: 10px; }
+.sale-line.bare {
+  margin-bottom: 12px;
+}
+.sale-line.bare .sale-pick { margin-bottom: 0; }
+.sale-line.card .sale-pick {
+  border: 0;
+  background: transparent;
+  padding: 0 0 8px;
+  min-height: 0;
+  margin-bottom: 0;
+}
 .sale-line-head {
   display: flex;
   justify-content: flex-end;

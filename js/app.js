@@ -733,19 +733,18 @@
     var left = line.product ? lineStockRemaining(line.product, idx) : 0;
     var priceShown = line.unitPrice ? formatThousands(parseMoney(line.unitPrice)) : "";
     var canRemove = saleLines().length > 1;
+    var pick = '<button type="button" class="field pick sale-pick" data-act="picker" data-which="lineProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>";
+    if (!line.product) {
+      return '<div class="sale-line bare" data-sale-card="' + idx + '">' + pick + "</div>";
+    }
     var head = canRemove
       ? '<div class="sale-line-head"><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
       : "";
-    var details = "";
-    if (line.product) {
-      details = '<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
-        + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
-        + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
-        + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div>";
-    }
-    return '<article class="card sale-line" data-sale-card="' + idx + '">' + head
-      + '<button type="button" class="field pick sale-pick" data-act="picker" data-which="lineProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>"
-      + details + "</article>";
+    var details = '<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
+      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
+      + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
+      + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div>";
+    return '<article class="card sale-line" data-sale-card="' + idx + '">' + head + pick + details + "</article>";
   }
   function statementRows(clientName) {
     var rows = db.sales.filter(function (s) {
@@ -2110,7 +2109,6 @@
       var lineCards = lines.map(function (line, idx) { return saleLineCard(line, idx); }).join("");
       body = field("Fecha", "date", "text")
         + pickButton("Cliente", "client", "Elegir cliente")
-        + '<p class="help">Puedes agregar varios productos. Solo salen con stock y primero los más vendidos.</p>'
         + lineCards
         + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
         + moneyField("Abono o pago recibido ahora", "abono")
