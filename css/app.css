@@ -964,41 +964,48 @@ button.field.pick {
 .rebuy-actions {
   display: flex;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
 }
 .rebuy-actions .icon-btn {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
-  border: 0;
-}
-.icon-btn.wa {
-  background: transparent;
-  box-shadow: none;
+  flex: 0 0 44px;
   border: 0;
   padding: 0;
-  width: 40px;
-  height: 40px;
+  box-sizing: border-box;
+}
+.rebuy-actions .icon-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+.icon-btn.wa {
+  background: #0b0b0b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
+  overflow: hidden;
 }
 .icon-btn.wa .wa-mark {
   display: block;
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
   border-radius: 50%;
 }
 .icon-btn.cal {
-  background: #eef3f8;
-  color: #1a4a6b;
+  background: #1a4a6b;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(26, 74, 107, .22);
 }
 .icon-btn.done {
-  background: #e7f6ec;
-  color: #1c6b45;
-  flex: 0 0 auto;
+  background: #1c6b45;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(28, 107, 69, .22);
 }
 .reschedule-presets {
   margin: 0 0 12px;

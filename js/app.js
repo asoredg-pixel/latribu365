@@ -1285,7 +1285,7 @@
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
     };
     if (name === "whatsapp") {
-      return '<img class="wa-mark" src="img/whatsapp.png?v=70" width="34" height="34" alt="" decoding="async">';
+      return '<img class="wa-mark" src="img/whatsapp.png?v=71" width="44" height="44" alt="" decoding="async">';
     }
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
