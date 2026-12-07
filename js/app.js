@@ -721,15 +721,20 @@
     var prod = findProduct(line.product);
     var left = line.product ? lineStockRemaining(line.product, idx) : 0;
     var priceShown = line.unitPrice ? formatThousands(parseMoney(line.unitPrice)) : "";
-    var meta = line.product
-      ? ('<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>")
+    var canRemove = saleLines().length > 1;
+    var head = canRemove
+      ? '<div class="sale-line-head"><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
       : "";
-    return '<article class="card sale-line" data-sale-card="' + idx + '"><div class="sale-line-head"><b>Producto ' + (idx + 1) + '</b><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
+    var details = "";
+    if (line.product) {
+      details = '<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
+        + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
+        + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
+        + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div>";
+    }
+    return '<article class="card sale-line" data-sale-card="' + idx + '">' + head
       + '<button type="button" class="field pick sale-pick" data-act="picker" data-which="lineProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>"
-      + meta
-      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
-      + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
-      + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div></article>";
+      + details + "</article>";
   }
   function statementRows(clientName) {
     var rows = db.sales.filter(function (s) {
@@ -1615,8 +1620,8 @@
     return '<button type="button" class="field pick" data-act="picker" data-which="' + field + '"><span>' + esc(label) + '</span><strong class="' + (value ? "" : "ph") + '">' + esc(value || placeholder) + "</strong></button>";
   }
 
-  function choices(name, options) {
-    return '<div class="choices">' + options.map(function (o) {
+  function choices(name, options, extraClass) {
+    return '<div class="choices' + (extraClass ? " " + extraClass : "") + '">' + options.map(function (o) {
       return '<button type="button" class="chip ' + (draft[name] === o ? "on" : "") + '" data-act="choice" data-name="' + esc(name) + '" data-value="' + esc(o) + '">' + esc(o) + "</button>";
     }).join("") + "</div>";
   }
@@ -1646,14 +1651,14 @@
         + '<p class="help">Puedes agregar varios productos. Solo salen con stock y primero los más vendidos.</p>'
         + lineCards
         + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
-        + '<label class="field"><span>Abono o pago recibido ahora</span><input class="input" data-field="abono" inputmode="decimal" value="' + esc(draft.abono || "") + '" placeholder="0"></label>'
-        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Nequi", "Ajuste"])
+        + '<label class="field"><span>Abono o pago recibido ahora</span><span class="money-field"><span class="money-prefix">$</span><input class="input" data-field="abono" inputmode="numeric" value="' + esc(draft.abono ? formatThousands(parseMoney(draft.abono)) : "") + '" placeholder="0"></span></label>'
+        + '<span class="field"><span>Cómo pagó</span></span>' + choices("payMethod", ["Efectivo", "Nequi"], "compact")
         + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
         + '<div class="preview"><span class="help">Total venta</span><b>' + money(sums.subtotal) + '</b><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div><p class="help">Si queda saldo, después registras más abonos en la pestaña Pago.</p></div>';
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
       var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
-      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi", "Ajuste"]) + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + " Un ajuste es un descuento: no entra a la caja.</p>";
+      body = field("Fecha", "date", "text") + pickButton("Cliente", "client", "Elegir cliente u Hogar") + field("Monto", "amount", "decimal") + '<span class="field"><span>Cómo pagó</span></span>' + choices("method", ["Efectivo", "Nequi"], "compact") + field("Nota", "note", "text", "Ej. abono parcial o pago del producto") + '<p class="help">' + esc(hint) + "</p>";
     } else if (kind === "compra") {
       var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
       var buyProd = findProduct(draft.product);
@@ -2570,7 +2575,12 @@
   function pullDraft() {
     if (!draft) return;
     document.querySelectorAll("[data-field]").forEach(function (el) {
-      draft[el.dataset.field] = el.value;
+      if (el.dataset.field === "abono") {
+        var digits = String(el.value || "").replace(/\D/g, "");
+        draft.abono = digits ? String(Number(digits)) : "";
+      } else {
+        draft[el.dataset.field] = el.value;
+      }
     });
   }
   function pullDay() {
@@ -3369,7 +3379,14 @@
 
   function onInput(e) {
     if (e.target.dataset.field && draft) {
-      draft[e.target.dataset.field] = e.target.value;
+      if (e.target.dataset.field === "abono") {
+        var abonoDigits = String(e.target.value || "").replace(/\D/g, "");
+        draft.abono = abonoDigits ? String(Number(abonoDigits)) : "";
+        var abonoShown = abonoDigits ? formatThousands(Number(abonoDigits)) : "";
+        if (e.target.value !== abonoShown) e.target.value = abonoShown;
+      } else {
+        draft[e.target.dataset.field] = e.target.value;
+      }
       if (e.target.dataset.field === "total") draft.totalTouched = true;
       if (e.target.dataset.field === "ivaPct") draft.ivaTouched = true;
       if (e.target.dataset.field === "qty" && draft.kind === "venta" && !draft.totalTouched && draft.product) {

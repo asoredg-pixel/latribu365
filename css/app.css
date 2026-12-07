@@ -277,6 +277,13 @@ button.field.pick {
 }
 
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.choices.compact { gap: 6px; }
+.choices.compact .chip {
+  padding: 5px 12px;
+  min-height: 32px;
+  font-size: .9rem;
+  font-weight: 650;
+}
 .chip {
   border: 1px solid var(--line); background: #fff; border-radius: 999px;
   padding: 8px 12px; min-height: 40px;
@@ -642,23 +649,24 @@ button.field.pick {
 }
 .fab-option b { display: block; font-size: 1rem; font-weight: 750; }
 .shop-fab {
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #1a2332;
-  font-size: 2.4rem;
+  border-radius: 50%;
+  background: #1c6b45;
+  color: #fff;
+  font-size: 1.85rem;
   font-weight: 500;
   line-height: 1;
   display: grid;
   place-items: center;
   padding: 0;
-  box-shadow: none;
+  box-shadow: 0 8px 20px rgba(28, 107, 69, .28);
 }
 .shop-fab.open {
-  background: transparent;
-  color: #1a2332;
+  background: #1a2332;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(26, 35, 50, .28);
 }
 .rebuy-block { margin: 0 0 14px; }
 .rebuy-head {
@@ -729,7 +737,7 @@ button.field.pick {
 .sale-line { padding-top: 10px; }
 .sale-line-head {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
