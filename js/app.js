@@ -783,46 +783,193 @@
   }
   function drawStatementImage(clientName) {
     var st = statementRows(clientName);
+    var raw = db.clients.filter(function (x) { return x.name === clientName; })[0] || {};
+    var rows = st.rows.slice(-10);
     var canvas = document.createElement("canvas");
     canvas.width = 1080;
-    var count = Math.min(10, st.rows.length || 1);
-    canvas.height = Math.max(1080, 460 + count * 98 + 260);
+    var rowH = 86;
+    var bodyH = Math.max(rowH, rows.length * rowH);
+    canvas.height = Math.max(1480, 620 + bodyH + 420);
     var g = canvas.getContext("2d");
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    var W = canvas.width;
+    var H = canvas.height;
+    var x0 = 78;
+    var w = W - 156;
+    var y0 = 70;
+    var h = H - 140;
+    var zig = 16;
+    var pink = "#e8a0b5";
+    var pinkDeep = "#d47896";
+    var ink = "#2a2430";
+    var mute = "#7a6f7a";
 
-    var x0 = 90;
-    var w = 900;
-    var y0 = 40;
-    var h = canvas.height - 80;
-    g.fillStyle = "#ffffff";
-    g.strokeStyle = "#dbe4ef";
-    g.lineWidth = 2;
-    g.fillRect(x0, y0, w, h);
-    g.strokeRect(x0, y0, w, h);
+    function roundRect(x, y, rw, rh, r) {
+      var rr = Math.min(r, rw / 2, rh / 2);
+      g.beginPath();
+      g.moveTo(x + rr, y);
+      g.arcTo(x + rw, y, x + rw, y + rh, rr);
+      g.arcTo(x + rw, y + rh, x, y + rh, rr);
+      g.arcTo(x, y + rh, x, y, rr);
+      g.arcTo(x, y, x + rw, y, rr);
+      g.closePath();
+    }
+    function ticketPath() {
+      var notchY = y0 + 150;
+      var notchR = 22;
+      g.beginPath();
+      g.moveTo(x0, y0 + zig);
+      for (var tx = 0; tx < w; tx += zig * 2) {
+        g.lineTo(x0 + Math.min(tx + zig, w), y0);
+        g.lineTo(x0 + Math.min(tx + zig * 2, w), y0 + zig);
+      }
+      g.lineTo(x0 + w, notchY - notchR);
+      g.arc(x0 + w, notchY, notchR, -Math.PI / 2, Math.PI / 2, true);
+      g.lineTo(x0 + w, y0 + h - zig);
+      for (var bx = w; bx > 0; bx -= zig * 2) {
+        g.lineTo(x0 + Math.max(bx - zig, 0), y0 + h);
+        g.lineTo(x0 + Math.max(bx - zig * 2, 0), y0 + h - zig);
+      }
+      g.lineTo(x0, notchY + notchR);
+      g.arc(x0, notchY, notchR, Math.PI / 2, -Math.PI / 2, true);
+      g.closePath();
+    }
+    function softBlob(x, y, r, color, a) {
+      g.save();
+      g.globalAlpha = a == null ? 0.55 : a;
+      g.fillStyle = color;
+      g.beginPath();
+      g.ellipse(x, y, r * 1.15, r * 0.9, -0.35, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    function leaf(x, y, len, ang, color) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(ang);
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.quadraticCurveTo(len * 0.35, -len * 0.45, len, 0);
+      g.quadraticCurveTo(len * 0.35, len * 0.45, 0, 0);
+      g.fill();
+      g.restore();
+    }
+    function flower(x, y, scale) {
+      var s = scale || 1;
+      softBlob(x - 18 * s, y - 6 * s, 16 * s, "#f2b8c8", 0.7);
+      softBlob(x + 16 * s, y - 8 * s, 15 * s, "#f7c9d6", 0.65);
+      softBlob(x - 8 * s, y + 14 * s, 14 * s, "#e9a6bc", 0.6);
+      softBlob(x + 12 * s, y + 12 * s, 13 * s, "#f4d0a8", 0.55);
+      softBlob(x, y, 11 * s, "#f7e3a1", 0.8);
+      softBlob(x + 2 * s, y - 1 * s, 5 * s, "#fff8e8", 0.9);
+      leaf(x - 28 * s, y + 8 * s, 34 * s, 2.5, "rgba(126,176,138,.55)");
+      leaf(x + 22 * s, y + 14 * s, 30 * s, 0.7, "rgba(154,196,160,.5)");
+    }
+    function dashLine(x1, y, x2) {
+      g.strokeStyle = "#e4c7d2";
+      g.lineWidth = 2;
+      g.setLineDash([5, 7]);
+      g.beginPath();
+      g.moveTo(x1, y);
+      g.lineTo(x2, y);
+      g.stroke();
+      g.setLineDash([]);
+    }
 
-    // Cabecera decorativa, limpia y recta
-    g.fillStyle = "#113c76";
-    g.fillRect(x0 + 24, y0 + 24, w - 48, 58);
-    g.fillStyle = "#9ad400";
-    g.fillRect(x0 + 24, y0 + 82, w - 48, 8);
+    // Fondo suave tipo tirilla digital
+    var bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#f7e9ef");
+    bg.addColorStop(0.55, "#f3e6f4");
+    bg.addColorStop(1, "#e9e4f5");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
 
-    g.fillStyle = "#1f1f1f";
-    g.font = "700 52px Segoe UI";
-    g.fillText("ESTADO DE CUENTA", x0 + 34, y0 + 160);
-    g.font = "700 36px Segoe UI";
-    g.fillText(clientLabel(clientName), x0 + 34, y0 + 208);
-    g.font = "600 28px Segoe UI";
-    g.fillText("Corte: " + L.formatLong(L.todayISO()), x0 + 34, y0 + 248);
-    g.strokeStyle = "#3a4654";
-    g.setLineDash([6, 6]);
-    g.beginPath();
-    g.moveTo(x0 + 28, y0 + 274);
-    g.lineTo(x0 + w - 28, y0 + 274);
+    // Sombra de la tirilla
+    g.save();
+    g.shadowColor = "rgba(70, 40, 70, .18)";
+    g.shadowBlur = 28;
+    g.shadowOffsetY = 10;
+    ticketPath();
+    g.fillStyle = "#fffdfb";
+    g.fill();
+    g.restore();
+
+    ticketPath();
+    g.fillStyle = "#fffdfb";
+    g.fill();
+    g.strokeStyle = pink;
+    g.lineWidth = 3;
     g.stroke();
-    g.setLineDash([]);
 
-    var rows = st.rows.slice(-10);
+    // Acabados florales arriba y abajo
+    flower(x0 + 70, y0 + 48, 1.15);
+    flower(x0 + w - 70, y0 + 52, 1.05);
+    softBlob(x0 + 120, y0 + 30, 22, "#c9dfd0", 0.45);
+    softBlob(x0 + w - 130, y0 + 28, 20, "#d7e4f4", 0.4);
+    flower(x0 + 90, y0 + h - 36, 1.1);
+    flower(x0 + w / 2, y0 + h - 28, 0.95);
+    flower(x0 + w - 90, y0 + h - 40, 1.05);
+    softBlob(x0 + w / 2 - 70, y0 + h - 18, 26, "#c9dfd0", 0.35);
+    softBlob(x0 + w / 2 + 80, y0 + h - 22, 24, "#d7e4f4", 0.32);
+
+    // Título atractivo
+    g.fillStyle = ink;
+    g.font = "italic 700 58px Georgia, 'Times New Roman', serif";
+    g.textAlign = "center";
+    g.fillText("Estado de cuenta", W / 2, y0 + 128);
+    g.textAlign = "left";
+
+    // Datos cliente
+    var infoY = y0 + 188;
+    g.font = "600 26px Segoe UI, system-ui, sans-serif";
+    g.fillStyle = mute;
+    g.fillText("Cliente", x0 + 56, infoY);
+    g.fillText("Fecha", x0 + w - 280, infoY);
+    g.fillStyle = ink;
+    g.font = "700 30px Segoe UI, system-ui, sans-serif";
+    g.fillText(String(clientLabel(clientName)).slice(0, 28), x0 + 56, infoY + 36);
+    g.fillText(L.formatLong(L.todayISO()), x0 + w - 280, infoY + 36);
+    dashLine(x0 + 56, infoY + 48, x0 + w / 2 - 20);
+    dashLine(x0 + w - 280, infoY + 48, x0 + w - 56);
+
+    infoY += 78;
+    g.font = "600 26px Segoe UI, system-ui, sans-serif";
+    g.fillStyle = mute;
+    g.fillText("Celular", x0 + 56, infoY);
+    g.fillText("Dirección", x0 + w / 2 + 10, infoY);
+    g.fillStyle = ink;
+    g.font = "600 28px Segoe UI, system-ui, sans-serif";
+    g.fillText(String(raw.phone || "—").slice(0, 18), x0 + 56, infoY + 34);
+    g.fillText(String(raw.address || "—").slice(0, 28), x0 + w / 2 + 10, infoY + 34);
+    dashLine(x0 + 56, infoY + 46, x0 + w / 2 - 20);
+    dashLine(x0 + w / 2 + 10, infoY + 46, x0 + w - 56);
+
+    // Tabla de productos
+    var tableX = x0 + 48;
+    var tableW = w - 96;
+    var tableY = infoY + 78;
+    var headH = 58;
+    roundRect(tableX, tableY, tableW, headH + bodyH + 18, 22);
+    g.fillStyle = "#fff";
+    g.fill();
+    g.strokeStyle = pinkDeep;
+    g.lineWidth = 3;
+    g.stroke();
+
+    roundRect(tableX + 8, tableY + 8, tableW - 16, headH, 16);
+    g.fillStyle = "#fce8ef";
+    g.fill();
+    g.strokeStyle = pink;
+    g.lineWidth = 2;
+    g.stroke();
+
+    g.fillStyle = ink;
+    g.font = "700 24px Segoe UI, system-ui, sans-serif";
+    g.fillText("Descripción", tableX + 28, tableY + 44);
+    g.fillText("Cant.", tableX + tableW - 330, tableY + 44);
+    g.fillText("Precio", tableX + tableW - 230, tableY + 44);
+    g.fillText("Subtotal", tableX + tableW - 120, tableY + 44);
+
     function loadImg(src) {
       return new Promise(function (resolve) {
         if (!src) return resolve(null);
@@ -833,69 +980,79 @@
       });
     }
     return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); })).then(function (imgs) {
-      var y = y0 + 314;
-      g.font = "700 28px Segoe UI";
-      g.fillText("PRODUCTO", x0 + 130, y);
-      g.fillText("CANT.", x0 + 550, y);
-      g.fillText("PRECIO", x0 + 650, y);
-      g.fillText("VALOR", x0 + 765, y);
-      y += 26;
-      g.strokeStyle = "#d4dde8";
-      g.beginPath();
-      g.moveTo(x0 + 28, y);
-      g.lineTo(x0 + w - 28, y);
-      g.stroke();
-      y += 24;
-      g.font = "500 28px Segoe UI";
+      var y = tableY + headH + 18;
+      if (!rows.length) {
+        g.fillStyle = mute;
+        g.font = "500 28px Segoe UI, system-ui, sans-serif";
+        g.fillText("Sin movimientos en este corte.", tableX + 28, y + 40);
+      }
       rows.forEach(function (r, i) {
-        var img = imgs[i];
-        g.fillStyle = "#f5f8fc";
-        g.fillRect(x0 + 42, y - 32, 64, 64);
-        if (img) {
-          g.drawImage(img, x0 + 44, y - 30, 60, 60);
-        } else {
-          g.fillStyle = "#222";
-          g.font = "700 24px Segoe UI";
-          g.fillText(String(r.product || "?").charAt(0).toUpperCase(), x0 + 66, y + 10);
-          g.font = "500 28px Segoe UI";
+        var ry = y + i * rowH;
+        if (i % 2 === 1) {
+          g.fillStyle = "#fff4f8";
+          g.fillRect(tableX + 10, ry, tableW - 20, rowH - 6);
         }
-        g.fillStyle = "#1f1f1f";
-        g.fillText(String(r.product).slice(0, 24), x0 + 130, y);
-        g.fillText(trimNum(r.qty), x0 + 565, y);
-        g.fillText(money(r.unit), x0 + 640, y);
-        g.fillText(money(r.total), x0 + 750, y);
-        y += 78;
+        var img = imgs[i];
+        g.fillStyle = "#f7eef2";
+        roundRect(tableX + 22, ry + 10, 52, 52, 12);
+        g.fill();
+        if (img) {
+          g.save();
+          roundRect(tableX + 22, ry + 10, 52, 52, 12);
+          g.clip();
+          g.drawImage(img, tableX + 22, ry + 10, 52, 52);
+          g.restore();
+        } else {
+          g.fillStyle = pinkDeep;
+          g.font = "700 22px Segoe UI, system-ui, sans-serif";
+          g.fillText(String(r.product || "?").charAt(0).toUpperCase(), tableX + 40, ry + 44);
+        }
+        g.fillStyle = ink;
+        g.font = "600 26px Segoe UI, system-ui, sans-serif";
+        g.fillText(String(r.product || "").slice(0, 22), tableX + 88, ry + 44);
+        g.font = "500 24px Segoe UI, system-ui, sans-serif";
+        g.fillText(trimNum(r.qty), tableX + tableW - 310, ry + 44);
+        g.fillText(money(r.unit), tableX + tableW - 240, ry + 44);
+        g.font = "700 24px Segoe UI, system-ui, sans-serif";
+        g.fillText(money(r.total), tableX + tableW - 120, ry + 44);
       });
 
-      y += 10;
-      g.setLineDash([6, 6]);
-      g.beginPath();
-      g.moveTo(x0 + 28, y);
-      g.lineTo(x0 + w - 28, y);
-      g.stroke();
-      g.setLineDash([]);
-      y += 44;
+      var footY = tableY + headH + bodyH + 56;
+      // Totales
+      g.font = "600 30px Segoe UI, system-ui, sans-serif";
+      g.fillStyle = mute;
+      g.fillText("Total compra", tableX + 8, footY);
+      g.fillStyle = ink;
+      g.fillText(money(st.sold), tableX + tableW - 8 - g.measureText(money(st.sold)).width, footY);
+      footY += 42;
+      g.fillStyle = mute;
+      g.fillText("Abonos", tableX + 8, footY);
+      g.fillStyle = ink;
+      var abonoTxt = "− " + money(st.paid);
+      g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
 
-      g.font = "600 42px Segoe UI";
-      g.fillText("Total compra", x0 + 40, y);
-      g.fillText(money(st.sold), x0 + 610, y);
-      y += 48;
-      g.fillText("Abonos", x0 + 40, y);
-      g.fillText("− " + money(st.paid), x0 + 610, y);
-      y += 66;
-      g.font = "700 56px Segoe UI";
-      g.fillStyle = "#113c76";
-      g.fillText("Saldo pendiente", x0 + 40, y);
-      g.fillText(money(st.due), x0 + 550, y);
-      g.fillStyle = "#1f1f1f";
-
-      g.strokeStyle = "#3a4654";
-      g.setLineDash([5, 8]);
-      g.beginPath();
-      g.moveTo(x0 + 28, y + 36);
-      g.lineTo(x0 + w - 28, y + 36);
+      footY += 28;
+      var boxW = 360;
+      var boxH = 92;
+      var boxX = tableX + tableW - boxW;
+      roundRect(boxX, footY, boxW, boxH, 18);
+      g.fillStyle = "#fff";
+      g.fill();
+      g.strokeStyle = pinkDeep;
+      g.lineWidth = 3;
       g.stroke();
-      g.setLineDash([]);
+      g.fillStyle = mute;
+      g.font = "600 24px Segoe UI, system-ui, sans-serif";
+      g.fillText("Saldo pendiente", boxX + 22, footY + 34);
+      g.fillStyle = "#1c6b45";
+      g.font = "700 40px Segoe UI, system-ui, sans-serif";
+      g.fillText(money(st.due), boxX + 22, footY + 72);
+
+      g.fillStyle = mute;
+      g.font = "italic 600 26px Georgia, 'Times New Roman', serif";
+      g.textAlign = "center";
+      g.fillText("La Tribu 365", W / 2, y0 + h - 58);
+      g.textAlign = "left";
 
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
