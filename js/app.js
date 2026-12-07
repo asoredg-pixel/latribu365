@@ -798,10 +798,12 @@
     var y0 = 70;
     var h = H - 140;
     var zig = 16;
-    var pink = "#e8a0b5";
-    var pinkDeep = "#d47896";
-    var ink = "#2a2430";
-    var mute = "#7a6f7a";
+    var lime = "#8bc34a";
+    var limeDeep = "#689f38";
+    var green = "#1c6b45";
+    var greenDark = "#0f3d28";
+    var ink = "#1a2e22";
+    var mute = "#5f7368";
 
     function roundRect(x, y, rw, rh, r) {
       var rr = Math.min(r, rw / 2, rh / 2);
@@ -833,40 +835,54 @@
       g.arc(x0, notchY, notchR, Math.PI / 2, -Math.PI / 2, true);
       g.closePath();
     }
-    function softBlob(x, y, r, color, a) {
-      g.save();
-      g.globalAlpha = a == null ? 0.55 : a;
-      g.fillStyle = color;
+    function hexPath(cx, cy, r) {
       g.beginPath();
-      g.ellipse(x, y, r * 1.15, r * 0.9, -0.35, 0, Math.PI * 2);
-      g.fill();
+      for (var i = 0; i < 6; i++) {
+        var a = Math.PI / 6 + i * Math.PI / 3;
+        var hx = cx + r * Math.cos(a);
+        var hy = cy + r * Math.sin(a);
+        if (i === 0) g.moveTo(hx, hy);
+        else g.lineTo(hx, hy);
+      }
+      g.closePath();
+    }
+    function drawHex(cx, cy, r, fill, stroke, alpha) {
+      g.save();
+      g.globalAlpha = alpha == null ? 1 : alpha;
+      hexPath(cx, cy, r);
+      if (fill) {
+        g.fillStyle = fill;
+        g.fill();
+      }
+      if (stroke) {
+        g.strokeStyle = stroke;
+        g.lineWidth = Math.max(1.5, r * 0.08);
+        g.stroke();
+      }
       g.restore();
     }
-    function leaf(x, y, len, ang, color) {
-      g.save();
-      g.translate(x, y);
-      g.rotate(ang);
-      g.fillStyle = color;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.quadraticCurveTo(len * 0.35, -len * 0.45, len, 0);
-      g.quadraticCurveTo(len * 0.35, len * 0.45, 0, 0);
-      g.fill();
-      g.restore();
-    }
-    function flower(x, y, scale) {
+    function hexCluster(ox, oy, scale) {
       var s = scale || 1;
-      softBlob(x - 18 * s, y - 6 * s, 16 * s, "#f2b8c8", 0.7);
-      softBlob(x + 16 * s, y - 8 * s, 15 * s, "#f7c9d6", 0.65);
-      softBlob(x - 8 * s, y + 14 * s, 14 * s, "#e9a6bc", 0.6);
-      softBlob(x + 12 * s, y + 12 * s, 13 * s, "#f4d0a8", 0.55);
-      softBlob(x, y, 11 * s, "#f7e3a1", 0.8);
-      softBlob(x + 2 * s, y - 1 * s, 5 * s, "#fff8e8", 0.9);
-      leaf(x - 28 * s, y + 8 * s, 34 * s, 2.5, "rgba(126,176,138,.55)");
-      leaf(x + 22 * s, y + 14 * s, 30 * s, 0.7, "rgba(154,196,160,.5)");
+      var R = 28 * s;
+      var dx = R * 1.62;
+      var dy = R * 1.4;
+      var cells = [
+        [0, 0, R * 1.05, lime, 0.42],
+        [dx, 0, R * 0.92, limeDeep, 0.34],
+        [-dx * 0.55, dy, R * 0.88, "#aed581", 0.38],
+        [dx * 0.55, dy, R * 1.0, lime, 0.3],
+        [0, -dy * 0.95, R * 0.78, "#c5e1a5", 0.36],
+        [dx * 1.05, dy * 0.95, R * 0.7, limeDeep, 0.28],
+        [-dx, -dy * 0.2, R * 0.65, "#9ccc65", 0.32],
+      ];
+      for (var i = 0; i < cells.length; i++) {
+        var c = cells[i];
+        drawHex(ox + c[0], oy + c[1], c[2], c[3], "#ffffff", c[4]);
+        drawHex(ox + c[0], oy + c[1], c[2] * 0.72, null, "rgba(255,255,255,.55)", 0.55);
+      }
     }
     function dashLine(x1, y, x2) {
-      g.strokeStyle = "#e4c7d2";
+      g.strokeStyle = "#c5dbc8";
       g.lineWidth = 2;
       g.setLineDash([5, 7]);
       g.beginPath();
@@ -876,47 +892,43 @@
       g.setLineDash([]);
     }
 
-    // Fondo suave tipo tirilla digital
-    var bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, "#f7e9ef");
-    bg.addColorStop(0.55, "#f3e6f4");
-    bg.addColorStop(1, "#e9e4f5");
-    g.fillStyle = bg;
+    // Fondo blanco
+    g.fillStyle = "#ffffff";
     g.fillRect(0, 0, W, H);
 
     // Sombra de la tirilla
     g.save();
-    g.shadowColor = "rgba(70, 40, 70, .18)";
-    g.shadowBlur = 28;
-    g.shadowOffsetY = 10;
+    g.shadowColor = "rgba(28, 107, 69, .14)";
+    g.shadowBlur = 24;
+    g.shadowOffsetY = 8;
     ticketPath();
-    g.fillStyle = "#fffdfb";
+    g.fillStyle = "#ffffff";
     g.fill();
     g.restore();
 
     ticketPath();
-    g.fillStyle = "#fffdfb";
+    g.fillStyle = "#ffffff";
     g.fill();
-    g.strokeStyle = pink;
+    g.strokeStyle = lime;
     g.lineWidth = 3;
     g.stroke();
 
-    // Acabados florales arriba y abajo
-    flower(x0 + 70, y0 + 48, 1.15);
-    flower(x0 + w - 70, y0 + 52, 1.05);
-    softBlob(x0 + 120, y0 + 30, 22, "#c9dfd0", 0.45);
-    softBlob(x0 + w - 130, y0 + 28, 20, "#d7e4f4", 0.4);
-    flower(x0 + 90, y0 + h - 36, 1.1);
-    flower(x0 + w / 2, y0 + h - 28, 0.95);
-    flower(x0 + w - 90, y0 + h - 40, 1.05);
-    softBlob(x0 + w / 2 - 70, y0 + h - 18, 26, "#c9dfd0", 0.35);
-    softBlob(x0 + w / 2 + 80, y0 + h - 22, 24, "#d7e4f4", 0.32);
+    // Acabados tipo Nutrilite: hexágonos verdes
+    hexCluster(x0 + 92, y0 + 56, 1.05);
+    hexCluster(x0 + w - 92, y0 + 58, 0.95);
+    hexCluster(x0 + 100, y0 + h - 48, 1.0);
+    hexCluster(x0 + w / 2, y0 + h - 42, 0.85);
+    hexCluster(x0 + w - 100, y0 + h - 50, 1.0);
 
-    // Título atractivo
-    g.fillStyle = ink;
-    g.font = "italic 700 58px Georgia, 'Times New Roman', serif";
+    // Franja verde suave bajo el título
+    g.fillStyle = "rgba(139, 195, 74, .16)";
+    g.fillRect(x0 + 36, y0 + 96, w - 72, 48);
+
+    // Título
+    g.fillStyle = greenDark;
+    g.font = "700 52px Segoe UI, system-ui, sans-serif";
     g.textAlign = "center";
-    g.fillText("Estado de cuenta", W / 2, y0 + 128);
+    g.fillText("Estado de cuenta", W / 2, y0 + 132);
     g.textAlign = "left";
 
     // Datos cliente
@@ -952,18 +964,18 @@
     roundRect(tableX, tableY, tableW, headH + bodyH + 18, 22);
     g.fillStyle = "#fff";
     g.fill();
-    g.strokeStyle = pinkDeep;
+    g.strokeStyle = limeDeep;
     g.lineWidth = 3;
     g.stroke();
 
     roundRect(tableX + 8, tableY + 8, tableW - 16, headH, 16);
-    g.fillStyle = "#fce8ef";
+    g.fillStyle = "#eef7e4";
     g.fill();
-    g.strokeStyle = pink;
+    g.strokeStyle = lime;
     g.lineWidth = 2;
     g.stroke();
 
-    g.fillStyle = ink;
+    g.fillStyle = greenDark;
     g.font = "700 24px Segoe UI, system-ui, sans-serif";
     g.fillText("Descripción", tableX + 28, tableY + 44);
     g.fillText("Cant.", tableX + tableW - 330, tableY + 44);
@@ -989,11 +1001,11 @@
       rows.forEach(function (r, i) {
         var ry = y + i * rowH;
         if (i % 2 === 1) {
-          g.fillStyle = "#fff4f8";
+          g.fillStyle = "#f4faef";
           g.fillRect(tableX + 10, ry, tableW - 20, rowH - 6);
         }
         var img = imgs[i];
-        g.fillStyle = "#f7eef2";
+        g.fillStyle = "#e8f5e0";
         roundRect(tableX + 22, ry + 10, 52, 52, 12);
         g.fill();
         if (img) {
@@ -1003,7 +1015,7 @@
           g.drawImage(img, tableX + 22, ry + 10, 52, 52);
           g.restore();
         } else {
-          g.fillStyle = pinkDeep;
+          g.fillStyle = limeDeep;
           g.font = "700 22px Segoe UI, system-ui, sans-serif";
           g.fillText(String(r.product || "?").charAt(0).toUpperCase(), tableX + 40, ry + 44);
         }
@@ -1038,18 +1050,18 @@
       roundRect(boxX, footY, boxW, boxH, 18);
       g.fillStyle = "#fff";
       g.fill();
-      g.strokeStyle = pinkDeep;
+      g.strokeStyle = limeDeep;
       g.lineWidth = 3;
       g.stroke();
       g.fillStyle = mute;
       g.font = "600 24px Segoe UI, system-ui, sans-serif";
       g.fillText("Saldo pendiente", boxX + 22, footY + 34);
-      g.fillStyle = "#1c6b45";
+      g.fillStyle = green;
       g.font = "700 40px Segoe UI, system-ui, sans-serif";
       g.fillText(money(st.due), boxX + 22, footY + 72);
 
-      g.fillStyle = mute;
-      g.font = "italic 600 26px Georgia, 'Times New Roman', serif";
+      g.fillStyle = greenDark;
+      g.font = "700 24px Segoe UI, system-ui, sans-serif";
       g.textAlign = "center";
       g.fillText("La Tribu 365", W / 2, y0 + h - 58);
       g.textAlign = "left";
