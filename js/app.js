@@ -2044,8 +2044,8 @@
     var viewH = 240;
     var sizedW = 0;
     var sizedH = 0;
-    var MAX = 78;
-    var LINK = 1.05;
+    var MAX = 88;
+    var LINK = 0.95;
 
     function dist3(a, b) {
       var dx = a.x - b.x;
@@ -2071,30 +2071,60 @@
       return true;
     }
 
-    // Punto cerca del contorno de un diamante (rombo) en 3D, con un poco de profundidad.
+    // Aristas de un diamante tallado (mesa, corona, cintura, pabellón y culata), como el dibujo.
+    function diamondEdges() {
+      var n = 8;
+      var table = [];
+      var crown = [];
+      var girdle = [];
+      var pavilion = [];
+      var i;
+      var ang;
+      for (i = 0; i < n; i++) {
+        ang = (i / n) * 6.283185307179586 - 0.3927;
+        table.push({ x: Math.cos(ang) * 0.38, y: -0.78, z: Math.sin(ang) * 0.38 });
+        ang = ((i + 0.5) / n) * 6.283185307179586 - 0.3927;
+        crown.push({ x: Math.cos(ang) * 0.7, y: -0.42, z: Math.sin(ang) * 0.7 });
+        ang = (i / n) * 6.283185307179586 - 0.3927;
+        girdle.push({ x: Math.cos(ang) * 1.05, y: -0.02, z: Math.sin(ang) * 1.05 });
+        ang = ((i + 0.5) / n) * 6.283185307179586 - 0.3927;
+        pavilion.push({ x: Math.cos(ang) * 0.58, y: 0.52, z: Math.sin(ang) * 0.58 });
+      }
+      var culet = { x: 0, y: 1.22, z: 0 };
+      var segs = [];
+      for (i = 0; i < n; i++) {
+        var j = (i + 1) % n;
+        segs.push([table[i], table[j]]);
+        segs.push([girdle[i], girdle[j]]);
+        segs.push([table[i], crown[i]]);
+        segs.push([crown[i], girdle[i]]);
+        segs.push([crown[i], girdle[j]]);
+        segs.push([table[i], girdle[i]]);
+        segs.push([girdle[i], pavilion[i]]);
+        segs.push([pavilion[i], pavilion[j]]);
+        segs.push([pavilion[i], culet]);
+        segs.push([girdle[i], culet]);
+      }
+      return segs;
+    }
+
+    var gemEdges = diamondEdges();
+
     function diamondPoint() {
-      var verts = [
-        { x: 0, y: -1.15, z: 0 },
-        { x: 0.95, y: 0, z: 0.12 },
-        { x: 0, y: 1.15, z: 0 },
-        { x: -0.95, y: 0, z: -0.12 }
-      ];
-      var seg = Math.floor(Math.random() * 4);
-      var a = verts[seg];
-      var b = verts[(seg + 1) % 4];
-      var along = 0.12 + Math.random() * 0.76;
-      // A veces un punto un poco hacia adentro para tejer la malla.
-      var inset = Math.random() < 0.35 ? (0.25 + Math.random() * 0.45) : (0.02 + Math.random() * 0.12);
-      var x = a.x + (b.x - a.x) * along;
-      var y = a.y + (b.y - a.y) * along;
-      var z = a.z + (b.z - a.z) * along;
-      x *= (1 - inset);
-      y *= (1 - inset * 0.85);
-      z = z * (1 - inset) + (Math.random() - 0.5) * 0.35;
+      var seg = gemEdges[Math.floor(Math.random() * gemEdges.length)];
+      var along = Math.random();
+      // Un poco de interior para densificar facetas, sin perder la silueta.
+      var pull = Math.random() < 0.22 ? (0.12 + Math.random() * 0.28) : (Math.random() * 0.06);
+      var x = seg[0].x + (seg[1].x - seg[0].x) * along;
+      var y = seg[0].y + (seg[1].y - seg[0].y) * along;
+      var z = seg[0].z + (seg[1].z - seg[0].z) * along;
+      x *= (1 - pull);
+      y = y * (1 - pull * 0.55) - pull * 0.08;
+      z *= (1 - pull);
       return {
-        x: x + (Math.random() - 0.5) * 0.08,
-        y: y + (Math.random() - 0.5) * 0.06,
-        z: z,
+        x: x + (Math.random() - 0.5) * 0.04,
+        y: y + (Math.random() - 0.5) * 0.03,
+        z: z + (Math.random() - 0.5) * 0.04,
         flash: 1,
         born: performance.now()
       };
@@ -2117,11 +2147,11 @@
 
     function spawnNode() {
       var p;
-      if (!nodes.length) p = { x: 0, y: -0.2, z: 0, flash: 1, born: performance.now() };
+      if (!nodes.length) p = { x: 0, y: -0.78, z: 0, flash: 1, born: performance.now() };
       else p = diamondPoint();
       nodes.push(p);
       var idx = nodes.length - 1;
-      linkNearest(idx, nodes.length < 14 ? 2 : 3);
+      linkNearest(idx, nodes.length < 16 ? 2 : 3);
       return idx;
     }
 
@@ -2157,17 +2187,17 @@
       var x1 = nx * c - nz * s;
       var z1 = nx * s + nz * c;
       var y1 = ny + Math.sin(bob + nx * 1.4) * 0.04;
-      var pitch = 0.55;
+      var pitch = 0.42;
       var cp = Math.cos(pitch);
       var sp = Math.sin(pitch);
       var ry = y1 * cp - z1 * sp;
       var rz = y1 * sp + z1 * cp;
       var rx = x1;
-      var persp = 3.6 / (3.6 + rz);
-      var scale = Math.min(viewW, viewH) * 0.55;
+      var persp = 3.4 / (3.4 + rz);
+      var scale = Math.min(viewW, viewH) * 0.48;
       return {
         x: viewW * 0.5 + rx * scale * persp,
-        y: viewH * 0.52 + ry * scale * persp,
+        y: viewH * 0.48 + ry * scale * persp,
         z: rz,
         p: persp
       };
