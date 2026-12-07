@@ -286,6 +286,23 @@ body:has(.fire-gate) {
   border: 1px solid var(--line); background: #fff;
   border-radius: 14px; padding: 12px 12px; min-height: 48px;
   box-sizing: border-box;
+  font-size: 16px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search:focus, .input:focus, textarea.input:focus {
+  outline: none;
+  border-color: #c9b89a;
+  box-shadow: none;
+}
+.money-field:focus-within {
+  outline: none;
+  border-color: #c9b89a;
+  box-shadow: none;
+}
+input, textarea, button, select {
+  -webkit-tap-highlight-color: transparent;
 }
 input[type="date"].input {
   display: block;
@@ -345,6 +362,14 @@ button.field.pick {
   width: auto;
   min-width: 0;
   max-width: none;
+  font-size: 16px;
+  outline: none;
+  box-shadow: none;
+}
+.money-field .input:focus {
+  outline: none;
+  border: 0;
+  box-shadow: none;
 }
 .qty-stepper {
   display: grid;
@@ -370,6 +395,16 @@ button.field.pick {
   text-align: center;
   padding-left: 6px;
   padding-right: 6px;
+  font-size: 16px;
+}
+.chip.cash-chip.add {
+  border-style: dashed;
+  background: #fbfaf7;
+  color: var(--teal-2);
+}
+.chip.cash-chip.add small {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }

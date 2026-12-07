@@ -1176,14 +1176,16 @@
     if (btn) btn.disabled = !!msg;
   }
   function cashSourceChoices(fieldName, opts) {
-    var selected = draft[fieldName] || "Efectivo";
+    var selected = draft[fieldName] || "";
     var names = L.walletNames(db);
     var extra = (opts && opts.extra) || [];
     var all = names.concat(extra.filter(function (x) { return names.indexOf(x) < 0; }));
     var html = '<div class="choices cash-pick">' + all.map(function (id) {
       var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
       return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '"><b>' + esc(id) + "</b>" + balBit + "</button>";
-    }).join("") + "</div>";
+    }).join("")
+      + '<button type="button" class="chip cash-chip add" data-act="create-base" data-kind="caja-fuente" data-cash-field="' + esc(fieldName) + '"><b>+ Otra fuente</b><small>Nueva en caja</small></button>'
+      + "</div>";
     return html;
   }
   function ensureIncomeOrigins() {
@@ -1824,7 +1826,7 @@
       if (c.phone) bits.push(c.phone);
       if (c.address) bits.push(c.address);
       var due = c.balance > 0.5;
-      return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span class="ava">' + esc(String(c.name || "?").trim().charAt(0).toUpperCase()) + '</span><span><span class="t">' + esc(c.name) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt ' + (due ? "out" : "in") + '">' + (due ? money(c.balance) : "Al día") + "</span></button>";
+      return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt ' + (due ? "out" : "in") + '">' + (due ? money(c.balance) : "Al día") + "</span></button>";
     }).join("");
     if (!s.clients.length) {
       return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el número, la dirección y el celular. Al vender, eliges a la persona de esta lista.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
@@ -2012,11 +2014,11 @@
       date: L.todayISO(),
       qty: "1",
       abono: "",
-      payMethod: "Cuenta bancaria",
-      method: "Cuenta bancaria",
+      payMethod: "",
+      method: "",
       type: "Producto",
       arrival: "Recibida",
-      paidWith: "Cuenta bancaria",
+      paidWith: "",
       from: "Efectivo",
       to: "Cuenta bancaria",
       origin: "",
@@ -2060,9 +2062,14 @@
       if (!d.from) d.from = "Efectivo";
       if (!d.to) d.to = "Cuenta bancaria";
     }
-    if ((kind === "pago" || kind === "venta") && !d.method && !d.payMethod) {
-      d.method = "Cuenta bancaria";
-      d.payMethod = "Cuenta bancaria";
+    if (kind === "venta") {
+      d.payMethod = "";
+    }
+    if (kind === "pago") {
+      d.method = "";
+    }
+    if (kind === "compra") {
+      d.paidWith = "";
     }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
@@ -2130,7 +2137,7 @@
       var buyHint = buyProd && buyProd.suggestedPrice
         ? '<p class="help">Referencia Amway: Te sale ' + money(entrepreneurPrice(buyProd.suggestedPrice)) + " · Público " + money(buyProd.suggestedPrice) + ". Escribe lo que realmente pagaste por esta línea.</p>"
         : '<p class="help">Elige un producto ya creado en Productos. Al guardar, esas unidades entran al stock.</p>';
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith", { extra: ["Dinero de la casa"] }) + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Dinero de la casa no baja la caja del negocio. Las fuentes de caja sí.</p></div>';
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith") + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Elige la fuente de caja con la que pagaste. Puedes añadir otra con +.</p></div>';
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
@@ -3269,12 +3276,13 @@
       if (paid < 0) paid = 0;
       if (paid > subtotal) paid = subtotal;
       if (paid > 0) {
+        if (!L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
         db.payments.push({
           id: L.uid("g"),
           date: d.date,
           client: d.client,
           amount: paid,
-          method: L.cashLabel(d.payMethod) || "Cuenta bancaria",
+          method: L.cashLabel(d.payMethod),
           note: "Abono registrado con la venta",
           by: person(),
           legacy: false,
@@ -3286,16 +3294,18 @@
       if (!d.client) return fail("Elige el cliente.");
       var amount = parseMoney(d.amount);
       if (!(amount > 0)) return fail("Escribe el monto.");
+      if (!L.cashChannel(d.method)) return fail("Elige a qué fuente de caja llega el pago.");
       ensureClient(d.client);
-      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method) || "Cuenta bancaria", note: d.note || "", by: person(), legacy: false });
+      db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method), note: d.note || "", by: person(), legacy: false });
       afterSave("Pago guardado.");
     } else if (d.kind === "compra") {
       if (!d.product) return fail("Elige o escribe el producto.");
       var q2 = parseMoney(d.qty);
       var line = parseMoney(d.lineNoTax);
       if (!(q2 > 0) || !Number.isFinite(line)) return fail("Revisa cantidad y total sin IVA.");
+      if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
       ensureProduct(d.product);
-      var paidWith = d.paidWith === "Dinero de la casa" ? "Dinero de la casa" : (L.cashLabel(d.paidWith) || "Cuenta bancaria");
+      var paidWith = L.cashLabel(d.paidWith);
       db.purchases.push({
         id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
         qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
@@ -3383,6 +3393,7 @@
         return fail("Ya tienes una fuente con ese nombre.");
       }
       db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: parseMoney(d.amount) || 0 });
+      draft._savedName = walletName;
       afterSave("Fuente de caja creada.");
     } else if (d.kind === "origen-ingreso") {
       var originName = String(d.name || "").trim();
@@ -3427,14 +3438,24 @@
   function afterSave(msg) {
     var kind = draft.kind;
     var savedName = draft._savedName || "";
-    if (resume && (kind === "producto" || kind === "cliente" || kind === "origen-ingreso")) {
+    if (resume && (kind === "producto" || kind === "cliente" || kind === "origen-ingreso" || kind === "caja-fuente")) {
       var backDraft = resume.draft;
       var backStack = resume.stack.slice();
+      var cashField = resume.cashField || "";
       resume = null;
       draft = backDraft;
       if (kind === "producto") draft.product = savedName;
       if (kind === "cliente") draft.client = savedName;
       if (kind === "origen-ingreso") draft.origin = savedName;
+      if (kind === "caja-fuente" && savedName) {
+        if (cashField) draft[cashField] = savedName;
+        else if (draft.kind === "compra") draft.paidWith = savedName;
+        else if (draft.kind === "venta") draft.payMethod = savedName;
+        else if (draft.kind === "pago") draft.method = savedName;
+        else if (draft.kind === "ingresar") draft.to = savedName;
+        else if (draft.kind === "sacar") draft.from = savedName;
+        else if (draft.kind === "traslado") draft.to = savedName;
+      }
       if (draft.kind === "venta") fillSaleTotal(false);
       if (backStack.length && backStack[backStack.length - 1].name === "picker") backStack.pop();
       ui.q = "";
@@ -3570,7 +3591,7 @@
     }
     if (act === "create-base") {
       pullDraft();
-      resume = { draft: clone(draft), stack: stack.slice() };
+      resume = { draft: clone(draft), stack: stack.slice(), cashField: t.dataset.cashField || "" };
       var basePreset = {};
       if (t.dataset.originId) basePreset.editOriginId = t.dataset.originId;
       draft = defaultDraft(t.dataset.kind, basePreset);
