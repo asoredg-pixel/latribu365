@@ -530,13 +530,17 @@ button.field.pick {
 
 .modal-back {
   position: fixed; inset: 0; background: rgba(18, 24, 32, .45);
-  z-index: 50; display: grid; place-items: end center;
+  z-index: 50; display: grid; place-items: center;
+  padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
 }
 .modal {
-  width: min(560px, 100%); background: var(--card);
-  border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
-  max-height: calc(100vh - 16px);
+  width: min(420px, 100%);
+  max-height: min(88vh, 640px);
   overflow: auto;
+  background: var(--card);
+  border-radius: 22px;
+  padding: 18px 16px;
+  box-shadow: 0 18px 48px rgba(18, 24, 32, .22);
 }
 .modal h3 { margin: 0 0 8px; }
 .modal p { color: var(--muted); line-height: 1.45; }
@@ -973,8 +977,16 @@ button.field.pick {
   border: 0;
 }
 .icon-btn.wa {
-  background: #e8f8ef;
-  color: #128c7e;
+  background: transparent;
+  color: #25D366;
+  box-shadow: none;
+  padding: 0;
+}
+.icon-btn.wa .wa-mark {
+  display: block;
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 2px 4px rgba(18, 140, 126, .28));
 }
 .icon-btn.cal {
   background: #eef3f8;
