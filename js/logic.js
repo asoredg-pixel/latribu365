@@ -241,6 +241,7 @@
     var clients = {};
     (db.clients || []).forEach(function (c) { clients[c.name] = c.shortName || c.name; });
     var lead = num(db.settings.reorderLeadDays) || 5;
+    var reminders = (db.settings && db.settings.repurchaseReminders) || {};
     var latest = {};
     db.sales.forEach(function (s) {
       if (!s.date || !s.product || isHouseName(s.client)) return;
@@ -251,6 +252,8 @@
       var dur = Math.round(perUnit * units);
       var end = addDays(s.date, dur);
       var write = addDays(s.date, Math.max(dur - lead, 0));
+      var saleKey = String(s.id || (s.client + "|" + s.product + "|" + s.date));
+      if (reminders[saleKey]) write = reminders[saleKey];
       var key = s.client + "\n" + s.product;
       var prev = latest[key];
       if (prev && String(prev.bought) > String(s.date)) return;

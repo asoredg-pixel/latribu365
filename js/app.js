@@ -309,6 +309,7 @@
       db.settings.currency = cur0;
     }
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
+    if (!db.settings.repurchaseReminders || typeof db.settings.repurchaseReminders !== "object") db.settings.repurchaseReminders = {};
     db.clients.forEach(function (c) {
       if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
       if (c.shortName === "Casa") c.shortName = "Hogar";
@@ -1278,6 +1279,8 @@
       menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
       check: '<path d="M5 12.5 10 17.5 19 7"/>',
       chat: '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>',
+      calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M8 14h3M13 14h3M8 17h3"/>',
+      whatsapp: '<path d="M20.2 11.7a8.2 8.2 0 0 1-12.3 7.1L4 20l1.3-3.8a8.2 8.2 0 1 1 14.9-4.5z"/><path d="M9.4 8.7c.2-.4.4-.4.6-.4h.5c.2 0 .3 0 .5.4l.7 1.7c.1.2 0 .3-.1.5l-.3.4c-.1.2-.1.3.1.5.3.4 1 1.2 2.1 1.9 1 .6 1.8.8 2.1.9.2 0 .4 0 .5-.2l.4-.5c.1-.1.3-.1.5 0l1.2.6c.2.1.3.2.3.4 0 .5-.4 1.4-1 1.7-.4.2-1 .3-1.6.1-1.4-.4-3.2-1.5-5.2-3.4-1.8-1.7-2.8-3.5-3.1-4.7-.2-.7 0-1.3.3-1.7.2-.3.5-.5.7-.8z"/>',
       withdraw: '<path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
       swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
@@ -1314,8 +1317,17 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
+  function rebuyPendingCount() {
+    return pendingRepurchases(snap().writeNow).length;
+  }
+  function countBadge(n, cls) {
+    if (!(n > 0)) return "";
+    var label = n > 99 ? "99+" : String(n);
+    return '<span class="' + (cls || "nav-badge") + '">' + esc(label) + "</span>";
+  }
   function shopDrawer() {
     if (!ui.menu) return "";
+    var pending = rebuyPendingCount();
     var items = [
       ["clients", "Clientes", "people", "push"],
       ["inventory", "Stock", "shelves", "push"],
@@ -1326,7 +1338,8 @@
       ["settings", "Ajustes", "gear", "push"],
     ];
     var links = items.map(function (it) {
-      return '<button type="button" class="drawer-link" data-act="menu-go" data-how="' + it[3] + '" data-to="' + it[0] + '"><span class="sc-ico">' + icon(it[2]) + "</span><b>" + esc(it[1]) + "</b></button>";
+      var badge = it[0] === "agenda" ? countBadge(pending, "drawer-badge") : "";
+      return '<button type="button" class="drawer-link" data-act="menu-go" data-how="' + it[3] + '" data-to="' + it[0] + '"><span class="sc-ico">' + icon(it[2]) + "</span><b>" + esc(it[1]) + "</b>" + badge + "</button>";
     }).join("");
     return '<div class="drawer-back" data-act="menu-close" aria-hidden="true"></div><aside class="drawer" role="dialog" aria-label="Menú de tienda"><div class="drawer-head"><strong>Menú</strong><button type="button" class="icon-btn" data-act="menu-close" aria-label="Cerrar">×</button></div>' + links + "</aside>";
   }
@@ -1378,6 +1391,7 @@
 
   function nav() {
     var section = sectionName();
+    var pending = rebuyPendingCount();
     var items = [
       ["home", "Tienda", "shop", "Mi tienda", ""],
       ["day", "Hoy", "sun", "Hoy", " center"],
@@ -1385,7 +1399,8 @@
     ];
     return '<nav class="nav">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
-      return '<button type="button" class="' + (on + it[4]).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '"><span class="bubble">' + icon(it[2]) + "</span>" + esc(it[1]) + "</button>";
+      var badge = it[0] === "home" ? countBadge(pending) : "";
+      return '<button type="button" class="' + (on + it[4]).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '"><span class="bubble">' + icon(it[2]) + badge + "</span>" + esc(it[1]) + "</button>";
     }).join("") + "</nav>";
   }
 
@@ -1409,12 +1424,11 @@
     var msg = L.repurchaseMessage(a);
     var phone = clientPhone(a.client);
     var wa = waUrl(phone, msg);
+    var key = repurchaseKey(a);
     var actions = '<div class="rebuy-actions">'
-      + '<button type="button" class="btn ghost small" data-act="copy" data-text="' + esc(msg) + '">Copiar</button>'
-      + (wa
-        ? '<button type="button" class="btn ghost small" data-act="whatsapp" data-url="' + esc(wa) + '">WhatsApp</button>'
-        : '<button type="button" class="btn ghost small" disabled title="Sin celular">WhatsApp</button>')
-      + '<button type="button" class="icon-btn done" data-act="repurchase-done" data-key="' + esc(repurchaseKey(a)) + '" aria-label="Ya avisado">' + icon("check") + "</button>"
+      + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" aria-label="Enviar por WhatsApp">' + icon("whatsapp") + "</button>"
+      + '<button type="button" class="icon-btn cal" data-act="repurchase-reschedule" data-key="' + esc(key) + '" data-client="' + esc(a.shortName || a.client) + '" data-product="' + esc(a.product) + '" aria-label="Reagendar">' + icon("calendar") + "</button>"
+      + '<button type="button" class="icon-btn done" data-act="repurchase-done" data-key="' + esc(key) + '" aria-label="Ya avisado">' + icon("check") + "</button>"
       + "</div>";
     return '<article class="card rebuy-card"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
   }
@@ -1885,7 +1899,7 @@
       return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
     }).join("");
     if (!open.length) html = '<p class="help">No hay recompras pendientes. Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
-    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Marca ✓ cuando ya enviaste o avisaste para que deje de aparecer.</p>' + html + "</section>";
+    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Envíalo por WhatsApp, reagéndalo si todavía tiene producto, o marca ✓ cuando ya avisaste.</p>' + html + "</section>";
   }
 
   function loadDayDraft() {
@@ -3032,7 +3046,19 @@
 
   function modalHtml() {
     if (!modal) return "";
-    return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + '</h3><p>' + esc(modal.text) + '</p><div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
+    var body = "";
+    if (modal.dateField) {
+      body = '<p class="help">' + esc(modal.text || "") + '</p>'
+        + '<label class="field"><span>Fecha del recordatorio</span><input class="input" type="date" id="reschedule-date" value="' + esc(modal.dateValue || "") + '"></label>'
+        + '<div class="choices reschedule-presets">'
+        + '<button type="button" class="chip" data-act="reschedule-preset" data-days="7">En 7 días</button>'
+        + '<button type="button" class="chip" data-act="reschedule-preset" data-days="15">En 15 días</button>'
+        + '<button type="button" class="chip" data-act="reschedule-preset" data-days="30">En 30 días</button>'
+        + "</div>";
+    } else {
+      body = "<p>" + esc(modal.text || "") + "</p>";
+    }
+    return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + "</h3>" + body + '<div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
   }
 
   var captchaSiteKey = "6Lc2lz0uAAAAAGzvqVYqRFzCKTbpc_7DCiSubyfs";
@@ -3733,7 +3759,7 @@
     }
     if (act === "whatsapp") {
       var url = t.dataset.url || "";
-      if (!url) { toast("Ese cliente no tiene celular."); return; }
+      if (!url) { toast("Ese cliente no tiene celular. Agrégalo en Clientes."); return; }
       window.open(url, "_blank", "noopener");
       return;
     }
@@ -3745,6 +3771,35 @@
       persist();
       toast("Listo. Ya no aparecerá ese aviso.");
       render();
+      return;
+    }
+    if (act === "repurchase-reschedule") {
+      var reschedKey = t.dataset.key || "";
+      if (!reschedKey) return;
+      modal = {
+        title: "Reagendar recompra",
+        text: [t.dataset.client, t.dataset.product].filter(Boolean).join(" · "),
+        dateField: true,
+        dateValue: L.addDays(L.todayISO(), 7),
+        key: reschedKey,
+        yes: "Guardar fecha",
+        onYes: function (dateVal) {
+          if (!dateVal) { toast("Elige una fecha."); return; }
+          db.settings.repurchaseReminders = db.settings.repurchaseReminders || {};
+          db.settings.repurchaseReminders[reschedKey] = dateVal;
+          if (db.settings.repurchaseDone) delete db.settings.repurchaseDone[reschedKey];
+          persist();
+          toast("Recompra reagendada para " + L.formatDay(dateVal) + ".");
+          render();
+        },
+      };
+      render();
+      return;
+    }
+    if (act === "reschedule-preset") {
+      var daysN = Number(t.dataset.days || 7);
+      var dateEl = document.getElementById("reschedule-date");
+      if (dateEl) dateEl.value = L.addDays(L.todayISO(), daysN);
       return;
     }
     if (act === "pick-blocked") {
@@ -3989,7 +4044,18 @@
       render();
       return;
     }
-    if (act === "modal-yes" && modal) { var fn = modal.onYes; modal = null; fn(); return; }
+    if (act === "modal-yes" && modal) {
+      var datePicked = "";
+      if (modal.dateField) {
+        var dateInput = document.getElementById("reschedule-date");
+        datePicked = dateInput && dateInput.value ? dateInput.value : "";
+        if (!datePicked) { toast("Elige una fecha."); return; }
+      }
+      var fn = modal.onYes;
+      modal = null;
+      if (fn) fn(datePicked);
+      return;
+    }
     if (act === "modal-no") { modal = null; render(); return; }
     if (act === "export") {
       var blob = new Blob([JSON.stringify({ rev: rev, state: db }, null, 2)], { type: "application/json" });
