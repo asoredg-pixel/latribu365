@@ -573,26 +573,31 @@ textarea.input { min-height: 90px; resize: vertical; }
   text-align: left;
   border: 0;
   border-radius: 16px;
-  padding: 12px;
+  padding: 12px 14px;
   background: #fff;
   color: #1a2332;
   box-shadow: 0 10px 24px rgba(26, 35, 50, .18);
 }
-.fab-option b { display: block; font-size: .95rem; }
-.fab-option small { display: block; color: var(--muted); margin-top: 2px; font-size: .78rem; }
+.fab-option b { display: block; font-size: 1rem; font-weight: 750; }
 .shop-fab {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border: 0;
-  border-radius: 50%;
-  background: #ffd54a;
+  border-radius: 0;
+  background: transparent;
   color: #1a2332;
-  font-size: 2rem;
+  font-size: 2.4rem;
   font-weight: 500;
   line-height: 1;
-  box-shadow: 0 10px 24px rgba(26, 35, 50, .22);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: none;
 }
-.shop-fab.open { background: #1a2332; color: #ffd54a; }
+.shop-fab.open {
+  background: transparent;
+  color: #1a2332;
+}
 .rebuy-block { margin: 0 0 14px; }
 .rebuy-head {
   display: flex;

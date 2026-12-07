@@ -948,6 +948,7 @@
       book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V19"/>',
       people: '<circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.3"/><path d="M3.5 19c.6-2.6 2.8-4 5.5-4s4.9 1.4 5.5 4"/><path d="M14 15.2c1.6-.4 3.2.2 4.2 1.6.6.8 1 1.6 1.2 2.2"/>',
       bag: '<path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+      cart: '<circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/><path d="M3 4h2l2.2 11h10.3l1.8-8H7.2"/><path d="M7.2 7h11.1"/>',
       cardpay: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/>',
       shelves: '<path d="M4 4h16M4 12h16M4 20h16"/><path d="M8 4v16M16 4v16"/>',
       wallet: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M3 11h18"/><path d="M15 15h3"/>',
@@ -1123,7 +1124,7 @@
       var sales = db.sales.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
       rows = sales.map(function (sale) {
         return '<button type="button" class="row" data-act="open-move" data-bucket="sales" data-id="' + esc(sale.id) + '"><span><span class="t">' + esc(clientLabel(sale.client)) + '</span><span class="d">' + esc(L.formatDay(sale.date)) + " · " + esc(sale.product) + " · " + trimNum(sale.qty) + '</span></span><span class="amt in">' + money(sale.total) + "</span></button>";
-      }).join("") || '<p class="help">Todavía no hay ventas. Pulsa + y elige Añadir venta.</p>';
+      }).join("") || '<p class="help">Todavía no hay ventas. Pulsa + y elige Venta.</p>';
     } else if (tab === "pago") {
       listTitle = "Últimos pagos";
       var pays = db.payments.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
@@ -1135,16 +1136,16 @@
       var buys = db.purchases.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
       rows = buys.map(function (p) {
         return '<button type="button" class="row" data-act="open-move" data-bucket="purchases" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(p.product) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.type || "Compra") + " · " + trimNum(p.qty) + '</span></span><span class="amt out">' + money(L.costOfPurchase(p)) + "</span></button>";
-      }).join("") || '<p class="help">Todavía no hay compras. Pulsa + y elige Añadir compra para meter mercancía al stock.</p>';
+      }).join("") || '<p class="help">Todavía no hay compras. Pulsa + y elige Compra para meter mercancía al stock.</p>';
     }
     var side = tab === "compra"
       ? '<button type="button" class="btn ghost" data-act="push" data-to="catalog">Ver productos</button>'
       : "";
     var fabMenu = ui.fabOpen
       ? '<div class="fab-menu">'
-        + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><span><b>Añadir venta</b><small>Cliente, producto y valor (puede fiarse)</small></span></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><span><b>Añadir pago</b><small>Abono o pago de la deuda</small></span></button>"
-        + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("plus") + "</span><span><b>Añadir compra</b><small>Producto al stock</small></span></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><b>Venta</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="pago"><span class="biz-ico pay">' + icon("cardpay") + "</span><b>Pago</b></button>"
+        + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
         + "</div>"
       : "";
     var fab = '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? "×" : "+") + "</button></div>";
