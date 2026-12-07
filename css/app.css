@@ -249,7 +249,7 @@ body:has(.fire-gate) {
   background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left;
 }
 .row:first-of-type { border-top: 0; }
-.row > span:first-child {
+.row > span:first-child:not(.shot):not(.ava):not(.qty):not(.amt) {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1212,14 +1212,36 @@ button.field.pick {
 .photo-actions { display: flex; gap: 8px; margin: 0 0 8px; }
 .photo-actions .btn { position: relative; flex: 1; width: auto; display: grid; place-items: center; cursor: pointer; text-align: center; overflow: hidden; }
 .photo-actions input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.shot { width: 56px; height: 56px; flex: 0 0 auto; }
-.shot img { width: 100%; height: 100%; object-fit: contain; border-radius: 14px; background: #fff; display: block; }
+.shot {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.shot img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
+  border-radius: 10px;
+  background: transparent;
+  display: block;
+}
 .shot .ava { display: none; width: 100%; height: 100%; }
 .shot.empty .ava { display: grid; }
 .shot.big {
   display: grid; place-items: center;
   width: 100%; height: 240px; margin: 8px 0 12px;
+  flex: none;
   background: #fff; border-radius: 22px; overflow: hidden;
+  box-shadow: none;
 }
 .shot.big img { width: auto; height: auto; max-width: 100%; max-height: 240px; border-radius: 0; }
 .ava {
