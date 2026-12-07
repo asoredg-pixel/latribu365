@@ -1132,7 +1132,37 @@
   }
   function moneyField(label, name, placeholder) {
     var shown = draft[name] ? formatThousands(parseMoney(draft[name])) : "";
-    return '<label class="field"><span>' + esc(label) + '</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-field="' + esc(name) + '" inputmode="numeric" value="' + esc(shown) + '" placeholder="' + esc(placeholder || "0") + '"></span></label>';
+    return '<label class="field"><span>' + esc(label) + '</span><div class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-field="' + esc(name) + '" inputmode="numeric" value="' + esc(shown) + '" placeholder="' + esc(placeholder || "0") + '"></div></label>';
+  }
+  function cashShortMessage() {
+    if (!draft || (draft.kind !== "sacar" && draft.kind !== "traslado")) return "";
+    var amt = parseMoney(draft.amount);
+    if (!(amt > 0)) return "";
+    var s = snap();
+    var from = L.cashChannel(draft.from) || "Efectivo";
+    var have = from === "Cuenta bancaria" ? s.bank : s.efectivo;
+    if (amt <= have + 0.01) return "";
+    var other = from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+    var otherHave = from === "Efectivo" ? s.bank : s.efectivo;
+    if (otherHave >= amt - 0.01) {
+      return from + " no tiene " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + other + ".";
+    }
+    return "Ninguna fuente alcanza para sacar " + money(amt) + ". Efectivo: " + money(s.efectivo) + " · Cuenta bancaria: " + money(s.bank) + ".";
+  }
+  function updateCashShortNote() {
+    var msg = cashShortMessage();
+    var el = document.getElementById("cash-short");
+    var btn = document.querySelector("#entry button[type=\"submit\"]");
+    if (el) {
+      if (msg) {
+        el.hidden = false;
+        el.textContent = msg;
+      } else {
+        el.hidden = true;
+        el.textContent = "";
+      }
+    }
+    if (btn) btn.disabled = !!msg;
   }
   function cashSourceChoices(fieldName) {
     var s = snap();
@@ -2005,23 +2035,28 @@
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "sacar") {
+      var shortSacar = cashShortMessage();
       body = field("Fecha", "date", "text")
         + moneyField("Valor a sacar", "amount")
         + '<span class="field"><span>De qué fuente</span></span>' + cashSourceChoices("from")
-        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal");
+        + field("Nota", "note", "text", "Ej. mercado, transporte o uso personal")
+        + '<p class="err" id="cash-short"' + (shortSacar ? "" : " hidden") + ">" + esc(shortSacar) + "</p>";
     } else if (kind === "traslado") {
       if (draft.from === draft.to) draft.to = draft.from === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+      var shortMove = cashShortMessage();
       body = field("Fecha", "date", "text")
         + moneyField("Valor a trasladar", "amount")
         + '<span class="field"><span>Desde</span></span>' + cashSourceChoices("from")
         + '<span class="field"><span>Hacia</span></span>' + choices("to", ["Efectivo", "Cuenta bancaria"], "compact")
-        + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco");
+        + field("Nota", "note", "text", "Ej. consigné efectivo o retiré del banco")
+        + '<p class="err" id="cash-short"' + (shortMove ? "" : " hidden") + ">" + esc(shortMove) + "</p>";
     } else if (kind === "deuda") {
       body = field("A quién le debes", "name", "text") + field("Valor que falta", "amount", "decimal") + field("Plazo o cuota", "note", "text", "Ej. cuota de 200.000");
     } else if (kind === "fuente") {
       body = field("De dónde salió", "name", "text") + field("Valor", "amount", "decimal");
     }
-    return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit">Guardar</button></form></section>';
+    var shortBlock = (kind === "sacar" || kind === "traslado") && !!cashShortMessage();
+    return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit"' + (shortBlock ? " disabled" : "") + ">Guardar</button></form></section>";
   }
 
   function viewPicker() {
@@ -3142,10 +3177,9 @@
     } else if (d.kind === "sacar") {
       var outAmt = parseMoney(d.amount);
       if (!(outAmt > 0)) return fail("Escribe el valor a sacar.");
+      var shortOut = cashShortMessage();
+      if (shortOut) return fail(shortOut);
       var fromCh = L.cashChannel(d.from) || "Efectivo";
-      var balNow = snap();
-      var available = fromCh === "Cuenta bancaria" ? balNow.bank : balNow.efectivo;
-      if (outAmt > available + 0.01) return fail("No hay suficiente en " + fromCh.toLowerCase() + ". Solo hay " + money(available) + ".");
       db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "sacar", amount: outAmt, from: fromCh, to: "", note: d.note || "", by: person(), legacy: false });
       afterSave("Salida de caja anotada.");
     } else if (d.kind === "traslado") {
@@ -3154,9 +3188,8 @@
       var fromMove = L.cashChannel(d.from) || "Efectivo";
       var toMove = L.cashChannel(d.to) || "Cuenta bancaria";
       if (fromMove === toMove) return fail("Elige dos fuentes distintas.");
-      var balMove = snap();
-      var have = fromMove === "Cuenta bancaria" ? balMove.bank : balMove.efectivo;
-      if (moveAmt > have + 0.01) return fail("No hay suficiente en " + fromMove.toLowerCase() + ". Solo hay " + money(have) + ".");
+      var shortMoveSave = cashShortMessage();
+      if (shortMoveSave) return fail(shortMoveSave);
       db.cashMoves.push({ id: L.uid("x"), date: d.date, kind: "traslado", amount: moveAmt, from: fromMove, to: toMove, note: d.note || "", by: person(), legacy: false });
       afterSave("Traslado guardado.");
     } else if (d.kind === "deuda") {
@@ -3793,6 +3826,7 @@
         var el = document.querySelector('[data-field="total"]');
         if (el && document.activeElement !== el) el.value = draft.total || "";
       }
+      if (draft.kind === "sacar" || draft.kind === "traslado") updateCashShortNote();
       var preview = document.querySelector(".preview");
       if (preview && draft.kind) {
         var hold = draft;
