@@ -964,48 +964,48 @@ button.field.pick {
 .rebuy-actions {
   display: flex;
   flex-wrap: nowrap;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
 }
 .rebuy-actions .icon-btn {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  flex: 0 0 44px;
+  flex: 0 0 36px;
   border: 0;
   padding: 0;
   box-sizing: border-box;
+  overflow: hidden;
 }
 .rebuy-actions .icon-btn svg {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   display: block;
 }
 .icon-btn.wa {
-  background: #0b0b0b;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
-  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
 }
 .icon-btn.wa .wa-mark {
   display: block;
-  width: 44px;
-  height: 44px;
-  object-fit: cover;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
   border-radius: 50%;
 }
 .icon-btn.cal {
   background: #1a4a6b;
   color: #fff;
-  box-shadow: 0 2px 6px rgba(26, 74, 107, .22);
+  box-shadow: 0 1px 4px rgba(26, 74, 107, .2);
 }
 .icon-btn.done {
   background: #1c6b45;
   color: #fff;
-  box-shadow: 0 2px 6px rgba(28, 107, 69, .22);
+  box-shadow: 0 1px 4px rgba(28, 107, 69, .2);
 }
 .reschedule-presets {
   margin: 0 0 12px;
