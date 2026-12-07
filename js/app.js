@@ -1285,11 +1285,7 @@
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
     };
     if (name === "whatsapp") {
-      return '<svg class="wa-mark" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">'
-        + '<circle cx="12" cy="12" r="12" fill="#25D366"/>'
-        + '<path fill="#fff" d="M17.47 14.38c-.25-.13-1.48-.73-1.71-.81-.23-.09-.4-.13-.56.13-.17.25-.64.81-.79.98-.14.17-.29.19-.54.06-.25-.13-1.05-.39-2-1.23-.74-.66-1.24-1.47-1.38-1.72-.15-.25-.02-.38.11-.51.12-.12.25-.29.37-.43.13-.15.17-.25.25-.42.09-.17.04-.31-.02-.44-.06-.13-.56-1.35-.77-1.85-.2-.48-.41-.42-.56-.42h-.48c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.09 0 1.23.9 2.42 1.03 2.59.12.17 1.77 2.7 4.29 3.79 2.52 1.08 2.52.72 2.97.68.45-.05 1.46-.6 1.66-1.17.21-.58.21-1.07.14-1.17-.06-.11-.23-.17-.48-.3z"/>'
-        + '<path fill="#fff" fill-rule="evenodd" d="M12.04 4.1a7.9 7.9 0 0 0-6.72 11.97l-.44 2.52 2.58-.43A7.9 7.9 0 1 0 12.04 4.1zm0 14.4h-.01a6.55 6.55 0 0 1-3.34-.92l-.24-.14-2.49.65.66-2.43-.16-.25a6.55 6.55 0 1 1 5.58 3.09z" clip-rule="evenodd"/>'
-        + "</svg>";
+      return '<img class="wa-mark" src="img/whatsapp.png?v=70" width="34" height="34" alt="" decoding="async">';
     }
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
   }
@@ -1316,8 +1312,9 @@
   }
   function waUrl(phone, text) {
     var digits = phoneDigits(phone);
-    if (!digits) return "";
-    return "https://wa.me/" + digits + "?text=" + encodeURIComponent(text || "");
+    var enc = encodeURIComponent(text || "");
+    if (digits) return "https://wa.me/" + digits + "?text=" + enc;
+    return "https://api.whatsapp.com/send?text=" + enc;
   }
   function clientPhone(name) {
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
@@ -1432,7 +1429,7 @@
     var wa = waUrl(phone, msg);
     var key = repurchaseKey(a);
     var actions = '<div class="rebuy-actions">'
-      + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" aria-label="Enviar por WhatsApp">' + icon("whatsapp") + "</button>"
+      + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" data-text="' + esc(msg) + '" aria-label="Enviar por WhatsApp">' + icon("whatsapp") + "</button>"
       + '<button type="button" class="icon-btn cal" data-act="repurchase-reschedule" data-key="' + esc(key) + '" data-client="' + esc(a.shortName || a.client) + '" data-product="' + esc(a.product) + '" aria-label="Reagendar">' + icon("calendar") + "</button>"
       + '<button type="button" class="icon-btn done" data-act="repurchase-done" data-key="' + esc(key) + '" aria-label="Ya avisado">' + icon("check") + "</button>"
       + "</div>";
@@ -3765,8 +3762,14 @@
     }
     if (act === "whatsapp") {
       var url = t.dataset.url || "";
-      if (!url) { toast("Ese cliente no tiene celular. Agrégalo en Clientes."); return; }
-      window.open(url, "_blank", "noopener");
+      var msgWa = t.dataset.text || "";
+      if (!url) url = waUrl("", msgWa);
+      try {
+        var go = window.open(url, "_blank", "noopener");
+        if (!go) location.href = url;
+      } catch (e) {
+        location.href = url;
+      }
       return;
     }
     if (act === "repurchase-done") {

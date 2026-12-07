@@ -978,15 +978,18 @@ button.field.pick {
 }
 .icon-btn.wa {
   background: transparent;
-  color: #25D366;
   box-shadow: none;
+  border: 0;
   padding: 0;
+  width: 40px;
+  height: 40px;
 }
 .icon-btn.wa .wa-mark {
   display: block;
   width: 34px;
   height: 34px;
-  filter: drop-shadow(0 2px 4px rgba(18, 140, 126, .28));
+  object-fit: contain;
+  border-radius: 50%;
 }
 .icon-btn.cal {
   background: #eef3f8;
