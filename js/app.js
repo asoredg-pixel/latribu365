@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todo", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -1449,7 +1449,26 @@
     var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.method) + "</span><strong>" + money(x.amount) + "</strong></div>";
     }).join("");
-    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + '</p><h2>' + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article><section class=\"card\"><h3>Datos del cliente</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"clientName\" value=\"" + esc(name) + "\"></label><label class=\"field\"><span>Número</span><input class=\"input\" id=\"clientNumber\" value=\"" + esc((raw && raw.number) || "") + "\" placeholder=\"Cédula o código\"></label><label class=\"field\"><span>Dirección</span><input class=\"input\" id=\"clientAddress\" value=\"" + esc((raw && raw.address) || "") + "\"></label><label class=\"field\"><span>Celular</span><input class=\"input\" id=\"clientPhone\" inputmode=\"tel\" value=\"" + esc((raw && raw.phone) || "") + "\" placeholder=\"300 000 0000\"></label><label class=\"field\"><span>Nombre corto para los mensajes</span><input class=\"input\" id=\"shortName\" value=\"" + esc((raw && raw.shortName) || c.shortName) + "\"></label><label class=\"field\"><span>Promesa de pago</span><input class=\"input\" id=\"promise\" value=\"" + esc((raw && raw.promise) || "") + "\" placeholder=\"Ej. paga el viernes\"></label><button class=\"btn ghost\" data-act=\"save-client\">Guardar</button><button class=\"btn primary\" data-act=\"form\" data-kind=\"pago\" data-client=\"" + esc(name) + "\">Registrar pago</button></section><section class=\"card\"><h3>Mensaje para copiar</h3><p>" + esc(msg) + '</p><button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button><button class="btn primary" data-act="share-statement" data-client="' + esc(name) + '">Generar estado de cuenta</button></section><section class="card"><h3>Ventas</h3>' + (sales || '<p class="help">Sin ventas.</p>') + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>') + "</section>" + removeClient + "</section>";
+    var open = ui.clientOpen || {};
+    var datos = '<details class="fold card" data-fold="datos"' + (open.datos ? " open" : "") + '><summary>Datos del cliente</summary><div class="fold-body">'
+      + '<label class="field"><span>Nombre</span><input class="input" id="clientName" value="' + esc(name) + '"></label>'
+      + '<label class="field"><span>Número</span><input class="input" id="clientNumber" value="' + esc((raw && raw.number) || "") + '" placeholder="Cédula o código"></label>'
+      + '<label class="field"><span>Dirección</span><input class="input" id="clientAddress" value="' + esc((raw && raw.address) || "") + '"></label>'
+      + '<label class="field"><span>Celular</span><input class="input" id="clientPhone" inputmode="tel" value="' + esc((raw && raw.phone) || "") + '" placeholder="300 000 0000"></label>'
+      + '<label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label>'
+      + '<button class="btn ghost" data-act="save-client">Guardar datos</button>'
+      + "</div></details>";
+    var cobros = '<details class="fold card" data-fold="cobros"' + (open.cobros ? " open" : "") + '><summary>Cobros</summary><div class="fold-body">'
+      + "<p>" + esc(msg) + "</p>"
+      + '<button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button>'
+      + '<button class="btn primary" data-act="share-statement" data-client="' + esc(name) + '">Generar estado de cuenta</button>'
+      + "</div></details>";
+    var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / pagos</summary><div class="fold-body">'
+      + "<h3>Ventas</h3>" + (sales || '<p class="help">Sin ventas.</p>')
+      + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>')
+      + "</div></details>";
+    return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + "</p><h2>" + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article>"
+      + datos + cobros + movimientos + removeClient + "</section>";
   }
 
   function viewAgenda() {
@@ -3025,7 +3044,11 @@
     }
     if (act === "histfilter") { ui.histFilter = t.dataset.value; render(); return; }
     if (act === "product") { push({ name: "product", product: t.dataset.name }); return; }
-    if (act === "client") { push({ name: "client", client: t.dataset.name }); return; }
+    if (act === "client") {
+      ui.clientOpen = { datos: false, cobros: false, ventas: false };
+      push({ name: "client", client: t.dataset.name });
+      return;
+    }
     if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
     if (act === "share-statement") {
       shareStatement(t.dataset.client);
@@ -3247,7 +3270,6 @@
       client.address = document.getElementById("clientAddress").value.trim();
       client.phone = document.getElementById("clientPhone").value.trim();
       client.shortName = document.getElementById("shortName").value.trim() || nextClient;
-      client.promise = document.getElementById("promise").value.trim();
       persist();
       toast("Cliente actualizado.");
       render();
@@ -3441,6 +3463,12 @@
   }
 
   app.addEventListener("click", onClick);
+  app.addEventListener("toggle", function (e) {
+    var el = e.target;
+    if (!el || !el.matches || !el.matches("details.fold[data-fold]")) return;
+    if (!ui.clientOpen) ui.clientOpen = { datos: false, cobros: false, ventas: false };
+    ui.clientOpen[el.dataset.fold] = !!el.open;
+  }, true);
   app.addEventListener("input", function (e) {
     if (e.target && e.target.id === "pin-input") {
       e.target.value = String(e.target.value || "").replace(/\D/g, "").slice(0, 4);

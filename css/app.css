@@ -147,6 +147,47 @@ button { cursor: pointer; }
   display: block; width: 100%; background: transparent; border: 0;
   color: var(--teal-2); font-weight: 700; padding: 10px 0 12px; text-align: left;
 }
+.fold.card {
+  padding: 0;
+  overflow: hidden;
+}
+.fold > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  font-weight: 750;
+  font-size: 1rem;
+  cursor: pointer;
+  user-select: none;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-right: 2px solid #1a2332;
+  border-bottom: 2px solid #1a2332;
+  transform: rotate(45deg);
+  transition: transform .15s ease;
+  margin-top: -4px;
+}
+.fold[open] > summary::after {
+  transform: rotate(225deg);
+  margin-top: 4px;
+}
+.fold-body {
+  padding: 0 14px 12px;
+}
+.fold-body h3 {
+  margin: 12px 0 8px;
+  font-size: .95rem;
+}
+.fold-body h3:first-child { margin-top: 0; }
+.fold-body .btn { margin-top: 6px; }
 
 .split { height: 14px; background: #efe6d6; border-radius: 999px; overflow: hidden; display: flex; }
 .split i { display: block; height: 100%; background: var(--teal-2); }
