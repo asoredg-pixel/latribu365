@@ -2038,7 +2038,7 @@
     var edges = [];
     var pulses = [];
     var wait = 0;
-    var spin = 0.4;
+    var spin = 0.55;
     var bob = 0;
     var viewW = 320;
     var viewH = 240;
@@ -2071,60 +2071,66 @@
       return true;
     }
 
-    // Aristas de un diamante tallado (mesa, corona, cintura, pabellón y culata), como el dibujo.
+    // Diamante tipo brilliant: mesa hexagonal, corona corta, cintura ancha y pabellón largo a la punta.
     function diamondEdges() {
-      var n = 8;
+      var n = 6;
       var table = [];
-      var crown = [];
+      var bezel = [];
       var girdle = [];
       var pavilion = [];
       var i;
       var ang;
+      var turn = Math.PI / n;
       for (i = 0; i < n; i++) {
-        ang = (i / n) * 6.283185307179586 - 0.3927;
-        table.push({ x: Math.cos(ang) * 0.38, y: -0.78, z: Math.sin(ang) * 0.38 });
-        ang = ((i + 0.5) / n) * 6.283185307179586 - 0.3927;
-        crown.push({ x: Math.cos(ang) * 0.7, y: -0.42, z: Math.sin(ang) * 0.7 });
-        ang = (i / n) * 6.283185307179586 - 0.3927;
-        girdle.push({ x: Math.cos(ang) * 1.05, y: -0.02, z: Math.sin(ang) * 1.05 });
-        ang = ((i + 0.5) / n) * 6.283185307179586 - 0.3927;
-        pavilion.push({ x: Math.cos(ang) * 0.58, y: 0.52, z: Math.sin(ang) * 0.58 });
+        ang = i * turn * 2 + turn;
+        table.push({ x: Math.cos(ang) * 0.36, y: -0.92, z: Math.sin(ang) * 0.36 });
+        ang = i * turn * 2;
+        bezel.push({ x: Math.cos(ang) * 0.72, y: -0.58, z: Math.sin(ang) * 0.72 });
+        ang = i * turn * 2 + turn;
+        girdle.push({ x: Math.cos(ang) * 1.08, y: -0.28, z: Math.sin(ang) * 1.08 });
+        ang = i * turn * 2;
+        pavilion.push({ x: Math.cos(ang) * 0.62, y: 0.28, z: Math.sin(ang) * 0.62 });
       }
-      var culet = { x: 0, y: 1.22, z: 0 };
-      var segs = [];
+      var culet = { x: 0, y: 1.28, z: 0 };
+      var crown = [];
+      var body = [];
+      var tip = [];
       for (i = 0; i < n; i++) {
         var j = (i + 1) % n;
-        segs.push([table[i], table[j]]);
-        segs.push([girdle[i], girdle[j]]);
-        segs.push([table[i], crown[i]]);
-        segs.push([crown[i], girdle[i]]);
-        segs.push([crown[i], girdle[j]]);
-        segs.push([table[i], girdle[i]]);
-        segs.push([girdle[i], pavilion[i]]);
-        segs.push([pavilion[i], pavilion[j]]);
-        segs.push([pavilion[i], culet]);
-        segs.push([girdle[i], culet]);
+        crown.push([table[i], table[j]]);
+        crown.push([table[i], bezel[i]]);
+        crown.push([table[i], bezel[j]]);
+        crown.push([bezel[i], girdle[i]]);
+        crown.push([bezel[i], girdle[j]]);
+        crown.push([table[i], girdle[i]]);
+        body.push([girdle[i], girdle[j]]);
+        body.push([girdle[i], pavilion[i]]);
+        body.push([girdle[i], pavilion[j]]);
+        body.push([pavilion[i], pavilion[j]]);
+        tip.push([pavilion[i], culet]);
+        tip.push([girdle[i], culet]);
       }
-      return segs;
+      return { crown: crown, body: body, tip: tip };
     }
 
-    var gemEdges = diamondEdges();
+    var gem = diamondEdges();
 
     function diamondPoint() {
-      var seg = gemEdges[Math.floor(Math.random() * gemEdges.length)];
+      var pick = Math.random();
+      var pool = pick < 0.34 ? gem.tip : (pick < 0.68 ? gem.body : gem.crown);
+      var seg = pool[Math.floor(Math.random() * pool.length)];
       var along = Math.random();
-      // Un poco de interior para densificar facetas, sin perder la silueta.
-      var pull = Math.random() < 0.22 ? (0.12 + Math.random() * 0.28) : (Math.random() * 0.06);
+      var pull = Math.random() < 0.14 ? (0.08 + Math.random() * 0.16) : (Math.random() * 0.035);
       var x = seg[0].x + (seg[1].x - seg[0].x) * along;
       var y = seg[0].y + (seg[1].y - seg[0].y) * along;
       var z = seg[0].z + (seg[1].z - seg[0].z) * along;
       x *= (1 - pull);
-      y = y * (1 - pull * 0.55) - pull * 0.08;
       z *= (1 - pull);
+      y = y * (1 - pull * 0.35);
       return {
-        x: x + (Math.random() - 0.5) * 0.04,
-        y: y + (Math.random() - 0.5) * 0.03,
-        z: z + (Math.random() - 0.5) * 0.04,
+        x: x + (Math.random() - 0.5) * 0.025,
+        y: y + (Math.random() - 0.5) * 0.02,
+        z: z + (Math.random() - 0.5) * 0.025,
         flash: 1,
         born: performance.now()
       };
@@ -2147,11 +2153,12 @@
 
     function spawnNode() {
       var p;
-      if (!nodes.length) p = { x: 0, y: -0.78, z: 0, flash: 1, born: performance.now() };
+      if (!nodes.length) p = { x: 0, y: -0.92, z: 0, flash: 1, born: performance.now() };
+      else if (nodes.length === 1) p = { x: 0, y: 1.28, z: 0, flash: 1, born: performance.now() };
       else p = diamondPoint();
       nodes.push(p);
       var idx = nodes.length - 1;
-      linkNearest(idx, nodes.length < 16 ? 2 : 3);
+      linkNearest(idx, nodes.length < 18 ? 2 : 3);
       return idx;
     }
 
@@ -2186,29 +2193,28 @@
       var s = Math.sin(spin);
       var x1 = nx * c - nz * s;
       var z1 = nx * s + nz * c;
-      var y1 = ny + Math.sin(bob + nx * 1.4) * 0.04;
-      var pitch = 0.42;
+      var y1 = ny + Math.sin(bob + nx * 1.2) * 0.015;
+      var pitch = 0.28;
       var cp = Math.cos(pitch);
       var sp = Math.sin(pitch);
       var ry = y1 * cp - z1 * sp;
       var rz = y1 * sp + z1 * cp;
       var rx = x1;
-      var persp = 3.4 / (3.4 + rz);
-      var scale = Math.min(viewW, viewH) * 0.48;
+      var persp = 3.5 / (3.5 + rz);
+      var scale = Math.min(viewW, viewH) * 0.5;
       return {
         x: viewW * 0.5 + rx * scale * persp,
-        y: viewH * 0.48 + ry * scale * persp,
+        y: viewH * 0.46 + ry * scale * persp,
         z: rz,
         p: persp
       };
     }
 
     function tone(n) {
-      var t = (n.x + 1.8) / 3.6;
-      var u = (n.y + 1.2) / 2.4;
-      var r = Math.round(120 + t * 90 + (1 - u) * 50);
-      var g = Math.round(70 + t * 150 + u * 40);
-      var b = Math.round(200 - t * 120 + (1 - u) * 40);
+      var u = (n.y + 1.1) / 2.4;
+      var r = Math.round(255);
+      var g = Math.round(185 + (1 - u) * 45);
+      var b = Math.round(70 + u * 35);
       return [r, g, b];
     }
 
