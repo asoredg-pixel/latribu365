@@ -1,5 +1,5 @@
-var CACHE = "latribu365-v87";
-var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png"];
+var CACHE = "latribu365-v88";
+var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./favicon.png", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png", "./img/n21-logo.png"];
 
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));
