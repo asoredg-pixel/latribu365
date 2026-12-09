@@ -1222,7 +1222,7 @@
       rappipay: 1, otro: 1, efectivo: 1
     };
     var ext = raster[b.id] ? ".png" : ".svg";
-    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=92" width="32" height="32" alt="" decoding="async">';
+    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=93" width="32" height="32" alt="" decoding="async">';
   }
   function walletRecord(name) {
     return (db.cashWallets || []).filter(function (w) { return String(w.name || "") === name; })[0] || null;
