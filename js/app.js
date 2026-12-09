@@ -1392,6 +1392,76 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
+  function canPickContacts() {
+    return !!(navigator.contacts && typeof navigator.contacts.select === "function");
+  }
+  function contactAddressText(addr) {
+    if (!addr) return "";
+    if (typeof addr === "string") return addr.trim();
+    var lines = [].concat(addr.addressLine || []);
+    var parts = lines.concat([addr.city, addr.region, addr.postalCode, addr.country]).filter(function (p) {
+      return String(p || "").trim();
+    });
+    return parts.join(", ");
+  }
+  function pickContactPhone(raw) {
+    var text = String(raw || "").trim();
+    if (!text) return "";
+    var digits = text.replace(/\D/g, "");
+    if (digits.length === 12 && digits.indexOf("57") === 0) return digits.slice(2);
+    if (digits.length === 10) return digits;
+    return text;
+  }
+  function contactPickButton(target) {
+    return '<button type="button" class="btn ghost contact-pick" data-act="pick-contact" data-target="' + esc(target || "draft") + '">' + icon("people") + " Elegir de contactos</button>";
+  }
+  function applyPickedContact(target, contact) {
+    var name = (contact.name && contact.name[0]) || "";
+    var phone = pickContactPhone((contact.tel && contact.tel[0]) || "");
+    var address = contactAddressText(contact.address && contact.address[0]);
+    if (target === "edit") {
+      var nameEl = document.getElementById("clientName");
+      var phoneEl = document.getElementById("clientPhone");
+      var addressEl = document.getElementById("clientAddress");
+      var shortEl = document.getElementById("shortName");
+      if (nameEl && name) nameEl.value = name;
+      if (phoneEl && phone) phoneEl.value = phone;
+      if (addressEl && address) addressEl.value = address;
+      if (shortEl && name && !String(shortEl.value || "").trim()) shortEl.value = name.split(" ")[0];
+      toast("Contacto cargado. Revisa y guarda.");
+      return;
+    }
+    if (!(draft && draft.kind === "cliente")) return;
+    pullDraft();
+    if (name) draft.name = name;
+    if (phone) draft.phone = phone;
+    if (address) draft.address = address;
+    render();
+    toast("Contacto cargado. Revisa y guarda el cliente.");
+  }
+  function pickDeviceContact(target) {
+    if (!canPickContacts()) {
+      toast("Este celular no permite elegir contactos desde la app. Escríbelos a mano.");
+      return;
+    }
+    var wanted = ["name", "tel", "address"];
+    var runSelect = function (props) {
+      return navigator.contacts.select(props.length ? props : ["name", "tel"], { multiple: false });
+    };
+    var req = typeof navigator.contacts.getProperties === "function"
+      ? navigator.contacts.getProperties().then(function (available) {
+          var props = wanted.filter(function (p) { return (available || []).indexOf(p) >= 0; });
+          return runSelect(props);
+        })
+      : runSelect(wanted);
+    Promise.resolve(req).then(function (list) {
+      if (!list || !list.length) return;
+      applyPickedContact(target || "draft", list[0] || {});
+    }).catch(function (err) {
+      if (err && (err.name === "AbortError" || err.name === "InvalidStateError")) return;
+      toast("No pude abrir los contactos. Escríbelos a mano.");
+    });
+  }
   function normalizeVideoUrl(raw) {
     var u = String(raw || "").trim();
     if (!u) return "";
@@ -2337,6 +2407,7 @@
     }).join("");
     var open = ui.clientOpen || {};
     var datos = '<details class="fold card" data-fold="datos"' + (open.datos ? " open" : "") + '><summary>Datos del cliente</summary><div class="fold-body">'
+      + contactPickButton("edit")
       + '<label class="field"><span>Nombre</span><input class="input" id="clientName" value="' + esc(name) + '"></label>'
       + '<label class="field"><span>Número</span><input class="input" id="clientNumber" value="' + esc((raw && raw.number) || "") + '" placeholder="Cédula o código"></label>'
       + '<label class="field"><span>Dirección</span><input class="input" id="clientAddress" value="' + esc((raw && raw.address) || "") + '"></label>'
@@ -2833,7 +2904,13 @@
       var preview = draft.photo ? shot("", String(draft.name || "?").trim().charAt(0).toUpperCase() || "?", true, draft.photo) : "";
       body = preview + photoActions(!!draft.photo) + field("Nombre", "name", "text", "Ej. Crema dental 200 g") + field("Código", "code", "text", "Código del producto") + field("Tiempo de uso", "durationDays", "numeric", "Ej. 60");
     } else if (kind === "cliente") {
-      body = field("Nombre", "name", "text", "Nombre y apellido") + field("Número", "number", "text", "Cédula o código") + field("Dirección", "address", "text", "Barrio, calle o referencia") + field("Celular", "phone", "tel", "300 000 0000") + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
+      body = contactPickButton("draft")
+        + '<p class="help">Puedes elegir un contacto del celular para llenar nombre, celular y dirección.</p>'
+        + field("Nombre", "name", "text", "Nombre y apellido")
+        + field("Número", "number", "text", "Cédula o código")
+        + field("Dirección", "address", "text", "Barrio, calle o referencia")
+        + field("Celular", "phone", "tel", "300 000 0000")
+        + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
     } else if (kind === "venta") {
       var lines = saleLines();
       for (var li = 0; li < lines.length; li++) syncSaleLine(lines[li], li);
@@ -4914,6 +4991,10 @@
       persist();
       toast("Producto actualizado.");
       render();
+      return;
+    }
+    if (act === "pick-contact") {
+      pickDeviceContact(t.dataset.target || "draft");
       return;
     }
     if (act === "save-client") {

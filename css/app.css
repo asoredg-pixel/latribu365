@@ -463,6 +463,19 @@ button.field.pick {
 }
 .btn.gold { background: #c9842a; color: white; }
 .btn.ghost { background: transparent; color: var(--teal); border: 1px solid var(--line); }
+.btn.contact-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 10px;
+}
+.btn.contact-pick svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
 .btn.danger { background: transparent; color: var(--red); }
 .btn.small { width: auto; min-height: 42px; padding: 8px 12px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
