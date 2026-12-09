@@ -651,7 +651,11 @@
     ui.fabOpen = false;
     ui.error = "";
     if (name === "day") loadDayDraft();
-    stack = [{ name: name }];
+    if (name === "home") {
+      stack = [{ name: "home" }, { name: "history" }];
+    } else {
+      stack = [{ name: name }];
+    }
     render();
   }
   function push(next) {
