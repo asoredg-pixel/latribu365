@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -32,6 +32,27 @@
     { id: "PE", name: "Perú", currency: "PEN" },
     { id: "DO", name: "República Dominicana", currency: "DOP" },
     { id: "UY", name: "Uruguay", currency: "UYU" },
+  ];
+  var BANKS = [
+    { id: "efectivo", name: "Efectivo", color: "#1f6b4a", color2: "#2f9e6d", letter: "$" },
+    { id: "nequi", name: "Nequi", color: "#200020", color2: "#da0081", letter: "N" },
+    { id: "daviplata", name: "Daviplata", color: "#ed1c24", color2: "#ff6b6b", letter: "D" },
+    { id: "bancolombia", name: "Bancolombia", color: "#fdcb04", color2: "#1a1a1a", letter: "B", dark: true },
+    { id: "davivienda", name: "Davivienda", color: "#ed1c24", color2: "#b01018", letter: "Dv" },
+    { id: "bogota", name: "Banco de Bogotá", color: "#0033a0", color2: "#0050d0", letter: "BB" },
+    { id: "bbva", name: "BBVA", color: "#072146", color2: "#004481", letter: "BBVA" },
+    { id: "popular", name: "Banco Popular", color: "#00a3e0", color2: "#0077a8", letter: "BP" },
+    { id: "occidente", name: "Banco de Occidente", color: "#e30613", color2: "#9e0410", letter: "BO" },
+    { id: "avvillas", name: "AV Villas", color: "#ed1c24", color2: "#f36f21", letter: "AV" },
+    { id: "caja-social", name: "Banco Caja Social", color: "#00a651", color2: "#007a3d", letter: "BCS" },
+    { id: "agrario", name: "Banco Agrario", color: "#006633", color2: "#99cc33", letter: "BA" },
+    { id: "scotiabank", name: "Scotiabank Colpatria", color: "#ec111a", color2: "#d10000", letter: "S" },
+    { id: "falabella", name: "Banco Falabella", color: "#70b83b", color2: "#3d7a1f", letter: "F" },
+    { id: "itau", name: "Itaú", color: "#ff6200", color2: "#ec7000", letter: "I" },
+    { id: "lulo", name: "Lulo Bank", color: "#1d1d1b", color2: "#7cfc00", letter: "L" },
+    { id: "nu", name: "Nu", color: "#820ad1", color2: "#9b30ef", letter: "Nu" },
+    { id: "rappipay", name: "RappiPay", color: "#ff441f", color2: "#ff7744", letter: "R" },
+    { id: "otro", name: "Otro banco / billetera", color: "#3d5a6c", color2: "#5d7a8c", letter: "?" },
   ];
   var CATALOG = [
     { line: "Nutrición", items: ["Daily + 1", "Vive en Sintonía", "Programa NutriHábitos", "Suplementos Dietarios", "Alimentos", "Bebidas Energizantes"] },
@@ -303,6 +324,7 @@
     db.personal.movements = db.personal.movements || [];
     db.cashMoves = db.cashMoves || [];
     db.cashWallets = db.cashWallets || [];
+    db.settings.walletBanks = db.settings.walletBanks || {};
     db.incomeOrigins = db.incomeOrigins || [];
     ensureIncomeOrigins();
     db.checkins = db.checkins || {};
@@ -1188,6 +1210,114 @@
     if (ch === "Cuenta bancaria") return s.bank;
     return 0;
   }
+  function bankById(id) {
+    for (var i = 0; i < BANKS.length; i++) if (BANKS[i].id === id) return BANKS[i];
+    return null;
+  }
+  function bankMark(id) {
+    var b = bankById(id) || bankById("otro");
+    var fg = b.dark ? "#1a1a1a" : "#fff";
+    var letter = esc(b.letter || "?");
+    var fs = letter.length > 2 ? 9 : (letter.length > 1 ? 11 : 14);
+    return '<svg class="bank-mark" viewBox="0 0 32 32" aria-hidden="true">'
+      + '<rect width="32" height="32" rx="8" fill="' + b.color + '"/>'
+      + '<rect x="0" y="18" width="32" height="14" rx="0" fill="' + b.color2 + '" opacity=".55"/>'
+      + '<text x="16" y="20" text-anchor="middle" fill="' + fg + '" font-size="' + fs + '" font-family="Arial, Helvetica, sans-serif" font-weight="800">' + letter + "</text>"
+      + "</svg>";
+  }
+  function walletRecord(name) {
+    return (db.cashWallets || []).filter(function (w) { return String(w.name || "") === name; })[0] || null;
+  }
+  function walletBankId(name) {
+    var row = walletRecord(name);
+    if (row && row.bankId) return row.bankId;
+    var map = (db.settings && db.settings.walletBanks) || {};
+    if (map[name]) return map[name];
+    if (name === "Efectivo") return "efectivo";
+    if (name === "Cuenta bancaria") return "otro";
+    var guess = String(name || "").toLowerCase();
+    for (var i = 0; i < BANKS.length; i++) {
+      if (guess.indexOf(BANKS[i].name.toLowerCase()) >= 0 || guess.indexOf(BANKS[i].id) >= 0) return BANKS[i].id;
+    }
+    return "otro";
+  }
+  function walletOpeningValue(name) {
+    if (name === "Efectivo") return L.num(db.settings.openingCash);
+    if (name === "Cuenta bancaria") return L.num(db.settings.openingNequi);
+    var row = walletRecord(name);
+    return row ? L.num(row.opening) : 0;
+  }
+  function setWalletOpening(name, opening) {
+    var val = L.num(opening) || 0;
+    if (name === "Efectivo") {
+      db.settings.openingCash = val;
+      return;
+    }
+    if (name === "Cuenta bancaria") {
+      db.settings.openingNequi = val;
+      return;
+    }
+    var row = walletRecord(name);
+    if (row) row.opening = val;
+  }
+  function setWalletBank(name, bankId) {
+    db.settings.walletBanks = db.settings.walletBanks || {};
+    if (name === "Efectivo" || name === "Cuenta bancaria") {
+      db.settings.walletBanks[name] = bankId || "";
+      return;
+    }
+    var row = walletRecord(name);
+    if (row) row.bankId = bankId || "";
+  }
+  function renameWalletRefs(from, to) {
+    if (!from || !to || from === to) return;
+    function fix(val) {
+      if (val === from) return to;
+      if (from === "Cuenta bancaria" && (val === "Nequi" || val === "Banco")) return to;
+      return val;
+    }
+    (db.payments || []).forEach(function (p) { p.method = fix(p.method); });
+    (db.purchases || []).forEach(function (p) { p.paidWith = fix(p.paidWith); });
+    (db.cashMoves || []).forEach(function (m) {
+      m.from = fix(m.from);
+      m.to = fix(m.to);
+    });
+    if (db.settings.walletBanks && db.settings.walletBanks[from] != null) {
+      db.settings.walletBanks[to] = db.settings.walletBanks[from];
+      delete db.settings.walletBanks[from];
+    }
+  }
+  function bankPickerHtml() {
+    var selected = draft.bankId || "";
+    var bank = bankById(selected);
+    var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var list = "";
+    if (ui.bankOpen) {
+      list = '<div class="bank-list">' + BANKS.map(function (b) {
+        return '<button type="button" data-act="bank-pick" data-id="' + esc(b.id) + '"' + (b.id === selected ? ' class="on"' : "") + ">" + bankMark(b.id) + "<span>" + esc(b.name) + "</span></button>";
+      }).join("") + "</div>";
+    }
+    return '<div class="bank-picker">'
+      + '<span class="field"><span>Banco o billetera</span></span>'
+      + '<button type="button" class="bank-chip' + (ui.bankOpen ? " open" : "") + '" data-act="bank-menu">'
+      + (bank ? bankMark(bank.id) : bankMark("otro"))
+      + "<span>" + esc(bank ? bank.name : "Elegir banco") + "</span>"
+      + chev
+      + "</button>"
+      + list
+      + '<p class="help">Así se verá la fuente en Caja, con el color y logo del banco.</p>'
+      + "</div>";
+  }
+  function walletCardHtml(name) {
+    var bankId = walletBankId(name);
+    var bank = bankById(bankId) || bankById("otro");
+    var style = '--bank-a:' + bank.color + ';--bank-b:' + (bank.color2 || bank.color) + ";";
+    var tone = bank.dark ? " dark-text" : "";
+    return '<button type="button" class="wallet-card' + tone + ' bank-' + esc(bank.id) + '" style="' + style + '" data-act="edit-wallet" data-name="' + esc(name) + '">'
+      + '<span class="wallet-card-top">' + bankMark(bank.id) + "<small>" + esc(name) + "</small></span>"
+      + "<strong>" + money(walletBalance(name)) + "</strong>"
+      + "</button>";
+  }
   function cashShortMessage() {
     if (!draft || (draft.kind !== "sacar" && draft.kind !== "traslado")) return "";
     var amt = parseMoney(draft.amount);
@@ -1230,7 +1360,8 @@
     var all = names.concat(extra.filter(function (x) { return names.indexOf(x) < 0; }));
     var html = '<div class="choices cash-pick">' + all.map(function (id) {
       var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
-      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '"><b>' + esc(id) + "</b>" + balBit + "</button>";
+      var mark = names.indexOf(id) >= 0 ? bankMark(walletBankId(id)) : "";
+      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '">' + mark + "<span><b>" + esc(id) + "</b>" + balBit + "</span></button>";
     }).join("")
       + '<button type="button" class="chip cash-chip add" data-act="create-base" data-kind="caja-fuente" data-cash-field="' + esc(fieldName) + '"><b>+ Otra fuente</b><small>Nueva en caja</small></button>'
       + "</div>";
@@ -1648,18 +1779,18 @@
   function titleFor(r) {
     var map = {
       form: (function () {
-        var editing = draft && draft.editId;
+        var editing = draft && (draft.editId || draft.editWallet || draft.editOriginId);
         var labels = {
-          venta: editing ? "Ajustar venta" : "Nueva venta",
-          pago: editing ? "Ajustar pago" : "Registrar pago",
-          compra: editing ? "Ajustar compra" : "Nueva compra",
+          venta: draft && draft.editId ? "Ajustar venta" : "Nueva venta",
+          pago: draft && draft.editId ? "Ajustar pago" : "Registrar pago",
+          compra: draft && draft.editId ? "Ajustar compra" : "Nueva compra",
           consumo: "Consumo de hogar",
           personal: "Dinero personal",
-          sacar: editing ? "Ajustar sacada" : "Sacar dinero",
+          sacar: draft && draft.editId ? "Ajustar sacada" : "Sacar dinero",
           traslado: "Trasladar en caja",
-          ingresar: editing ? "Ajustar ingreso" : "Otro ingreso",
-          "caja-fuente": "Nueva fuente de caja",
-          "origen-ingreso": "Fuente de ingreso",
+          ingresar: draft && draft.editId ? "Ajustar ingreso" : "Otro ingreso",
+          "caja-fuente": draft && draft.editWallet ? "Ajustar fuente de caja" : "Nueva fuente de caja",
+          "origen-ingreso": editing ? "Fuente de ingreso" : "Fuente de ingreso",
           deuda: "Nueva deuda",
           fuente: "Nueva fuente",
           producto: "Nuevo producto",
@@ -2092,9 +2223,7 @@
 
   function viewMoney() {
     var s = snap();
-    var walletCards = L.walletNames(db).map(function (n) {
-      return '<div><small>' + esc(n) + "</small><strong>" + money(walletBalance(n)) + "</strong></div>";
-    }).join("");
+    var walletCards = L.walletNames(db).map(walletCardHtml).join("");
     var owing = (s.clients || []).filter(function (c) { return L.num(c.balance) > 0.5; });
     var openDebts = (s.debts || []).length;
     var cobrarHint = owing.length
@@ -2106,6 +2235,7 @@
     return '<article class="cash-hero">'
       + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
       + '<div class="cash-split">' + walletCards + "</div>"
+      + '<p class="help cash-edit-hint">Toca una fuente para cambiar nombre, saldo inicial o banco.</p>'
       + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
       + '<div class="cash-actions">'
       + '<button type="button" class="btn ghost" data-act="push" data-to="ingreso-pick">' + icon("deposit") + " Ingresar</button>"
@@ -2835,6 +2965,8 @@
       debtId: "",
       cashKind: "sacar",
       editOriginId: "",
+      editWallet: "",
+      bankId: "",
       ivaPct: "19",
       who: "Hogar",
       personalKind: "Gasto",
@@ -3011,9 +3143,16 @@
         + (originIsLoan(draft.origin) ? field("¿A quién le pediste prestado?", "originDetail", "text", "Ej. banco, familiar o socio") : "")
         + field("Nota", "note", "text", "Ej. para reponer stock o capital de trabajo");
     } else if (kind === "caja-fuente") {
-      body = field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata")
+      var lockedCore = draft.editWallet === "Efectivo" || draft.editWallet === "Cuenta bancaria";
+      var nameField = lockedCore
+        ? '<label class="field"><span>Nombre de la fuente</span><input class="input" value="' + esc(draft.editWallet) + '" disabled></label><input type="hidden" data-field="name" value="' + esc(draft.editWallet) + '">'
+        : field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata");
+      body = nameField
         + moneyField("Saldo inicial", "amount")
-        + '<p class="help">Se suma a la caja del negocio junto con efectivo y cuenta bancaria.</p>';
+        + bankPickerHtml()
+        + (draft.editWallet
+          ? '<p class="help">Saldo actual en caja: ' + money(walletBalance(draft.editWallet)) + ". El saldo inicial es el punto de partida; los movimientos siguen contando aparte.</p>"
+          : '<p class="help">Se suma a la caja del negocio. Elige el banco para ver su color y logo en Caja.</p>');
     } else if (kind === "origen-ingreso") {
       var editing = draft.editOriginId
         ? (db.incomeOrigins || []).filter(function (o) { return o.id === draft.editOriginId; })[0]
@@ -3026,7 +3165,7 @@
       body = field("De dónde salió", "name", "text") + field("Valor", "amount", "decimal");
     }
     var shortBlock = (kind === "sacar" || kind === "traslado") && !!cashShortMessage() && !draft.editId;
-    var saveLabel = draft.editId ? "Guardar ajuste" : "Guardar";
+    var saveLabel = (draft.editId || draft.editWallet || draft.editOriginId) ? "Guardar ajuste" : "Guardar";
     return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit"' + (shortBlock ? " disabled" : "") + ">" + saveLabel + "</button></form></section>";
   }
 
@@ -4327,16 +4466,44 @@
       }
     } else if (d.kind === "caja-fuente") {
       var walletName = String(d.name || "").trim();
+      var bankId = String(d.bankId || "").trim();
+      if (bankId && !bankById(bankId)) return fail("Elige un banco o billetera de la lista.");
       if (!walletName) return fail("Escribe el nombre de la fuente.");
-      if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
-        return fail("Esa fuente ya existe. Usa otro nombre.");
+      if (d.editWallet) {
+        var prevName = d.editWallet;
+        var coreWallet = prevName === "Efectivo" || prevName === "Cuenta bancaria";
+        if (coreWallet) walletName = prevName;
+        if (!coreWallet) {
+          if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
+            return fail("Ese nombre ya está reservado. Usa otro.");
+          }
+          var clash = (db.cashWallets || []).some(function (w) {
+            return String(w.name || "") !== prevName && String(w.name || "").toLowerCase() === walletName.toLowerCase();
+          });
+          if (clash) return fail("Ya tienes una fuente con ese nombre.");
+          var rowEdit = walletRecord(prevName);
+          if (!rowEdit) return fail("No encuentro esa fuente.");
+          if (walletName !== prevName) {
+            renameWalletRefs(prevName, walletName);
+            rowEdit.name = walletName;
+          }
+        }
+        setWalletOpening(walletName, parseMoney(d.amount) || 0);
+        setWalletBank(walletName, bankId || (walletName === "Efectivo" ? "efectivo" : "otro"));
+        draft._savedName = walletName;
+        afterSave("Fuente de caja actualizada.");
+      } else {
+        if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
+          return fail("Esa fuente ya existe. Usa otro nombre.");
+        }
+        if ((db.cashWallets || []).some(function (w) { return String(w.name || "").toLowerCase() === walletName.toLowerCase(); })) {
+          return fail("Ya tienes una fuente con ese nombre.");
+        }
+        if (!bankId) return fail("Elige el banco o billetera para reconocer la fuente en Caja.");
+        db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: parseMoney(d.amount) || 0, bankId: bankId });
+        draft._savedName = walletName;
+        afterSave("Fuente de caja creada.");
       }
-      if ((db.cashWallets || []).some(function (w) { return String(w.name || "").toLowerCase() === walletName.toLowerCase(); })) {
-        return fail("Ya tienes una fuente con ese nombre.");
-      }
-      db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: parseMoney(d.amount) || 0 });
-      draft._savedName = walletName;
-      afterSave("Fuente de caja creada.");
     } else if (d.kind === "origen-ingreso") {
       var originName = String(d.name || "").trim();
       if (!originName) return fail("Escribe el nombre del origen.");
@@ -4408,14 +4575,16 @@
       return;
     }
     var wasEdit = !!(draft && draft.editId);
+    var wasWalletEdit = !!(draft && draft.editWallet);
     resume = null;
     draft = null;
     ui.q = "";
+    ui.bankOpen = false;
     persist();
     if (wasEdit) stack = [{ name: "home" }, { name: "history" }];
     else if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
-    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "fuente" || kind === "personal") {
+    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "fuente" || kind === "personal" || wasWalletEdit) {
       ui.histMode = "caja";
       stack = [{ name: "home" }, { name: "history" }];
     }
@@ -4545,8 +4714,24 @@
       draft = defaultDraft(t.dataset.kind, preset);
       ui.q = "";
       ui.fabOpen = false;
+      ui.bankOpen = false;
       if (t.dataset.kind === "venta" || t.dataset.kind === "pago" || t.dataset.kind === "compra") ui.shopTab = t.dataset.kind;
       push({ name: "form", kind: t.dataset.kind });
+      return;
+    }
+    if (act === "edit-wallet") {
+      var walletName = t.dataset.name || "";
+      if (!walletName) return;
+      ui.bankOpen = false;
+      ui.q = "";
+      ui.fabOpen = false;
+      draft = defaultDraft("caja-fuente", {
+        editWallet: walletName,
+        name: walletName,
+        amount: String(Math.round(walletOpeningValue(walletName)) || ""),
+        bankId: walletBankId(walletName),
+      });
+      push({ name: "form", kind: "caja-fuente" });
       return;
     }
     if (act === "create-base") {
@@ -4556,6 +4741,7 @@
       if (t.dataset.originId) basePreset.editOriginId = t.dataset.originId;
       draft = defaultDraft(t.dataset.kind, basePreset);
       ui.q = "";
+      ui.bankOpen = false;
       push({ name: "form", kind: t.dataset.kind });
       return;
     }
@@ -4903,6 +5089,28 @@
       db.settings.currency = currentCountry().currency || "COP";
       ui.countryOpen = false;
       persist();
+      render();
+      return;
+    }
+    if (act === "bank-menu") {
+      if (draft && draft.kind === "caja-fuente") pullDraft();
+      ui.bankOpen = !ui.bankOpen;
+      render();
+      return;
+    }
+    if (act === "bank-pick") {
+      if (!(draft && draft.kind === "caja-fuente")) return;
+      pullDraft();
+      var picked = t.dataset.id || "";
+      draft.bankId = picked;
+      var bank = bankById(picked);
+      if (bank && !draft.editWallet && !String(draft.name || "").trim()) draft.name = bank.name;
+      if (bank && draft.editWallet && draft.editWallet !== "Efectivo" && draft.editWallet !== "Cuenta bancaria") {
+        var curName = String(draft.name || "").trim();
+        var wasBankName = BANKS.some(function (b) { return b.name === curName; });
+        if (!curName || wasBankName) draft.name = bank.name;
+      }
+      ui.bankOpen = false;
       render();
       return;
     }

@@ -1591,25 +1591,116 @@ button.loyalty-pal-card.crono.on {
 }
 .cash-split {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-.cash-split div {
-  background: rgba(255, 253, 248, .12);
+.wallet-card {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, .22);
+  background: linear-gradient(160deg, var(--bank-a) 0%, var(--bank-b) 100%);
   border-radius: 14px;
   padding: 10px 12px;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  min-height: 78px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1);
 }
-.cash-split small {
+.wallet-card.dark-text {
+  color: #1a1a1a;
+  border-color: rgba(0, 0, 0, .12);
+}
+.wallet-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wallet-card small {
   display: block;
   font-size: .78rem;
-  opacity: .85;
+  opacity: .92;
+  font-weight: 700;
+  line-height: 1.2;
 }
-.cash-split strong {
+.wallet-card strong {
   display: block;
-  margin-top: 4px;
+  margin-top: 8px;
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
+}
+.bank-mark {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  display: block;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+}
+.cash-edit-hint {
+  color: rgba(246, 241, 231, .78) !important;
+  margin: 0 0 10px !important;
+  font-size: .84rem;
+}
+.bank-picker { margin: 8px 0 12px; position: relative; }
+.bank-chip {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  text-align: left;
+  color: var(--ink);
+  font-weight: 700;
+}
+.bank-chip .chev {
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  transition: transform .15s ease;
+}
+.bank-chip.open .chev { transform: rotate(180deg); }
+.bank-list {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  max-height: 280px;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+.bank-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  font-weight: 650;
+}
+.bank-list button:last-child { border-bottom: 0; }
+.bank-list button.on { background: #f2f3f5; }
+.cash-chip {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.cash-chip .bank-mark {
+  width: 24px;
+  height: 24px;
+}
+.cash-chip > span {
+  display: grid;
+  gap: 1px;
+  text-align: left;
 }
 .cash-add {
   width: 100%;
