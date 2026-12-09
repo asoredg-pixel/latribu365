@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyWeekStart: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -2263,11 +2263,146 @@
       + datos + cobros + movimientos + removeClient + "</section>";
   }
 
+  function dateFromISO(iso) {
+    var p = String(iso || "").split("-");
+    if (p.length < 3) return new Date();
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+  function mondayOfWeek(iso) {
+    var d = dateFromISO(iso || L.todayISO());
+    var day = d.getDay();
+    var diff = day === 0 ? -6 : 1 - day;
+    d.setDate(d.getDate() + diff);
+    return L.todayISO(d);
+  }
+  function weekDayLetter(iso) {
+    var letters = ["D", "L", "M", "X", "J", "V", "S"];
+    return letters[dateFromISO(iso).getDay()] || "";
+  }
+  function weekRangeLabel(startIso) {
+    var end = L.addDays(startIso, 6);
+    var a = dateFromISO(startIso);
+    var b = dateFromISO(end);
+    var months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    if (a.getMonth() === b.getMonth()) {
+      return a.getDate() + "–" + b.getDate() + " " + months[a.getMonth()];
+    }
+    return a.getDate() + " " + months[a.getMonth()] + " – " + b.getDate() + " " + months[b.getMonth()];
+  }
+  function ensureLoyaltyWeek() {
+    var today = L.todayISO();
+    if (!ui.loyaltyWeekStart) ui.loyaltyWeekStart = mondayOfWeek(today);
+    if (!ui.loyaltyDay) ui.loyaltyDay = today;
+    var start = ui.loyaltyWeekStart;
+    var end = L.addDays(start, 6);
+    if (ui.loyaltyDay < start || ui.loyaltyDay > end) {
+      ui.loyaltyDay = (today >= start && today <= end) ? today : start;
+    }
+  }
+  function loyaltyScheduleItems() {
+    var s = snap();
+    var items = [];
+    pendingFollowUps(s.followUps).forEach(function (a) {
+      items.push({ type: "seguimiento", row: a, when: a.followOn || a.writeOn, rank: loyaltyRank(a) });
+    });
+    pendingRepurchases(s.agenda).forEach(function (a) {
+      items.push({ type: "recompra", row: a, when: a.writeOn, rank: loyaltyRank(a) });
+    });
+    items.sort(function (a, b) {
+      var wa = String(a.when || "");
+      var wb = String(b.when || "");
+      if (wa !== wb) return wa < wb ? -1 : 1;
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return String(a.row.shortName || "").localeCompare(String(b.row.shortName || ""));
+    });
+    return items;
+  }
+  function loyaltyItemsForDay(items, dayIso, today) {
+    return items.filter(function (m) {
+      var when = String(m.when || "");
+      if (!when) return false;
+      if (when === dayIso) return true;
+      // Lo vencido se concentra en el día de hoy para no perderlo.
+      return dayIso === today && when < today;
+    });
+  }
+  function viewLoyaltyCronograma() {
+    ensureLoyaltyWeek();
+    var today = L.todayISO();
+    var start = ui.loyaltyWeekStart;
+    var selected = ui.loyaltyDay || today;
+    var items = loyaltyScheduleItems();
+    var days = [];
+    var d;
+    for (d = 0; d < 7; d++) days.push(L.addDays(start, d));
+    var strip = days.map(function (day) {
+      var dayItems = items.filter(function (m) {
+        var when = String(m.when || "");
+        if (when === day) return true;
+        return day === today && when < today;
+      });
+      var hasFollow = dayItems.some(function (m) { return m.type === "seguimiento"; });
+      var hasRebuy = dayItems.some(function (m) { return m.type === "recompra"; });
+      var dots = "";
+      if (hasFollow) dots += '<i class="crono-dot follow"></i>';
+      if (hasRebuy) dots += '<i class="crono-dot rebuy"></i>';
+      if (!dots) dots = '<i class="crono-dot empty"></i>';
+      var cls = "crono-day";
+      if (day === selected) cls += " on";
+      if (day === today) cls += " today";
+      var num = Number(String(day).slice(8, 10));
+      return '<button type="button" class="' + cls + '" data-act="loyalty-day" data-day="' + esc(day) + '"><small>' + weekDayLetter(day) + "</small><b>" + num + '</b><span class="crono-dots">' + dots + "</span></button>";
+    }).join("");
+    var nav = '<div class="crono-nav">'
+      + '<button type="button" class="crono-nav-btn" data-act="loyalty-week" data-dir="-1" aria-label="Semana anterior">‹</button>'
+      + "<div><b>" + esc(weekRangeLabel(start)) + "</b><small>Agenda de la semana</small></div>"
+      + '<button type="button" class="crono-nav-btn" data-act="loyalty-week" data-dir="1" aria-label="Semana siguiente">›</button>'
+      + "</div>";
+    var agenda = days.map(function (day) {
+      var dayItems = loyaltyItemsForDay(items, day, today);
+      var isOn = day === selected;
+      var headCls = "crono-agenda-day" + (isOn ? " on" : "") + (day === today ? " today" : "");
+      var head = '<button type="button" class="' + headCls + '" data-act="loyalty-day" data-day="' + esc(day) + '">'
+        + "<b>" + weekDayLetter(day) + " " + esc(L.formatDay(day)) + "</b>"
+        + "<small>" + (dayItems.length ? (dayItems.length + (dayItems.length === 1 ? " aviso" : " avisos")) : "Libre") + "</small>"
+        + "</button>";
+      if (!isOn) {
+        var chips = dayItems.slice(0, 4).map(function (m) {
+          return '<span class="crono-chip ' + (m.type === "seguimiento" ? "follow" : "rebuy") + '">' + esc(m.row.shortName || m.row.client) + "</span>";
+        }).join("");
+        if (dayItems.length > 4) chips += '<span class="crono-chip more">+' + (dayItems.length - 4) + "</span>";
+        return '<div class="crono-agenda-block">' + head + (chips ? '<div class="crono-chip-row">' + chips + "</div>" : "") + "</div>";
+      }
+      var body = dayItems.map(function (m) {
+        return m.type === "seguimiento" ? followCard(m.row) : rebuyCard(m.row);
+      }).join("");
+      if (!body) body = '<p class="help">No hay mensajes para este día.</p>';
+      return '<div class="crono-agenda-block open">' + head + '<div class="loyalty-list crono-day-list">' + body + "</div></div>";
+    }).join("");
+    return '<section class="crono-wrap">' + nav + '<div class="crono-strip">' + strip + "</div>"
+      + '<div class="crono-legend"><span><i class="crono-dot follow"></i> Seguimiento</span><span><i class="crono-dot rebuy"></i> Recompra</span></div>'
+      + '<div class="crono-agenda">' + agenda + "</div></section>";
+  }
   function viewAgenda() {
     var s = snap();
     var filter = ui.loyaltyFilter || "Todos";
     var followOn = loyaltyNotifyFollowOn();
     var rebuyOn = loyaltyNotifyRebuyOn();
+    var chips = '<div class="loyalty-palettes">'
+      + '<div class="loyalty-pal-card follow' + (filter === "seguimiento" ? " on" : "") + '">'
+      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="seguimiento"><span class="biz-ico follow">' + icon("chat") + "</span><span><b>Seguimiento</b><small>Avisos a mitad de uso</small></span></button>"
+      + '<button type="button" class="ios-switch' + (followOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="seguimiento" role="switch" aria-checked="' + (followOn ? "true" : "false") + '" aria-label="Notificaciones de seguimiento"><i></i></button>'
+      + "</div>"
+      + '<div class="loyalty-pal-card rebuy' + (filter === "recompra" ? " on" : "") + '">'
+      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="recompra"><span class="biz-ico rebuy">' + icon("bag") + "</span><span><b>Recompra</b><small>Avisos antes de que se acabe</small></span></button>"
+      + '<button type="button" class="ios-switch' + (rebuyOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="recompra" role="switch" aria-checked="' + (rebuyOn ? "true" : "false") + '" aria-label="Notificaciones de recompra"><i></i></button>'
+      + "</div>"
+      + '<button type="button" class="loyalty-pal-card crono' + (filter === "cronograma" ? " on" : "") + '" data-act="loyalty-filter" data-value="cronograma"><span class="biz-ico crono">' + icon("calendar") + "</span><span><b>Cronograma</b><small>Agenda por semana</small></span></button>"
+      + '<button type="button" class="move-pal all' + (filter === "Todos" ? " on" : "") + '" data-act="loyalty-filter" data-value="Todos"><b>Todos</b></button>'
+      + "</div>";
+    if (filter === "cronograma") {
+      return '<section class="screen plain">' + chips + viewLoyaltyCronograma() + "</section>";
+    }
     var follows = pendingFollowUps(s.followUps);
     var open = pendingRepurchases(s.agenda);
     if (!ui.showLater) {
@@ -2289,17 +2424,6 @@
     var laterFollow = pendingFollowUps(s.followUps).filter(function (a) { return a.status === "Programado"; }).length;
     var laterBuy = pendingRepurchases(s.agenda).filter(function (a) { return a.status === "Programado"; }).length;
     var laterN = laterFollow + laterBuy;
-    var chips = '<div class="loyalty-palettes">'
-      + '<div class="loyalty-pal-card follow' + (filter === "seguimiento" ? " on" : "") + '">'
-      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="seguimiento"><span class="biz-ico follow">' + icon("chat") + "</span><span><b>Seguimiento</b><small>Avisos a mitad de uso</small></span></button>"
-      + '<button type="button" class="ios-switch' + (followOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="seguimiento" role="switch" aria-checked="' + (followOn ? "true" : "false") + '" aria-label="Notificaciones de seguimiento"><i></i></button>'
-      + "</div>"
-      + '<div class="loyalty-pal-card rebuy' + (filter === "recompra" ? " on" : "") + '">'
-      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="recompra"><span class="biz-ico rebuy">' + icon("bag") + "</span><span><b>Recompra</b><small>Avisos antes de que se acabe</small></span></button>"
-      + '<button type="button" class="ios-switch' + (rebuyOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="recompra" role="switch" aria-checked="' + (rebuyOn ? "true" : "false") + '" aria-label="Notificaciones de recompra"><i></i></button>'
-      + "</div>"
-      + '<button type="button" class="move-pal all' + (filter === "Todos" ? " on" : "") + '" data-act="loyalty-filter" data-value="Todos"><b>Todos</b></button>'
-      + "</div>";
     var list = shown.map(function (m) {
       return m.type === "seguimiento" ? followCard(m.row) : rebuyCard(m.row);
     }).join("");
@@ -4194,6 +4318,29 @@
     if (act === "loyalty-filter") {
       var nextLoy = t.dataset.value || "Todos";
       ui.loyaltyFilter = ui.loyaltyFilter === nextLoy && nextLoy !== "Todos" ? "Todos" : nextLoy;
+      if (ui.loyaltyFilter === "cronograma") {
+        var todayCrono = L.todayISO();
+        ui.loyaltyWeekStart = mondayOfWeek(todayCrono);
+        ui.loyaltyDay = todayCrono;
+      }
+      render();
+      return;
+    }
+    if (act === "loyalty-week") {
+      ensureLoyaltyWeek();
+      var dir = Number(t.dataset.dir) || 0;
+      ui.loyaltyWeekStart = L.addDays(ui.loyaltyWeekStart, dir * 7);
+      var todayWeek = L.todayISO();
+      var endWeek = L.addDays(ui.loyaltyWeekStart, 6);
+      ui.loyaltyDay = (todayWeek >= ui.loyaltyWeekStart && todayWeek <= endWeek) ? todayWeek : ui.loyaltyWeekStart;
+      render();
+      return;
+    }
+    if (act === "loyalty-day") {
+      var dayPick = t.dataset.day || L.todayISO();
+      ui.loyaltyDay = dayPick;
+      ui.loyaltyWeekStart = mondayOfWeek(dayPick);
+      ui.loyaltyFilter = "cronograma";
       render();
       return;
     }

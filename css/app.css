@@ -577,6 +577,144 @@ button.field.pick {
 .loyalty-palettes .move-pal.all {
   grid-column: 1 / -1;
 }
+button.loyalty-pal-card.crono {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  gap: 10px;
+}
+button.loyalty-pal-card.crono > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+button.loyalty-pal-card.crono b { display: block; font-size: .95rem; }
+button.loyalty-pal-card.crono small { display: block; color: var(--muted); font-size: .78rem; margin-top: 1px; }
+button.loyalty-pal-card.crono.on {
+  background: #fff7e8;
+}
+.biz-ico.crono { background: #fff3d6; color: #8a5a00; }
+.crono-wrap { margin-top: 2px; }
+.crono-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+.crono-nav > div { text-align: center; flex: 1; }
+.crono-nav b { display: block; font-size: 1rem; }
+.crono-nav small { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.crono-nav-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--ink);
+}
+.crono-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.crono-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 14px;
+  padding: 8px 2px 6px;
+  color: var(--ink);
+  min-height: 68px;
+}
+.crono-day small { font-size: .68rem; color: var(--muted); font-weight: 650; }
+.crono-day b { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.crono-day.today b { color: #8a5a00; }
+.crono-day.on {
+  background: #1a2332;
+  border-color: #1a2332;
+  color: #fff;
+}
+.crono-day.on small { color: rgba(255,255,255,.72); }
+.crono-day.on.today b { color: #ffd27a; }
+.crono-dots {
+  display: flex;
+  gap: 3px;
+  min-height: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+.crono-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  background: transparent;
+}
+.crono-dot.follow { background: #1d4e89; }
+.crono-dot.rebuy { background: #1c6b45; }
+.crono-dot.empty { background: #d8d5cf; opacity: .55; width: 5px; height: 5px; }
+.crono-day.on .crono-dot.follow { background: #9ec0ef; }
+.crono-day.on .crono-dot.rebuy { background: #8fd6b0; }
+.crono-day.on .crono-dot.empty { background: rgba(255,255,255,.28); }
+.crono-legend {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  color: var(--muted);
+  font-size: .78rem;
+  margin: 0 0 12px;
+}
+.crono-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.crono-agenda { display: grid; gap: 8px; }
+.crono-agenda-block {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 8px;
+}
+.crono-agenda-block.open { padding-bottom: 10px; }
+.crono-agenda-day {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 6px;
+  color: inherit;
+}
+.crono-agenda-day b { font-size: .95rem; }
+.crono-agenda-day small { color: var(--muted); font-size: .78rem; }
+.crono-agenda-day.on b { color: #1a2332; }
+.crono-agenda-day.today b { color: #8a5a00; }
+.crono-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 6px 6px;
+}
+.crono-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.crono-chip.follow { background: #e8f1ff; color: #1d4e89; }
+.crono-chip.rebuy { background: #e7f6ec; color: #1c6b45; }
+.crono-chip.more { background: #f3efe6; color: var(--muted); }
+.crono-day-list { margin-top: 6px; }
 .loyalty-pal-card {
   display: flex;
   align-items: center;
