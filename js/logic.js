@@ -114,12 +114,15 @@
   }
 
   function repurchaseStatus(writeDate, endDate, today) {
-    if (!writeDate || !endDate) return "";
-    if (today > endDate) return "Vencido: escribir";
-    if (today >= writeDate) return "Escribir ya";
-    var d = daysBetween(today, writeDate);
-    if (d != null && d <= 7) return "Esta semana";
-    return "Programado";
+    if (!writeDate) return "";
+    // Si el recordatorio es futuro (reagendado), no lo marques vencido por la fecha vieja del producto.
+    if (today < writeDate) {
+      var d = daysBetween(today, writeDate);
+      if (d != null && d <= 7) return "Esta semana";
+      return "Programado";
+    }
+    if (endDate && today > endDate) return "Vencido: escribir";
+    return "Escribir ya";
   }
 
   function productMap(db) {
@@ -253,7 +256,13 @@
       var end = addDays(s.date, dur);
       var write = addDays(s.date, Math.max(dur - lead, 0));
       var saleKey = String(s.id || (s.client + "|" + s.product + "|" + s.date));
-      if (reminders[saleKey]) write = reminders[saleKey];
+      var altKey = s.client + "|" + s.product + "|" + s.date;
+      var reminderOn = reminders[saleKey] || reminders[altKey] || "";
+      if (reminderOn) {
+        write = reminderOn;
+        // Al reagendar, la fecha de aviso manda: no quede “vencido” por el fin original.
+        if (String(end) < String(write)) end = write;
+      }
       var key = s.client + "\n" + s.product;
       var prev = latest[key];
       if (prev && String(prev.bought) > String(s.date)) return;
@@ -268,6 +277,7 @@
         status: repurchaseStatus(write, end, today),
         qty: units,
         days: dur,
+        rescheduled: !!reminderOn,
       };
     });
     var rows = Object.keys(latest).map(function (k) { return latest[k]; });

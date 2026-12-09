@@ -1301,9 +1301,24 @@
   function repurchaseKey(a) {
     return String(a.saleId || (a.client + "|" + a.product + "|" + a.bought));
   }
+  function repurchaseAltKey(a) {
+    return String((a.client || "") + "|" + (a.product || "") + "|" + (a.bought || ""));
+  }
+  function clearRepurchaseDoneKeys(keys) {
+    db.settings.repurchaseDone = db.settings.repurchaseDone || {};
+    (keys || []).forEach(function (k) {
+      if (k) delete db.settings.repurchaseDone[k];
+    });
+  }
   function isRepurchaseDone(a) {
+    var key = repurchaseKey(a);
+    var alt = repurchaseAltKey(a);
+    var reminders = (db.settings && db.settings.repurchaseReminders) || {};
+    var writeOn = reminders[key] || reminders[alt] || a.writeOn || "";
+    // Un recordatorio futuro (reagendado) vuelve a mostrar la recompra aunque se hubiera marcado ✓.
+    if (writeOn && String(writeOn) > String(L.todayISO())) return false;
     var done = (db.settings && db.settings.repurchaseDone) || {};
-    return !!done[repurchaseKey(a)];
+    return !!(done[key] || done[alt]);
   }
   function pendingRepurchases(list) {
     return (list || []).filter(function (a) { return !isRepurchaseDone(a); });
@@ -2103,7 +2118,7 @@
       return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
     }).join("");
     if (!open.length) html = '<p class="help">No hay recompras pendientes. Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
-    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Envíalo por WhatsApp, reagéndalo si todavía tiene producto, o marca ✓ cuando ya avisaste.</p>' + html + "</section>";
+    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Reagenda si todavía tiene producto (pasa a programadas). Marca ✓ solo cuando ya avisaste para cerrarlo.</p>' + html + "</section>";
   }
 
   function loadDayDraft() {
@@ -4077,6 +4092,12 @@
       if (!key) return;
       db.settings.repurchaseDone = db.settings.repurchaseDone || {};
       db.settings.repurchaseDone[key] = L.todayISO();
+      // Si marcó ✓, ya avisó: cierra el ciclo (no dejar recordatorio futuro de esa venta).
+      if (db.settings.repurchaseReminders) {
+        delete db.settings.repurchaseReminders[key];
+        var doneRow = (snap().agenda || []).filter(function (a) { return repurchaseKey(a) === key; })[0];
+        if (doneRow) delete db.settings.repurchaseReminders[repurchaseAltKey(doneRow)];
+      }
       persist();
       toast("Listo. Ya no aparecerá ese aviso.");
       render();
@@ -4085,6 +4106,7 @@
     if (act === "repurchase-reschedule") {
       var reschedKey = t.dataset.key || "";
       if (!reschedKey) return;
+      var reschedAlt = [t.dataset.client, t.dataset.product].filter(Boolean).join("|");
       modal = {
         title: "Reagendar recompra",
         text: [t.dataset.client, t.dataset.product].filter(Boolean).join(" · "),
@@ -4094,11 +4116,16 @@
         yes: "Guardar fecha",
         onYes: function (dateVal) {
           if (!dateVal) { toast("Elige una fecha."); return; }
+          if (String(dateVal) <= String(L.todayISO())) {
+            toast("Elige una fecha posterior a hoy.");
+            return;
+          }
           db.settings.repurchaseReminders = db.settings.repurchaseReminders || {};
           db.settings.repurchaseReminders[reschedKey] = dateVal;
-          if (db.settings.repurchaseDone) delete db.settings.repurchaseDone[reschedKey];
+          clearRepurchaseDoneKeys([reschedKey, reschedAlt]);
+          ui.showLater = true;
           persist();
-          toast("Recompra reagendada para " + L.formatDay(dateVal) + ".");
+          toast("Reagendada para " + L.formatDay(dateVal) + ". Ya no sale en Escribir ya.");
           render();
         },
       };
