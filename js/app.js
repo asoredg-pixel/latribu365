@@ -1218,11 +1218,11 @@
     var b = bankById(id) || bankById("otro");
     var raster = {
       nequi: 1, bancolombia: 1, daviplata: 1, bogota: 1, bbva: 1, davivienda: 1, popular: 1,
-      occidente: 1, avvillas: 1, "caja-social": 1, agrario: 1, scotiabank: 1, falabella: 1,
-      itau: 1, lulo: 1, nu: 1, rappipay: 1
+      occidente: 1, avvillas: 1, agrario: 1, scotiabank: 1, itau: 1, lulo: 1, nu: 1,
+      rappipay: 1, otro: 1, efectivo: 1
     };
     var ext = raster[b.id] ? ".png" : ".svg";
-    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=91" width="32" height="32" alt="" decoding="async">';
+    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=92" width="32" height="32" alt="" decoding="async">';
   }
   function walletRecord(name) {
     return (db.cashWallets || []).filter(function (w) { return String(w.name || "") === name; })[0] || null;

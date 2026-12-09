@@ -1630,7 +1630,7 @@ button.loyalty-pal-card.crono.on {
   flex: 0 0 auto;
   border-radius: 8px;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
 }
