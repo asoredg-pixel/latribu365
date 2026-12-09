@@ -1,5 +1,5 @@
-var CACHE = "latribu365-v90";
-var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./favicon.png", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png", "./img/n21-logo.png", "./img/banks/bancolombia.svg", "./img/banks/nequi.svg", "./img/banks/daviplata.svg", "./img/banks/davivienda.svg", "./img/banks/efectivo.svg", "./img/banks/otro.svg"];
+var CACHE = "latribu365-v91";
+var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./favicon.png", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png", "./img/n21-logo.png", "./img/banks/nequi.png", "./img/banks/bancolombia.png", "./img/banks/daviplata.png", "./img/banks/davivienda.png", "./img/banks/bbva.png", "./img/banks/efectivo.svg", "./img/banks/otro.svg"];
 
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));
