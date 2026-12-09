@@ -485,6 +485,9 @@ button.field.pick {
   padding: 4px;
   margin: 0 0 12px;
 }
+.hist-tabs.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
 .hist-tab {
   border: 0;
   background: transparent;

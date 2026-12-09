@@ -1543,9 +1543,8 @@
       ["clients", "Clientes", "people", "push"],
       ["inventory", "Stock", "shelves", "push"],
       ["catalog", "Productos", "box", "push"],
-      ["money", "Caja", "wallet", "push"],
       ["agenda", "Fidelización", "chat", "push"],
-      ["history", "Movimientos", "coin", "push"],
+      ["history", "Balance", "coin", "push"],
       ["settings", "Ajustes", "gear", "push"],
     ];
     var links = items.map(function (it) {
@@ -1600,9 +1599,9 @@
       clients: "Clientes",
       client: r.client || "Cliente",
       inventory: "Stock",
-      money: "Caja",
+      money: "Balance",
       agenda: "Fidelización",
-      history: "Movimientos",
+      history: "Balance",
       settings: "Ajustes",
       product: r.product || "Producto",
       day: "Educación",
@@ -1920,12 +1919,14 @@
   }
 
   function viewHistory() {
-    var mode = ui.histMode === "lista" ? "lista" : "grafica";
-    var tabs = '<div class="hist-tabs">'
+    var mode = ui.histMode === "lista" ? "lista" : (ui.histMode === "caja" ? "caja" : "grafica");
+    var tabs = '<div class="hist-tabs three">'
+      + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Caja</button>'
       + '<button type="button" class="hist-tab' + (mode === "grafica" ? " on" : "") + '" data-act="hist-mode" data-mode="grafica">Gráfica</button>'
       + '<button type="button" class="hist-tab' + (mode === "lista" ? " on" : "") + '" data-act="hist-mode" data-mode="lista">Datos</button>'
       + "</div>";
-    return '<section class="screen plain">' + tabs + (mode === "lista" ? viewHistoryList() : viewHistoryChart()) + "</section>";
+    var body = mode === "caja" ? viewMoney() : (mode === "lista" ? viewHistoryList() : viewHistoryChart());
+    return '<section class="screen plain">' + tabs + body + "</section>";
   }
 
   function draftFromMove(m) {
@@ -2016,8 +2017,7 @@
     var walletCards = L.walletNames(db).map(function (n) {
       return '<div><small>' + esc(n) + "</small><strong>" + money(walletBalance(n)) + "</strong></div>";
     }).join("");
-    return '<section class="screen">'
-      + '<article class="cash-hero">'
+    return '<article class="cash-hero">'
       + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
       + '<div class="cash-split">' + walletCards + "</div>"
       + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
@@ -2043,7 +2043,7 @@
       + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section>'
       + '<section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button>'
       + '<button class="more" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button>'
-      + '<button class="more" data-act="push" data-to="clients">Ver quién debe</button></section></section>';
+      + '<button class="more" data-act="push" data-to="clients">Ver quién debe</button></section>';
   }
 
   function viewInventory() {
@@ -3035,7 +3035,11 @@
     var r = route();
     if (r.name === "home") return viewHome();
     if (r.name === "register") return viewRegister();
-    if (r.name === "money") return viewMoney();
+    if (r.name === "money") {
+      ui.histMode = "caja";
+      stack[stack.length - 1] = { name: "history" };
+      return viewHistory();
+    }
     if (r.name === "inventory") return viewInventory();
     if (r.name === "catalog") return viewCatalog();
     if (r.name === "product") return viewProduct();
@@ -4251,7 +4255,10 @@
     if (wasEdit) stack = [{ name: "home" }, { name: "history" }];
     else if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
-    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado") stack = [{ name: "home" }, { name: "money" }];
+    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "deuda" || kind === "fuente" || kind === "personal") {
+      ui.histMode = "caja";
+      stack = [{ name: "home" }, { name: "history" }];
+    }
     else stack = [{ name: "home" }];
     toast(msg);
     render();
@@ -4279,8 +4286,12 @@
       if (t.dataset.how === "tab") goTab(to);
       else {
         if (to === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
-        if (stack[0] && (stack[0].name === "money" || stack[0].name === "inventory" || stack[0].name === "home" || stack[0].name === "day" || stack[0].name === "lead")) {
+        if (stack[0] && (stack[0].name === "money" || stack[0].name === "history" || stack[0].name === "inventory" || stack[0].name === "home" || stack[0].name === "day" || stack[0].name === "lead")) {
           stack = [{ name: "home" }];
+        }
+        if (to === "money") {
+          ui.histMode = "caja";
+          to = "history";
         }
         push({ name: to });
       }
@@ -4311,8 +4322,13 @@
     if (act === "push") {
       ui.q = "";
       ui.fabOpen = false;
-      if (t.dataset.to === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
-      push({ name: t.dataset.to });
+      var pushTo = t.dataset.to;
+      if (pushTo === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
+      if (pushTo === "money") {
+        ui.histMode = "caja";
+        pushTo = "history";
+      }
+      push({ name: pushTo });
       return;
     }
     if (act === "catalog-line") {
@@ -4530,7 +4546,8 @@
       return;
     }
     if (act === "hist-mode") {
-      ui.histMode = t.dataset.mode === "lista" ? "lista" : "grafica";
+      var nextMode = t.dataset.mode || "grafica";
+      ui.histMode = nextMode === "lista" || nextMode === "caja" ? nextMode : "grafica";
       render();
       return;
     }
