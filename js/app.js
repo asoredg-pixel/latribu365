@@ -2005,19 +2005,31 @@
     return '<section class="screen plain">' + tabs + body + "</section>";
   }
 
+  function saleLinkedAbono(sale) {
+    if (!sale) return null;
+    var list = (db.payments || []).filter(function (p) {
+      if (p.client !== sale.client) return false;
+      if (String(p.date || "") !== String(sale.date || "")) return false;
+      return /Abono registrado con la venta/i.test(String(p.note || ""));
+    });
+    return list[0] || null;
+  }
+
   function draftFromMove(m) {
     if (!m) return null;
     if (m.bucket === "sales") {
       var sale = (db.sales || []).filter(function (x) { return x.id === m.id; })[0];
       if (!sale) return null;
       var unit = L.num(sale.qty) > 0 ? Math.round(L.num(sale.total) / L.num(sale.qty)) : L.num(sale.total);
+      var linkedPay = saleLinkedAbono(sale);
       return defaultDraft("venta", {
         editId: sale.id,
+        editPayId: linkedPay ? linkedPay.id : "",
         date: sale.date,
         client: sale.client,
         note: sale.note || "",
-        abono: "",
-        payMethod: "",
+        abono: linkedPay ? String(Math.round(L.num(linkedPay.amount))) : "",
+        payMethod: linkedPay ? (L.cashLabel(linkedPay.method) || "") : "",
         saleLines: [createSaleLine({ product: sale.product, qty: String(sale.qty), unitPrice: String(unit), total: String(sale.total) })],
       });
     }
@@ -2916,16 +2928,15 @@
       for (var li = 0; li < lines.length; li++) syncSaleLine(lines[li], li);
       var sums = saleTotals();
       var lineCards = lines.map(function (line, idx) { return saleLineCard(line, idx); }).join("");
-      var editingSale = !!draft.editId;
       body = field("Fecha", "date", "text")
         + pickButton("Cliente", "client", "Elegir cliente")
         + lineCards
-        + (editingSale ? "" : '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>')
-        + (editingSale ? "" : (moneyField("Abono o pago recibido ahora", "abono")
-          + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")))
-        + field(editingSale ? "Nota" : "Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
+        + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
+        + moneyField("Abono o pago recibido ahora", "abono")
+        + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("payMethod")
+        + field("Nota general de la venta", "note", "text", "Ej. parte fiada o acuerdo")
         + '<div class="preview"><div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div>'
-        + (editingSale ? "" : '<div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>')
+        + '<div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>'
         + "</div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
@@ -4084,6 +4095,38 @@
       }
       if (!(subtotal > 0)) return fail("La venta debe tener valor mayor a cero.");
       ensureClient(d.client);
+      var paid = parseMoney(d.abono);
+      if (paid < 0) paid = 0;
+      if (paid > subtotal) paid = subtotal;
+      if (paid > 0 && !L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
+      function writeSaleAbono(keepPayId) {
+        var existing = keepPayId
+          ? (db.payments || []).filter(function (p) { return p.id === keepPayId; })[0]
+          : null;
+        if (paid > 0) {
+          if (existing) {
+            existing.date = d.date;
+            existing.client = d.client;
+            existing.amount = paid;
+            existing.method = L.cashLabel(d.payMethod);
+            existing.note = existing.note || "Abono registrado con la venta";
+            existing.legacy = false;
+          } else {
+            db.payments.push({
+              id: L.uid("g"),
+              date: d.date,
+              client: d.client,
+              amount: paid,
+              method: L.cashLabel(d.payMethod),
+              note: "Abono registrado con la venta",
+              by: person(),
+              legacy: false,
+            });
+          }
+        } else if (existing) {
+          db.payments = (db.payments || []).filter(function (p) { return p.id !== existing.id; });
+        }
+      }
       if (d.editId) {
         var editSale = (db.sales || []).filter(function (s) { return s.id === d.editId; })[0];
         if (!editSale) return fail("No encuentro esa venta.");
@@ -4096,7 +4139,24 @@
         editSale.costUnit = L.receivedCost(db, one.product).unit;
         editSale.note = [d.note, one.note].filter(Boolean).join(" · ");
         editSale.legacy = false;
-        afterSave("Venta ajustada.");
+        for (var extra = 1; extra < lines.length; extra++) {
+          var extraLine = lines[extra];
+          db.sales.push({
+            id: L.uid("v"),
+            date: d.date,
+            client: d.client,
+            product: extraLine.product,
+            qty: parseMoney(extraLine.qty),
+            total: parseMoney(extraLine.total),
+            costUnit: L.receivedCost(db, extraLine.product).unit,
+            note: [d.note, extraLine.note].filter(Boolean).join(" · "),
+            by: person(),
+            legacy: false,
+          });
+        }
+        writeSaleAbono(d.editPayId || "");
+        var dueEdit = subtotal - paid;
+        afterSave("Venta ajustada. Total " + money(subtotal) + (dueEdit > 0 ? " · saldo " + money(dueEdit) + "." : " · pagada completa."));
       } else {
         lines.forEach(function (line) {
           var qty = parseMoney(line.qty);
@@ -4115,22 +4175,7 @@
             legacy: false,
           });
         });
-        var paid = parseMoney(d.abono);
-        if (paid < 0) paid = 0;
-        if (paid > subtotal) paid = subtotal;
-        if (paid > 0) {
-          if (!L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
-          db.payments.push({
-            id: L.uid("g"),
-            date: d.date,
-            client: d.client,
-            amount: paid,
-            method: L.cashLabel(d.payMethod),
-            note: "Abono registrado con la venta",
-            by: person(),
-            legacy: false,
-          });
-        }
+        writeSaleAbono("");
         var due = subtotal - paid;
         afterSave("Venta guardada. Total " + money(subtotal) + (due > 0 ? " · saldo " + money(due) + "." : " · pagada completa."));
       }
