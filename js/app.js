@@ -1204,10 +1204,10 @@
   }
   function walletBalance(name) {
     var s = snap();
-    var ch = L.cashChannel(name) || name;
+    var ch = L.cashChannel(name, db) || name;
     if (s.wallets && Object.prototype.hasOwnProperty.call(s.wallets, ch)) return L.num(s.wallets[ch]);
-    if (ch === "Efectivo") return s.efectivo;
-    if (ch === "Cuenta bancaria") return s.bank;
+    if (isEfectivoWallet(ch) || ch === "Efectivo") return s.efectivo;
+    if (isBancoWallet(ch) || ch === "Cuenta bancaria") return s.bank;
     return 0;
   }
   function bankById(id) {
@@ -1216,25 +1216,24 @@
   }
   function bankMark(id) {
     var b = bankById(id) || bankById("otro");
-    var fg = b.dark ? "#1a1a1a" : "#fff";
-    var letter = esc(b.letter || "?");
-    var fs = letter.length > 2 ? 9 : (letter.length > 1 ? 11 : 14);
-    return '<svg class="bank-mark" viewBox="0 0 32 32" aria-hidden="true">'
-      + '<rect width="32" height="32" rx="8" fill="' + b.color + '"/>'
-      + '<rect x="0" y="18" width="32" height="14" rx="0" fill="' + b.color2 + '" opacity=".55"/>'
-      + '<text x="16" y="20" text-anchor="middle" fill="' + fg + '" font-size="' + fs + '" font-family="Arial, Helvetica, sans-serif" font-weight="800">' + letter + "</text>"
-      + "</svg>";
+    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + '.svg?v=90" width="32" height="32" alt="" decoding="async">';
   }
   function walletRecord(name) {
     return (db.cashWallets || []).filter(function (w) { return String(w.name || "") === name; })[0] || null;
+  }
+  function isEfectivoWallet(name) {
+    return name === L.efectivoName(db) || name === "Efectivo";
+  }
+  function isBancoWallet(name) {
+    return name === L.bancoName(db) || name === "Cuenta bancaria";
   }
   function walletBankId(name) {
     var row = walletRecord(name);
     if (row && row.bankId) return row.bankId;
     var map = (db.settings && db.settings.walletBanks) || {};
     if (map[name]) return map[name];
-    if (name === "Efectivo") return "efectivo";
-    if (name === "Cuenta bancaria") return "otro";
+    if (isEfectivoWallet(name)) return "efectivo";
+    if (isBancoWallet(name)) return map["Cuenta bancaria"] || map[L.bancoName(db)] || "otro";
     var guess = String(name || "").toLowerCase();
     for (var i = 0; i < BANKS.length; i++) {
       if (guess.indexOf(BANKS[i].name.toLowerCase()) >= 0 || guess.indexOf(BANKS[i].id) >= 0) return BANKS[i].id;
@@ -1242,18 +1241,18 @@
     return "otro";
   }
   function walletOpeningValue(name) {
-    if (name === "Efectivo") return L.num(db.settings.openingCash);
-    if (name === "Cuenta bancaria") return L.num(db.settings.openingNequi);
+    if (isEfectivoWallet(name)) return L.num(db.settings.openingCash);
+    if (isBancoWallet(name)) return L.num(db.settings.openingNequi);
     var row = walletRecord(name);
     return row ? L.num(row.opening) : 0;
   }
   function setWalletOpening(name, opening) {
     var val = L.num(opening) || 0;
-    if (name === "Efectivo") {
+    if (isEfectivoWallet(name)) {
       db.settings.openingCash = val;
       return;
     }
-    if (name === "Cuenta bancaria") {
+    if (isBancoWallet(name)) {
       db.settings.openingNequi = val;
       return;
     }
@@ -1262,8 +1261,9 @@
   }
   function setWalletBank(name, bankId) {
     db.settings.walletBanks = db.settings.walletBanks || {};
-    if (name === "Efectivo" || name === "Cuenta bancaria") {
+    if (isEfectivoWallet(name) || isBancoWallet(name)) {
       db.settings.walletBanks[name] = bankId || "";
+      if (isBancoWallet(name)) db.settings.walletBanks["Cuenta bancaria"] = bankId || "";
       return;
     }
     var row = walletRecord(name);
@@ -1305,15 +1305,13 @@
       + chev
       + "</button>"
       + list
-      + '<p class="help">Así se verá la fuente en Caja, con el color y logo del banco.</p>'
+      + '<p class="help">En Caja se verá el logo del banco en el recuadro de la fuente.</p>'
       + "</div>";
   }
   function walletCardHtml(name) {
     var bankId = walletBankId(name);
     var bank = bankById(bankId) || bankById("otro");
-    var style = '--bank-a:' + bank.color + ';--bank-b:' + (bank.color2 || bank.color) + ";";
-    var tone = bank.dark ? " dark-text" : "";
-    return '<button type="button" class="wallet-card' + tone + ' bank-' + esc(bank.id) + '" style="' + style + '" data-act="edit-wallet" data-name="' + esc(name) + '">'
+    return '<button type="button" class="wallet-card bank-' + esc(bank.id) + '" data-act="edit-wallet" data-name="' + esc(name) + '">'
       + '<span class="wallet-card-top">' + bankMark(bank.id) + "<small>" + esc(name) + "</small></span>"
       + "<strong>" + money(walletBalance(name)) + "</strong>"
       + "</button>";
@@ -1322,11 +1320,11 @@
     if (!draft || (draft.kind !== "sacar" && draft.kind !== "traslado")) return "";
     var amt = parseMoney(draft.amount);
     if (!(amt > 0)) return "";
-    var from = L.cashChannel(draft.from) || "Efectivo";
+    var from = L.cashChannel(draft.from, db) || L.efectivoName(db);
     var have = walletBalance(from);
     if (draft.editId && draft.kind === "sacar") {
       var oldOut = (db.cashMoves || []).filter(function (m) { return m.id === draft.editId; })[0];
-      if (oldOut && L.cashChannel(oldOut.from) === from) have += L.num(oldOut.amount);
+      if (oldOut && L.cashChannel(oldOut.from, db) === from) have += L.num(oldOut.amount);
     }
     if (amt <= have + 0.01) return "";
     var alt = L.walletNames(db).filter(function (n) {
@@ -3143,16 +3141,12 @@
         + (originIsLoan(draft.origin) ? field("¿A quién le pediste prestado?", "originDetail", "text", "Ej. banco, familiar o socio") : "")
         + field("Nota", "note", "text", "Ej. para reponer stock o capital de trabajo");
     } else if (kind === "caja-fuente") {
-      var lockedCore = draft.editWallet === "Efectivo" || draft.editWallet === "Cuenta bancaria";
-      var nameField = lockedCore
-        ? '<label class="field"><span>Nombre de la fuente</span><input class="input" value="' + esc(draft.editWallet) + '" disabled></label><input type="hidden" data-field="name" value="' + esc(draft.editWallet) + '">'
-        : field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata");
-      body = nameField
+      body = field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata")
         + moneyField("Saldo inicial", "amount")
         + bankPickerHtml()
         + (draft.editWallet
-          ? '<p class="help">Saldo actual en caja: ' + money(walletBalance(draft.editWallet)) + ". El saldo inicial es el punto de partida; los movimientos siguen contando aparte.</p>"
-          : '<p class="help">Se suma a la caja del negocio. Elige el banco para ver su color y logo en Caja.</p>');
+          ? '<p class="help">Saldo actual en caja: ' + money(walletBalance(draft.editWallet)) + ". Puedes cambiar el nombre y el logo del banco.</p>"
+          : '<p class="help">Se suma a la caja del negocio. Elige el banco para ver su logo en Caja.</p>');
     } else if (kind === "origen-ingreso") {
       var editing = draft.editOriginId
         ? (db.incomeOrigins || []).filter(function (o) { return o.id === draft.editOriginId; })[0]
@@ -4471,29 +4465,38 @@
       if (!walletName) return fail("Escribe el nombre de la fuente.");
       if (d.editWallet) {
         var prevName = d.editWallet;
-        var coreWallet = prevName === "Efectivo" || prevName === "Cuenta bancaria";
-        if (coreWallet) walletName = prevName;
-        if (!coreWallet) {
-          if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
-            return fail("Ese nombre ya está reservado. Usa otro.");
+        var wasEfectivo = isEfectivoWallet(prevName);
+        var wasBanco = isBancoWallet(prevName);
+        var reserved = walletName === "Nequi" || walletName === "Banco";
+        if (reserved) return fail("Ese nombre ya está reservado. Usa otro.");
+        var clashCore = (!wasEfectivo && walletName === L.efectivoName(db)) || (!wasBanco && walletName === L.bancoName(db));
+        if (clashCore) return fail("Ya tienes una fuente con ese nombre.");
+        var clash = (db.cashWallets || []).some(function (w) {
+          return String(w.name || "") !== prevName && String(w.name || "").toLowerCase() === walletName.toLowerCase();
+        });
+        if (clash) return fail("Ya tienes una fuente con ese nombre.");
+        if (wasEfectivo || wasBanco) {
+          if (walletName !== prevName) {
+            renameWalletRefs(prevName, walletName);
+            if (wasEfectivo) db.settings.walletNameEfectivo = walletName;
+            if (wasBanco) db.settings.walletNameBanco = walletName;
           }
-          var clash = (db.cashWallets || []).some(function (w) {
-            return String(w.name || "") !== prevName && String(w.name || "").toLowerCase() === walletName.toLowerCase();
-          });
-          if (clash) return fail("Ya tienes una fuente con ese nombre.");
+          setWalletOpening(walletName, parseMoney(d.amount) || 0);
+          setWalletBank(walletName, bankId || (wasEfectivo ? "efectivo" : "otro"));
+        } else {
           var rowEdit = walletRecord(prevName);
           if (!rowEdit) return fail("No encuentro esa fuente.");
           if (walletName !== prevName) {
             renameWalletRefs(prevName, walletName);
             rowEdit.name = walletName;
           }
+          setWalletOpening(walletName, parseMoney(d.amount) || 0);
+          setWalletBank(walletName, bankId || "otro");
         }
-        setWalletOpening(walletName, parseMoney(d.amount) || 0);
-        setWalletBank(walletName, bankId || (walletName === "Efectivo" ? "efectivo" : "otro"));
         draft._savedName = walletName;
         afterSave("Fuente de caja actualizada.");
       } else {
-        if (walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
+        if (walletName === L.efectivoName(db) || walletName === L.bancoName(db) || walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
           return fail("Esa fuente ya existe. Usa otro nombre.");
         }
         if ((db.cashWallets || []).some(function (w) { return String(w.name || "").toLowerCase() === walletName.toLowerCase(); })) {

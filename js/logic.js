@@ -70,27 +70,45 @@
     return !isShipping(p) && !isIncoming(p);
   }
 
-  function cashChannel(name) {
+  function efectivoName(db) {
+    var n = String((db && db.settings && db.settings.walletNameEfectivo) || "Efectivo").trim();
+    return n || "Efectivo";
+  }
+
+  function bancoName(db) {
+    var n = String((db && db.settings && db.settings.walletNameBanco) || "Cuenta bancaria").trim();
+    return n || "Cuenta bancaria";
+  }
+
+  function cashChannel(name, db) {
     var n = String(name || "").trim();
     if (!n) return "";
-    if (n === "Nequi" || n === "Banco") return "Cuenta bancaria";
     if (n === "Dinero de la casa" || n === "Ajuste") return "";
+    var banco = bancoName(db);
+    var efectivo = efectivoName(db);
+    if (n === "Nequi" || n === "Banco" || n === "Cuenta bancaria" || n === banco) return banco;
+    if (n === "Efectivo" || n === efectivo) return efectivo;
     return n;
   }
 
-  function cashLabel(name) {
-    var ch = cashChannel(name);
+  function cashLabel(name, db) {
+    var ch = cashChannel(name, db);
     if (ch) return ch;
     return String(name || "");
   }
 
   function walletNames(db) {
-    var names = ["Efectivo", "Cuenta bancaria"];
+    var names = [efectivoName(db), bancoName(db)];
     ((db && db.cashWallets) || []).forEach(function (w) {
       var n = String(w.name || "").trim();
       if (n && names.indexOf(n) < 0) names.push(n);
     });
     return names;
+  }
+
+  function isCoreWalletName(db, name) {
+    var n = String(name || "").trim();
+    return n === efectivoName(db) || n === bancoName(db) || n === "Efectivo" || n === "Cuenta bancaria";
   }
 
   function paymentMovesCash(p) {
@@ -293,12 +311,14 @@
     var p = db.personal || { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] };
     var cash = num(p.openingCash);
     var bank = num(p.openingNequi) + num(p.openingBank);
+    var cashName = efectivoName(db);
+    var bankName = bancoName(db);
     (p.movements || []).forEach(function (m) {
       var sign = m.kind === "ingreso" ? 1 : -1;
       var amt = sign * num(m.amount);
-      var ch = cashChannel(m.method);
-      if (ch === "Efectivo") cash += amt;
-      else if (ch === "Cuenta bancaria") bank += amt;
+      var ch = cashChannel(m.method, db);
+      if (ch === cashName || ch === "Efectivo") cash += amt;
+      else if (ch === bankName || ch === "Cuenta bancaria") bank += amt;
     });
     return { cash: cash, bank: bank, nequi: bank, total: cash + bank };
   }
@@ -326,31 +346,34 @@
     var houseDue = consumoPay - housePaid;
 
     var wallets = {};
+    var cashName = efectivoName(db);
+    var bankName = bancoName(db);
     walletNames(db).forEach(function (n) { wallets[n] = 0; });
-    wallets.Efectivo = num(settings.openingCash);
-    wallets["Cuenta bancaria"] = num(settings.openingNequi);
+    wallets[cashName] = num(settings.openingCash);
+    wallets[bankName] = num(settings.openingNequi);
     (db.cashWallets || []).forEach(function (w) {
       var n = String(w.name || "").trim();
       if (!n) return;
+      if (n === cashName || n === bankName) return;
       wallets[n] = (wallets[n] || 0) + num(w.opening);
     });
     payments.forEach(function (p) {
       if (!paymentMovesCash(p)) return;
-      var ch = cashChannel(p.method);
+      var ch = cashChannel(p.method, db);
       if (!ch) return;
       wallets[ch] = (wallets[ch] || 0) + num(p.amount);
     });
     purchases.forEach(function (p) {
       if (!purchaseMovesCash(p)) return;
-      var ch = cashChannel(p.paidWith);
+      var ch = cashChannel(p.paidWith, db);
       if (!ch) return;
       wallets[ch] = (wallets[ch] || 0) - costOfPurchase(p);
     });
     (db.cashMoves || []).forEach(function (m) {
       var amt = num(m.amount);
       if (!(amt > 0)) return;
-      var from = cashChannel(m.from);
-      var to = cashChannel(m.to);
+      var from = cashChannel(m.from, db);
+      var to = cashChannel(m.to, db);
       if (m.kind === "traslado") {
         if (from) wallets[from] = (wallets[from] || 0) - amt;
         if (to) wallets[to] = (wallets[to] || 0) + amt;
@@ -360,8 +383,8 @@
         if (to) wallets[to] = (wallets[to] || 0) + amt;
       }
     });
-    var efectivo = wallets.Efectivo || 0;
-    var nequi = wallets["Cuenta bancaria"] || 0;
+    var efectivo = wallets[cashName] || 0;
+    var nequi = wallets[bankName] || 0;
     var cashTotal = 0;
     Object.keys(wallets).forEach(function (k) { cashTotal += num(wallets[k]); });
 
@@ -596,5 +619,8 @@
     cashChannel: cashChannel,
     cashLabel: cashLabel,
     walletNames: walletNames,
+    efectivoName: efectivoName,
+    bancoName: bancoName,
+    isCoreWalletName: isCoreWalletName,
   };
 });
