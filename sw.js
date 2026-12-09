@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v77";
+var CACHE = "latribu365-v78";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png"];
 
 self.addEventListener("install", function (event) {
@@ -25,6 +25,23 @@ self.addEventListener("fetch", function (event) {
       return caches.match(event.request).then(function (cached) {
         return cached || caches.match("./index.html");
       });
+    })
+  );
+});
+
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  var target = "./?open=agenda";
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if (client.url && "focus" in client) {
+          client.postMessage({ type: "open-agenda" });
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(target);
     })
   );
 });

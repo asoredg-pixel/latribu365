@@ -8,7 +8,8 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
   var netFrame = 0;
@@ -211,10 +212,24 @@
     });
   }
 
+  function openAgendaFromLink() {
+    try {
+      var params = new URLSearchParams(location.search || "");
+      if (params.get("open") !== "agenda") return;
+      if (!db || !sessionEntered()) return;
+      stack = [{ name: "home" }, { name: "agenda" }];
+      if (history.replaceState) history.replaceState({}, "", location.pathname + location.hash);
+    } catch (e) {}
+  }
   function boot() {
     waitCloud().then(function (cloud) {
       authReady = true;
-      if (!cloud || !cloud.enabled) return loadLocalState().then(render);
+      if (!cloud || !cloud.enabled) {
+        return loadLocalState().then(function () {
+          openAgendaFromLink();
+          render();
+        });
+      }
       cloudUser = cloud.user;
       if (!cloudUser) {
         render();
@@ -311,6 +326,7 @@
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
     if (!db.settings.repurchaseReminders || typeof db.settings.repurchaseReminders !== "object") db.settings.repurchaseReminders = {};
     if (!db.settings.followUpDone || typeof db.settings.followUpDone !== "object") db.settings.followUpDone = {};
+    if (typeof db.settings.loyaltyNotify !== "boolean") db.settings.loyaltyNotify = true;
     db.clients.forEach(function (c) {
       if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
       if (c.shortName === "Casa") c.shortName = "Hogar";
@@ -1354,9 +1370,110 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
+  function loyaltyNotifyOn() {
+    return !(db && db.settings && db.settings.loyaltyNotify === false);
+  }
   function loyaltyPendingCount() {
+    if (!loyaltyNotifyOn()) return 0;
     var s = snap();
     return pendingRepurchases(s.writeNow).length + pendingFollowUps(s.followNow).length;
+  }
+  function loyaltyRank(item) {
+    var map = {
+      "Vencido: escribir": 0,
+      "Preguntar ya": 1,
+      "Escribir ya": 2,
+      "Esta semana": 3,
+      "Programado": 4,
+    };
+    return map[item.status] != null ? map[item.status] : 9;
+  }
+  function loyaltyDueItems() {
+    var s = snap();
+    var follows = pendingFollowUps(s.followNow).map(function (a) {
+      return { type: "seguimiento", title: a.shortName, body: L.followUpMessage(a), when: a.followOn || a.writeOn, key: followUpKey(a), status: a.status };
+    });
+    var buys = pendingRepurchases(s.writeNow).map(function (a) {
+      return { type: "recompra", title: a.shortName, body: L.repurchaseMessage(a), when: a.writeOn, key: repurchaseKey(a), status: a.status };
+    });
+    return follows.concat(buys);
+  }
+  function clearLoyaltyNotifyTimers() {
+    loyaltyNotifyTimers.forEach(function (id) { clearTimeout(id); });
+    loyaltyNotifyTimers = [];
+  }
+  function loyaltyNotifiedStore() {
+    try { return JSON.parse(localStorage.getItem("tribu-loyalty-notified") || "{}"); }
+    catch (e) { return {}; }
+  }
+  function saveLoyaltyNotified(store) {
+    try { localStorage.setItem("tribu-loyalty-notified", JSON.stringify(store)); } catch (e) {}
+  }
+  function showLoyaltyNotification(item) {
+    if (!loyaltyNotifyOn()) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    var title = item.type === "seguimiento" ? "Seguimiento · " + item.title : "Recompra · " + item.title;
+    var opts = {
+      body: item.body,
+      icon: "icon-192.png",
+      badge: "icon-192.png",
+      tag: "loyalty-" + item.key,
+      renotify: false,
+      data: { to: "agenda" },
+    };
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready.then(function (reg) {
+        reg.showNotification(title, opts);
+      }).catch(function () {
+        try { new Notification(title, opts); } catch (e) {}
+      });
+    } else {
+      try { new Notification(title, opts); } catch (e) {}
+    }
+  }
+  function scheduleLoyaltyNotifications() {
+    clearLoyaltyNotifyTimers();
+    if (!loyaltyNotifyOn()) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    var items = loyaltyDueItems();
+    if (!items.length) return;
+    var today = L.todayISO();
+    var store = loyaltyNotifiedStore();
+    if (store.day !== today) store = { day: today, keys: {} };
+    var now = new Date();
+    var start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 7, 0, 0, 0);
+    var slot = 0;
+    items.forEach(function (item) {
+      if (store.keys[item.key]) return;
+      var at = new Date(start.getTime() + slot * 10 * 60 * 1000);
+      slot += 1;
+      var delay = at.getTime() - now.getTime();
+      if (delay < 0) delay = Math.min(2000 + (slot - 1) * 800, 120000);
+      var timer = setTimeout(function () {
+        var again = loyaltyNotifiedStore();
+        if (again.day !== today) again = { day: today, keys: {} };
+        if (again.keys[item.key]) return;
+        if (!loyaltyNotifyOn()) return;
+        showLoyaltyNotification(item);
+        again.keys[item.key] = true;
+        saveLoyaltyNotified(again);
+      }, delay);
+      loyaltyNotifyTimers.push(timer);
+    });
+  }
+  function requestLoyaltyNotify() {
+    if (!("Notification" in window)) {
+      toast("Este celular no permite notificaciones web.");
+      return Promise.resolve(false);
+    }
+    if (Notification.permission === "granted") return Promise.resolve(true);
+    if (Notification.permission === "denied") {
+      toast("Las notificaciones están bloqueadas en el navegador.");
+      return Promise.resolve(false);
+    }
+    return Notification.requestPermission().then(function (perm) {
+      return perm === "granted";
+    });
   }
   function countBadge(n, cls) {
     if (!(n > 0)) return "";
@@ -1486,7 +1603,7 @@
       + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" data-text="' + esc(msg) + '" aria-label="Enviar por WhatsApp">' + icon("whatsapp") + "</button>"
       + '<button type="button" class="icon-btn done" data-act="followup-done" data-key="' + esc(key) + '" aria-label="Ya pregunté">' + icon("check") + "</button>"
       + "</div>";
-    return '<article class="card rebuy-card follow-card"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · " + esc(L.formatDay(a.followOn || a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
+    return '<article class="card rebuy-card loyalty-card tone-follow"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">Seguimiento · ' + esc(a.product) + " · " + esc(L.formatDay(a.followOn || a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
   }
   function rebuyCard(a) {
     var msg = L.repurchaseMessage(a);
@@ -1498,7 +1615,7 @@
       + '<button type="button" class="icon-btn cal" data-act="repurchase-reschedule" data-key="' + esc(key) + '" data-client="' + esc(a.shortName || a.client) + '" data-product="' + esc(a.product) + '" aria-label="Reagendar">' + icon("calendar") + "</button>"
       + '<button type="button" class="icon-btn done" data-act="repurchase-done" data-key="' + esc(key) + '" aria-label="Ya avisado">' + icon("check") + "</button>"
       + "</div>";
-    return '<article class="card rebuy-card"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
+    return '<article class="card rebuy-card loyalty-card tone-rebuy"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">Recompra · ' + esc(a.product) + " · " + esc(L.formatDay(a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
   }
 
   function viewHome() {
@@ -2131,30 +2248,48 @@
 
   function viewAgenda() {
     var s = snap();
+    var filter = ui.loyaltyFilter || "Todos";
+    var notifyOn = loyaltyNotifyOn();
     var follows = pendingFollowUps(s.followUps);
-    var followDue = follows.filter(function (a) { return a.status === "Preguntar ya"; });
-    var followSoon = follows.filter(function (a) { return a.status === "Esta semana"; });
-    var followLater = follows.filter(function (a) { return a.status === "Programado"; });
     var open = pendingRepurchases(s.agenda);
-    var groups = ["Vencido: escribir", "Escribir ya", "Esta semana", "Programado"];
-    var followHtml = "";
-    if (followDue.length) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Preguntar ya</h3>" + followDue.map(followCard).join("");
-    if (followSoon.length) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Esta semana</h3>" + followSoon.map(followCard).join("");
-    if (followLater.length && ui.showLater) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Programado</h3>" + followLater.map(followCard).join("");
-    else if (followLater.length) followHtml += '<button class="btn ghost" data-act="show-later">Ver ' + followLater.length + " seguimientos programados</button>";
-    var rebuyHtml = groups.map(function (g) {
-      var rows = open.filter(function (a) { return a.status === g; });
-      if (!rows.length) return "";
-      if (g === "Programado" && !ui.showLater) {
-        return '<button class="btn ghost" data-act="show-later">Ver ' + rows.length + " recompras programadas</button>";
-      }
-      return "<h3 style=\"margin:14px 4px 8px\">Recompra · " + esc(g) + "</h3>" + rows.map(rebuyCard).join("");
-    }).join("");
-    var html = followHtml + rebuyHtml;
-    if (!follows.length && !open.length) {
-      html = '<p class="help">No hay mensajes de fidelización pendientes. Cuando vendas un producto con días de uso, aquí aparecen el seguimiento a mitad de uso y la recompra.</p>';
+    if (!ui.showLater) {
+      follows = follows.filter(function (a) { return a.status !== "Programado"; });
+      open = open.filter(function (a) { return a.status !== "Programado"; });
     }
-    return '<section class="screen plain"><p class="help">Seguimiento: a la mitad del uso, para preguntar cómo le ha ido (WhatsApp y ✓). Recompra: antes de que se acabe; puedes reagendar o marcar ✓ cuando ya avisaste.</p>' + html + "</section>";
+    var mixed = [];
+    follows.forEach(function (a) { mixed.push({ type: "seguimiento", row: a, when: a.followOn || a.writeOn, rank: loyaltyRank(a) }); });
+    open.forEach(function (a) { mixed.push({ type: "recompra", row: a, when: a.writeOn, rank: loyaltyRank(a) }); });
+    mixed.sort(function (a, b) {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return String(a.when || "").localeCompare(String(b.when || ""));
+    });
+    var shown = mixed.filter(function (m) {
+      if (filter === "seguimiento") return m.type === "seguimiento";
+      if (filter === "recompra") return m.type === "recompra";
+      return true;
+    });
+    var laterFollow = pendingFollowUps(s.followUps).filter(function (a) { return a.status === "Programado"; }).length;
+    var laterBuy = pendingRepurchases(s.agenda).filter(function (a) { return a.status === "Programado"; }).length;
+    var laterN = laterFollow + laterBuy;
+    var chips = '<div class="move-palettes loyalty-palettes">'
+      + '<button type="button" class="move-pal follow' + (filter === "seguimiento" ? " on" : "") + '" data-act="loyalty-filter" data-value="seguimiento"><span class="biz-ico follow">' + icon("chat") + "</span><b>Seguimiento</b></button>"
+      + '<button type="button" class="move-pal rebuy' + (filter === "recompra" ? " on" : "") + '" data-act="loyalty-filter" data-value="recompra"><span class="biz-ico rebuy">' + icon("bag") + "</span><b>Recompra</b></button>"
+      + '<button type="button" class="move-pal all' + (filter === "Todos" ? " on" : "") + '" data-act="loyalty-filter" data-value="Todos"><b>Todos</b></button>'
+      + "</div>";
+    var toggle = '<label class="loyalty-switch-row">'
+      + "<span><b>Notificaciones</b><small>Numerito en Tienda y avisos en el celular</small></span>"
+      + '<button type="button" class="ios-switch' + (notifyOn ? " on" : "") + '" data-act="loyalty-notify-toggle" role="switch" aria-checked="' + (notifyOn ? "true" : "false") + '" aria-label="Notificaciones de fidelización"><i></i></button>'
+      + "</label>";
+    var list = shown.map(function (m) {
+      return m.type === "seguimiento" ? followCard(m.row) : rebuyCard(m.row);
+    }).join("");
+    if (!shown.length) {
+      list = '<p class="help">No hay mensajes en esta lista. Cuando vendas un producto con días de uso, aquí aparecen.</p>';
+    }
+    if (!ui.showLater && laterN > 0) {
+      list += '<button class="btn ghost" data-act="show-later">Ver ' + laterN + " programados</button>";
+    }
+    return '<section class="screen plain">' + chips + toggle + '<section class="loyalty-list">' + list + "</section></section>";
   }
 
   function loadDayDraft() {
@@ -3400,6 +3535,7 @@
         if (again) { again.focus(); try { again.setSelectionRange(start, start); } catch (e) {} }
       });
     }
+    scheduleLoyaltyNotifications();
   }
 
   function pullDraft() {
@@ -4035,6 +4171,32 @@
       render();
       return;
     }
+    if (act === "loyalty-filter") {
+      var nextLoy = t.dataset.value || "Todos";
+      ui.loyaltyFilter = ui.loyaltyFilter === nextLoy && nextLoy !== "Todos" ? "Todos" : nextLoy;
+      render();
+      return;
+    }
+    if (act === "loyalty-notify-toggle") {
+      var turningOn = !loyaltyNotifyOn();
+      if (turningOn) {
+        requestLoyaltyNotify().then(function (ok) {
+          db.settings.loyaltyNotify = true;
+          if (!ok) toast("Activé el numerito. Para avisos del celular, permite notificaciones en el navegador.");
+          else toast("Notificaciones activadas.");
+          persist();
+          scheduleLoyaltyNotifications();
+          render();
+        });
+        return;
+      }
+      db.settings.loyaltyNotify = false;
+      clearLoyaltyNotifyTimers();
+      persist();
+      toast("Notificaciones desactivadas.");
+      render();
+      return;
+    }
     if (act === "hist-mode") {
       ui.histMode = t.dataset.mode === "lista" ? "lista" : "grafica";
       render();
@@ -4630,6 +4792,13 @@
   });
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.addEventListener("message", function (ev) {
+      if (!ev.data || ev.data.type !== "open-agenda") return;
+      if (!db || !sessionEntered()) return;
+      ui.menu = false;
+      stack = [{ name: "home" }, { name: "agenda" }];
+      render();
+    });
     navigator.serviceWorker.register("sw.js").then(function (reg) {
       reg.update();
     }).catch(function () {});

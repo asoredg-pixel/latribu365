@@ -564,7 +564,61 @@ button.field.pick {
 .move-pal.buy.on { background: #e7f0ff; }
 .move-pal.in.on { background: #fff0d6; }
 .move-pal.out.on { background: #fdecec; }
+.move-pal.follow.on { background: #e8f1ff; }
+.move-pal.rebuy.on { background: #e7f6ec; }
 .move-pal.all.on { background: #f3efe6; }
+.biz-ico.follow { background: #e8f1ff; color: #1d4e89; }
+.biz-ico.rebuy { background: #e7f6ec; color: #1c6b45; }
+.loyalty-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin: 0 0 12px;
+}
+.loyalty-switch-row b { display: block; font-size: .95rem; }
+.loyalty-switch-row small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+.ios-switch {
+  width: 52px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: #e5e5ea;
+  padding: 2px;
+  flex: 0 0 auto;
+  position: relative;
+  transition: background .2s ease;
+}
+.ios-switch i {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transform: translateX(0);
+  transition: transform .2s ease;
+}
+.ios-switch.on {
+  background: #34c759;
+}
+.ios-switch.on i {
+  transform: translateX(20px);
+}
+.loyalty-card {
+  border-left: 4px solid transparent;
+}
+.loyalty-card.tone-follow {
+  border-left-color: #1d4e89;
+}
+.loyalty-card.tone-rebuy {
+  border-left-color: #1c6b45;
+}
+.loyalty-list .rebuy-card { margin-bottom: 10px; }
 .move-row {
   gap: 10px;
   border-left: 3px solid transparent;
