@@ -217,6 +217,8 @@
       var params = new URLSearchParams(location.search || "");
       if (params.get("open") !== "agenda") return;
       if (!db || !sessionEntered()) return;
+      var loy = params.get("loyalty");
+      if (loy === "seguimiento" || loy === "recompra") ui.loyaltyFilter = loy;
       stack = [{ name: "home" }, { name: "agenda" }];
       if (history.replaceState) history.replaceState({}, "", location.pathname + location.hash);
     } catch (e) {}
@@ -326,7 +328,13 @@
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
     if (!db.settings.repurchaseReminders || typeof db.settings.repurchaseReminders !== "object") db.settings.repurchaseReminders = {};
     if (!db.settings.followUpDone || typeof db.settings.followUpDone !== "object") db.settings.followUpDone = {};
-    if (typeof db.settings.loyaltyNotify !== "boolean") db.settings.loyaltyNotify = true;
+    if (typeof db.settings.loyaltyNotifyFollow !== "boolean") {
+      db.settings.loyaltyNotifyFollow = db.settings.loyaltyNotify !== false;
+    }
+    if (typeof db.settings.loyaltyNotifyRebuy !== "boolean") {
+      db.settings.loyaltyNotifyRebuy = db.settings.loyaltyNotify !== false;
+    }
+    delete db.settings.loyaltyNotify;
     db.clients.forEach(function (c) {
       if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
       if (c.shortName === "Casa") c.shortName = "Hogar";
@@ -1370,13 +1378,21 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
-  function loyaltyNotifyOn() {
-    return !(db && db.settings && db.settings.loyaltyNotify === false);
+  function loyaltyNotifyFollowOn() {
+    return !(db && db.settings && db.settings.loyaltyNotifyFollow === false);
+  }
+  function loyaltyNotifyRebuyOn() {
+    return !(db && db.settings && db.settings.loyaltyNotifyRebuy === false);
+  }
+  function loyaltyTypeNotifyOn(type) {
+    return type === "seguimiento" ? loyaltyNotifyFollowOn() : loyaltyNotifyRebuyOn();
   }
   function loyaltyPendingCount() {
-    if (!loyaltyNotifyOn()) return 0;
     var s = snap();
-    return pendingRepurchases(s.writeNow).length + pendingFollowUps(s.followNow).length;
+    var n = 0;
+    if (loyaltyNotifyFollowOn()) n += pendingFollowUps(s.followNow).length;
+    if (loyaltyNotifyRebuyOn()) n += pendingRepurchases(s.writeNow).length;
+    return n;
   }
   function loyaltyRank(item) {
     var map = {
@@ -1390,12 +1406,12 @@
   }
   function loyaltyDueItems() {
     var s = snap();
-    var follows = pendingFollowUps(s.followNow).map(function (a) {
-      return { type: "seguimiento", title: a.shortName, body: L.followUpMessage(a), when: a.followOn || a.writeOn, key: followUpKey(a), status: a.status };
-    });
-    var buys = pendingRepurchases(s.writeNow).map(function (a) {
-      return { type: "recompra", title: a.shortName, body: L.repurchaseMessage(a), when: a.writeOn, key: repurchaseKey(a), status: a.status };
-    });
+    var follows = loyaltyNotifyFollowOn() ? pendingFollowUps(s.followNow).map(function (a) {
+      return { type: "seguimiento", title: a.shortName, when: a.followOn || a.writeOn, key: followUpKey(a), status: a.status };
+    }) : [];
+    var buys = loyaltyNotifyRebuyOn() ? pendingRepurchases(s.writeNow).map(function (a) {
+      return { type: "recompra", title: a.shortName, when: a.writeOn, key: repurchaseKey(a), status: a.status };
+    }) : [];
     return follows.concat(buys);
   }
   function clearLoyaltyNotifyTimers() {
@@ -1410,16 +1426,17 @@
     try { localStorage.setItem("tribu-loyalty-notified", JSON.stringify(store)); } catch (e) {}
   }
   function showLoyaltyNotification(item) {
-    if (!loyaltyNotifyOn()) return;
+    if (!loyaltyTypeNotifyOn(item.type)) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    var title = item.type === "seguimiento" ? "Seguimiento · " + item.title : "Recompra · " + item.title;
+    var who = item.title || "cliente";
+    var title = item.type === "seguimiento" ? ("Recorderis seguimiento " + who) : ("Recorderis recompra " + who);
     var opts = {
-      body: item.body,
+      body: "Toca para abrir Fidelización y escribirle.",
       icon: "icon-192.png",
       badge: "icon-192.png",
       tag: "loyalty-" + item.key,
       renotify: false,
-      data: { to: "agenda" },
+      data: { to: "agenda", filter: item.type },
     };
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {
       navigator.serviceWorker.ready.then(function (reg) {
@@ -1433,7 +1450,7 @@
   }
   function scheduleLoyaltyNotifications() {
     clearLoyaltyNotifyTimers();
-    if (!loyaltyNotifyOn()) return;
+    if (!loyaltyNotifyFollowOn() && !loyaltyNotifyRebuyOn()) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     var items = loyaltyDueItems();
     if (!items.length) return;
@@ -1453,7 +1470,7 @@
         var again = loyaltyNotifiedStore();
         if (again.day !== today) again = { day: today, keys: {} };
         if (again.keys[item.key]) return;
-        if (!loyaltyNotifyOn()) return;
+        if (!loyaltyTypeNotifyOn(item.type)) return;
         showLoyaltyNotification(item);
         again.keys[item.key] = true;
         saveLoyaltyNotified(again);
@@ -2249,7 +2266,8 @@
   function viewAgenda() {
     var s = snap();
     var filter = ui.loyaltyFilter || "Todos";
-    var notifyOn = loyaltyNotifyOn();
+    var followOn = loyaltyNotifyFollowOn();
+    var rebuyOn = loyaltyNotifyRebuyOn();
     var follows = pendingFollowUps(s.followUps);
     var open = pendingRepurchases(s.agenda);
     if (!ui.showLater) {
@@ -2271,15 +2289,17 @@
     var laterFollow = pendingFollowUps(s.followUps).filter(function (a) { return a.status === "Programado"; }).length;
     var laterBuy = pendingRepurchases(s.agenda).filter(function (a) { return a.status === "Programado"; }).length;
     var laterN = laterFollow + laterBuy;
-    var chips = '<div class="move-palettes loyalty-palettes">'
-      + '<button type="button" class="move-pal follow' + (filter === "seguimiento" ? " on" : "") + '" data-act="loyalty-filter" data-value="seguimiento"><span class="biz-ico follow">' + icon("chat") + "</span><b>Seguimiento</b></button>"
-      + '<button type="button" class="move-pal rebuy' + (filter === "recompra" ? " on" : "") + '" data-act="loyalty-filter" data-value="recompra"><span class="biz-ico rebuy">' + icon("bag") + "</span><b>Recompra</b></button>"
+    var chips = '<div class="loyalty-palettes">'
+      + '<div class="loyalty-pal-card follow' + (filter === "seguimiento" ? " on" : "") + '">'
+      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="seguimiento"><span class="biz-ico follow">' + icon("chat") + "</span><span><b>Seguimiento</b><small>Avisos a mitad de uso</small></span></button>"
+      + '<button type="button" class="ios-switch' + (followOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="seguimiento" role="switch" aria-checked="' + (followOn ? "true" : "false") + '" aria-label="Notificaciones de seguimiento"><i></i></button>'
+      + "</div>"
+      + '<div class="loyalty-pal-card rebuy' + (filter === "recompra" ? " on" : "") + '">'
+      + '<button type="button" class="loyalty-pal-main" data-act="loyalty-filter" data-value="recompra"><span class="biz-ico rebuy">' + icon("bag") + "</span><span><b>Recompra</b><small>Avisos antes de que se acabe</small></span></button>"
+      + '<button type="button" class="ios-switch' + (rebuyOn ? " on" : "") + '" data-act="loyalty-notify-toggle" data-kind="recompra" role="switch" aria-checked="' + (rebuyOn ? "true" : "false") + '" aria-label="Notificaciones de recompra"><i></i></button>'
+      + "</div>"
       + '<button type="button" class="move-pal all' + (filter === "Todos" ? " on" : "") + '" data-act="loyalty-filter" data-value="Todos"><b>Todos</b></button>'
       + "</div>";
-    var toggle = '<label class="loyalty-switch-row">'
-      + "<span><b>Notificaciones</b><small>Numerito en Tienda y avisos en el celular</small></span>"
-      + '<button type="button" class="ios-switch' + (notifyOn ? " on" : "") + '" data-act="loyalty-notify-toggle" role="switch" aria-checked="' + (notifyOn ? "true" : "false") + '" aria-label="Notificaciones de fidelización"><i></i></button>'
-      + "</label>";
     var list = shown.map(function (m) {
       return m.type === "seguimiento" ? followCard(m.row) : rebuyCard(m.row);
     }).join("");
@@ -2289,7 +2309,7 @@
     if (!ui.showLater && laterN > 0) {
       list += '<button class="btn ghost" data-act="show-later">Ver ' + laterN + " programados</button>";
     }
-    return '<section class="screen plain">' + chips + toggle + '<section class="loyalty-list">' + list + "</section></section>";
+    return '<section class="screen plain">' + chips + '<section class="loyalty-list">' + list + "</section></section>";
   }
 
   function loadDayDraft() {
@@ -4178,22 +4198,25 @@
       return;
     }
     if (act === "loyalty-notify-toggle") {
-      var turningOn = !loyaltyNotifyOn();
+      var kind = t.dataset.kind === "recompra" ? "recompra" : "seguimiento";
+      var field = kind === "recompra" ? "loyaltyNotifyRebuy" : "loyaltyNotifyFollow";
+      var turningOn = !loyaltyTypeNotifyOn(kind);
       if (turningOn) {
         requestLoyaltyNotify().then(function (ok) {
-          db.settings.loyaltyNotify = true;
-          if (!ok) toast("Activé el numerito. Para avisos del celular, permite notificaciones en el navegador.");
-          else toast("Notificaciones activadas.");
+          db.settings[field] = true;
+          if (!ok) toast("Activé el numerito de " + kind + ". Para avisos del celular, permite notificaciones.");
+          else toast("Recorderis de " + kind + " activado.");
           persist();
           scheduleLoyaltyNotifications();
           render();
         });
         return;
       }
-      db.settings.loyaltyNotify = false;
+      db.settings[field] = false;
       clearLoyaltyNotifyTimers();
       persist();
-      toast("Notificaciones desactivadas.");
+      toast("Recorderis de " + kind + " desactivado.");
+      scheduleLoyaltyNotifications();
       render();
       return;
     }
@@ -4796,6 +4819,7 @@
       if (!ev.data || ev.data.type !== "open-agenda") return;
       if (!db || !sessionEntered()) return;
       ui.menu = false;
+      if (ev.data.filter === "seguimiento" || ev.data.filter === "recompra") ui.loyaltyFilter = ev.data.filter;
       stack = [{ name: "home" }, { name: "agenda" }];
       render();
     });

@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v78";
+var CACHE = "latribu365-v79";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.svg", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png"];
 
 self.addEventListener("install", function (event) {
@@ -31,13 +31,15 @@ self.addEventListener("fetch", function (event) {
 
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
-  var target = "./?open=agenda";
+  var data = event.notification.data || {};
+  var filter = data.filter || "";
+  var target = "./?open=agenda" + (filter ? "&loyalty=" + encodeURIComponent(filter) : "");
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
       for (var i = 0; i < list.length; i++) {
         var client = list[i];
         if (client.url && "focus" in client) {
-          client.postMessage({ type: "open-agenda" });
+          client.postMessage({ type: "open-agenda", filter: filter });
           return client.focus();
         }
       }

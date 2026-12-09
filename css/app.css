@@ -569,19 +569,42 @@ button.field.pick {
 .move-pal.all.on { background: #f3efe6; }
 .biz-ico.follow { background: #e8f1ff; color: #1d4e89; }
 .biz-ico.rebuy { background: #e7f6ec; color: #1c6b45; }
-.loyalty-switch-row {
+.loyalty-palettes {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.loyalty-palettes .move-pal.all {
+  grid-column: 1 / -1;
+}
+.loyalty-pal-card {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 16px;
-  padding: 12px 14px;
-  margin: 0 0 12px;
+  padding: 8px 10px 8px 8px;
 }
-.loyalty-switch-row b { display: block; font-size: .95rem; }
-.loyalty-switch-row small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+.loyalty-pal-card.on {
+  box-shadow: 0 0 0 2px rgba(26, 35, 50, .12);
+}
+.loyalty-pal-card.follow.on { background: #e8f1ff; }
+.loyalty-pal-card.rebuy.on { background: #e7f6ec; }
+.loyalty-pal-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 4px;
+  color: inherit;
+}
+.loyalty-pal-main b { display: block; font-size: .95rem; }
+.loyalty-pal-main small { display: block; color: var(--muted); font-size: .78rem; margin-top: 1px; }
 .ios-switch {
   width: 52px;
   height: 32px;
