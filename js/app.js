@@ -475,26 +475,36 @@
       db.products.forEach(function (p) { if (!p.status) p.status = "activo"; });
       return;
     }
+    var prevByCode = {};
+    (db.products || []).forEach(function (p) {
+      if (p && p.code) prevByCode[String(p.code)] = p;
+    });
     var codes = {};
     list.forEach(function (p) { codes[String(p.code)] = true; });
     var custom = (db.products || []).filter(function (p) {
       return p.custom && p.code && !codes[String(p.code)];
     });
     db.products = list.map(function (p) {
+      var prev = prevByCode[String(p.code)] || {};
       return {
-        id: "cat-" + p.code,
+        id: prev.id || ("cat-" + p.code),
         name: p.name,
         code: p.code,
         line: p.line,
         item: p.item,
         category: p.item,
-        status: "activo",
+        status: prev.status || "activo",
         filed: true,
         custom: false,
         publicPrice: null,
         salePrice: null,
         minStock: 0,
-        durationDays: null,
+        durationDays: prev.durationCustom ? prev.durationDays : null,
+        durationCustom: !!prev.durationCustom,
+        photo: prev.photo || "",
+        videos: Array.isArray(prev.videos) ? prev.videos : [],
+        stockAdj: prev.stockAdj || 0,
+        suggestedPrice: prev.suggestedPrice,
         legacy: false,
       };
     }).concat(custom);
@@ -1378,6 +1388,35 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
+  function normalizeVideoUrl(raw) {
+    var u = String(raw || "").trim();
+    if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    try {
+      var parsed = new URL(u);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return parsed.href;
+    } catch (e) {
+      return "";
+    }
+  }
+  function shortVideoLabel(url) {
+    try {
+      var parsed = new URL(url);
+      var host = parsed.hostname.replace(/^www\./, "");
+      var path = parsed.pathname === "/" ? "" : parsed.pathname;
+      var label = host + path;
+      return label.length > 42 ? label.slice(0, 39) + "…" : label;
+    } catch (e) {
+      return String(url || "").slice(0, 42);
+    }
+  }
+  function productVideoMessage(productName, url) {
+    return "Hola! Te comparto el video de " + productName + ":\n\n" + url;
+  }
+  function productVideos(prod) {
+    return (prod && Array.isArray(prod.videos)) ? prod.videos : [];
+  }
   function loyaltyNotifyFollowOn() {
     return !(db && db.settings && db.settings.loyaltyNotifyFollow === false);
   }
@@ -2055,12 +2094,14 @@
     var codeEl = document.getElementById("productCode");
     var daysEl = document.getElementById("durationDays");
     var stockEl = document.getElementById("stockQty");
-    if (!nameEl && !daysEl && !stockEl) return;
+    var videoEl = document.getElementById("productVideoUrl");
+    if (!nameEl && !daysEl && !stockEl && !videoEl) return;
     ui.editBuffer = {
       name: nameEl ? nameEl.value : "",
       code: codeEl ? codeEl.value : "",
       days: daysEl ? daysEl.value : "",
       stock: stockEl ? stockEl.value : null,
+      videoUrl: videoEl ? videoEl.value : "",
     };
   }
   function squeezePhoto(file) {
@@ -2116,6 +2157,8 @@
       var detail = p.code || "Sin código";
       if (!ui.catalogItem && p.item) detail += " · " + p.item;
       if (p.durationDays) detail += " · " + p.durationDays + " días";
+      var vids = productVideos(p).length;
+      if (vids) detail += " · " + vids + (vids === 1 ? " video" : " videos");
       if (p.suggestedPrice) detail += " · Te sale " + money(entrepreneurPrice(p.suggestedPrice)) + " · Público " + money(p.suggestedPrice);
       var mark = statusLabel(p.status);
       var letter = String(p.name || "?").trim().charAt(0).toUpperCase();
@@ -2159,10 +2202,25 @@
     var categoryBlock = fromStock
       ? ""
       : '<h3>Categoría</h3><div class="filters">' + lines + "</div>" + (items ? '<div class="filters">' + items + "</div>" : "");
+    var videos = productVideos(prod);
+    var videoRows = videos.map(function (v) {
+      var msg = productVideoMessage(prod.name || name, v.url);
+      var wa = waUrl("", msg);
+      return '<div class="video-row"><a class="video-link" href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(shortVideoLabel(v.url)) + '</a><div class="rebuy-actions">'
+        + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" data-text="' + esc(msg) + '" aria-label="Compartir video por WhatsApp">' + icon("whatsapp") + "</button>"
+        + '<button type="button" class="icon-btn video-del" data-act="remove-product-video" data-id="' + esc(v.id) + '" aria-label="Quitar video">' + icon("x") + "</button>"
+        + "</div></div>";
+    }).join("");
+    var videosBlock = '<h3>Añadir videos</h3>'
+      + (videoRows || '<p class="help">Todavía no hay videos en este producto.</p>')
+      + '<label class="field"><span>Link del video</span><input class="input" id="productVideoUrl" inputmode="url" placeholder="https://youtube.com/..." value="' + esc((ui.editBuffer && ui.editBuffer.videoUrl) || "") + '"></label>'
+      + '<button type="button" class="btn ghost" data-act="add-product-video">Añadir video</button>'
+      + '<p class="help">Pega el link (YouTube, Drive u otro) y compártelo a un cliente con el icono de WhatsApp.</p>';
     return '<section class="screen plain">' + face + '<section class="card">' + suggest
       + '<h3>Nombre y código</h3><label class="field"><span>Nombre</span><input class="input" id="productName" value="' + esc(editName) + '"></label><label class="field"><span>Código</span><input class="input" id="productCode" value="' + esc(editCode) + '" placeholder="Código del producto"></label>'
       + stockBlock
       + '<label class="field"><span>Tiempo de uso</span><input class="input" id="durationDays" inputmode="numeric" value="' + esc(editDays) + '" placeholder="Ej. 60"></label>'
+      + videosBlock
       + categoryBlock
       + '<button class="btn primary" data-act="save-product">Guardar producto</button></section></section>';
   }
@@ -4717,6 +4775,37 @@
         rememberEdits();
         ui.pendingPhoto = "";
       }
+      render();
+      return;
+    }
+    if (act === "add-product-video") {
+      var prodAdd = findProduct(route().product);
+      if (!prodAdd) return;
+      rememberEdits();
+      var videoInput = document.getElementById("productVideoUrl");
+      var rawUrl = videoInput ? videoInput.value : ((ui.editBuffer && ui.editBuffer.videoUrl) || "");
+      var url = normalizeVideoUrl(rawUrl);
+      if (!url) { toast("Pega un link válido del video (https://...)."); return; }
+      prodAdd.videos = productVideos(prodAdd).slice();
+      if (prodAdd.videos.some(function (v) { return v.url === url; })) {
+        toast("Ese video ya está en la lista.");
+        return;
+      }
+      prodAdd.videos.push({ id: L.uid("vid"), url: url });
+      if (ui.editBuffer) ui.editBuffer.videoUrl = "";
+      persist();
+      toast("Video guardado. Ya puedes compartirlo por WhatsApp.");
+      render();
+      return;
+    }
+    if (act === "remove-product-video") {
+      var prodRm = findProduct(route().product);
+      if (!prodRm) return;
+      rememberEdits();
+      var vidId = t.dataset.id || "";
+      prodRm.videos = productVideos(prodRm).filter(function (v) { return v.id !== vidId; });
+      persist();
+      toast("Video quitado.");
       render();
       return;
     }
