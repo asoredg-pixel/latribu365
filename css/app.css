@@ -1516,6 +1516,45 @@ button.loyalty-pal-card.crono.on {
 .biz-ico.house { background: #f6e8dc; color: #8a4b2a; }
 .biz-ico.out { background: #fdecec; color: #8f2d2d; }
 
+.cash-jumps {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.cash-jump {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 16px;
+  padding: 14px 14px;
+  box-shadow: var(--shadow);
+  color: inherit;
+}
+.cash-jump b {
+  display: block;
+  font-size: 1rem;
+}
+.cash-jump small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .86rem;
+}
+.cash-jump .amt {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+.debt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .cash-hero {
   background: linear-gradient(160deg, #0e3644 0%, #14586a 58%, #1d6d62 100%);
   color: #f6f1e7;

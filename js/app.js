@@ -1602,6 +1602,8 @@
       money: "Balance",
       agenda: "Fidelización",
       history: "Balance",
+      "caja-cobrar": "Por cobrar",
+      "caja-deudas": "Deudas",
       settings: "Ajustes",
       product: r.product || "Producto",
       day: "Educación",
@@ -2004,19 +2006,17 @@
 
   function viewMoney() {
     var s = snap();
-    var p = s.personal;
-    var ledger = cashLedger().slice(0, 40).map(function (m) {
-      return '<button type="button" class="row" data-act="open-move" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.kind) + " · " + esc(m.detail) + '</span></span><span class="amt ' + m.sign + '">' + (m.sign === "out" ? "−" : (m.sign === "in" ? "+" : "")) + money(m.amount) + "</span></button>";
-    }).join("");
-    var debts = (db.debts || []).map(function (d) {
-      return '<div class="row"><span><span class="t">' + esc(d.name) + '</span><span class="d">' + esc(d.note || "") + (d.paid ? " · pagada" : "") + '</span></span><span><span class="amt">' + money(d.amount) + '</span>' + (d.paid ? "" : ' <button type="button" class="chip" data-act="paid-debt" data-id="' + esc(d.id) + '">Ya pagué</button>') + "</span></div>";
-    }).join("");
-    var sources = (db.sources || []).map(function (f) {
-      return '<div class="kv"><span>' + esc(f.name) + "</span><strong>" + money(f.amount) + "</strong></div>";
-    }).join("");
     var walletCards = L.walletNames(db).map(function (n) {
       return '<div><small>' + esc(n) + "</small><strong>" + money(walletBalance(n)) + "</strong></div>";
     }).join("");
+    var owing = (s.clients || []).filter(function (c) { return L.num(c.balance) > 0.5; });
+    var openDebts = (s.debts || []).length;
+    var cobrarHint = owing.length
+      ? owing.length + (owing.length === 1 ? " persona" : " personas")
+      : "Nadie debe";
+    var deudaHint = openDebts
+      ? openDebts + (openDebts === 1 ? " deuda" : " deudas")
+      : "Sin deudas abiertas";
     return '<article class="cash-hero">'
       + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
       + '<div class="cash-split">' + walletCards + "</div>"
@@ -2027,23 +2027,55 @@
       + '<button type="button" class="btn ghost" data-act="form" data-kind="sacar">' + icon("withdraw") + " Sacar</button>"
       + "</div>"
       + "</article>"
-      + '<div class="stat-grid"><article class="stat"><span>Por cobrar</span><b>' + money(s.receivable) + '</b></article><article class="stat"><span>Hogar debe</span><b>' + money(s.houseDue) + "</b></article></div>"
-      + '<section class="card list-card"><h3>Movimientos de caja</h3>'
-      + (ledger || '<p class="help">Aquí aparecen pagos, compras pagadas con caja, traslados y retiros.</p>')
-      + "</section>"
-      + '<section class="card"><h3>Dinero personal</h3>'
-      + '<div class="kv"><span>Efectivo</span><strong>' + money(p.cash) + "</strong></div>"
-      + '<div class="kv"><span>Cuenta bancaria</span><strong>' + money(p.bank) + "</strong></div>"
-      + '<p class="help">Esto no se mezcla con la caja del negocio. Lo que la casa ya metió al negocio está en Fuentes.</p>'
-      + '<button class="btn primary" data-act="form" data-kind="personal">Anotar gasto o ingreso</button></section>'
-      + '<section class="card list-card"><h3>Deudas</h3>' + (debts || '<p class="help">No hay deudas anotadas.</p>')
-      + '<p class="help">Cobertura con caja + por cobrar: ' + pct(s.coverage) + " de " + money(s.debtTotal) + '.</p>'
-      + '<button class="btn ghost" data-act="form" data-kind="deuda">Agregar deuda</button></section>'
-      + '<section class="card"><h3>De dónde salió la inversión</h3>' + sources
-      + '<button class="btn ghost" data-act="form" data-kind="fuente">Agregar fuente</button></section>'
-      + '<section class="card"><button class="more" data-act="form" data-kind="pago">Registrar un pago</button>'
-      + '<button class="more" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button>'
-      + '<button class="more" data-act="push" data-to="clients">Ver quién debe</button></section>';
+      + '<div class="cash-jumps">'
+      + '<button type="button" class="cash-jump" data-act="push" data-to="caja-cobrar"><span><b>Por cobrar</b><small>' + esc(cobrarHint) + '</small></span><strong class="amt out">' + money(s.receivable) + "</strong></button>"
+      + '<button type="button" class="cash-jump" data-act="push" data-to="caja-deudas"><span><b>Deudas</b><small>' + esc(deudaHint) + '</small></span><strong class="amt">' + money(s.debtTotal) + "</strong></button>"
+      + "</div>"
+      + viewHistoryList();
+  }
+
+  function viewCajaCobrar() {
+    var s = snap();
+    var q = (ui.q || "").toLowerCase();
+    var list = (s.clients || []).filter(function (c) {
+      if (!(L.num(c.balance) > 0.5)) return false;
+      if (!q) return true;
+      var blob = (c.name + " " + (c.phone || "") + " " + (c.number || "") + " " + (c.address || "")).toLowerCase();
+      return blob.indexOf(q) >= 0;
+    }).sort(function (a, b) { return L.num(b.balance) - L.num(a.balance); });
+    var rows = list.map(function (c) {
+      var bits = [];
+      if (c.priority) bits.push(c.priority);
+      if (c.phone) bits.push(c.phone);
+      return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(clientLabel(c.name)) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt out">' + money(c.balance) + "</span></button>";
+    }).join("");
+    return '<section class="screen plain">'
+      + '<article class="hero-card"><p class="kicker">Por cobrar</p><h2>' + money(s.receivable) + '</h2><p class="help">Toca un nombre para cobrar, copiar el mensaje o generar el estado de cuenta.</p></article>'
+      + '<label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o celular"></label>'
+      + '<section class="card list-card">' + (rows || '<p class="help">Nadie debe en este momento.</p>') + "</section>"
+      + '<button class="btn primary" data-act="form" data-kind="pago">Registrar un pago</button>'
+      + '<button class="btn ghost" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button>'
+      + "</section>";
+  }
+
+  function viewCajaDeudas() {
+    var s = snap();
+    var debts = (db.debts || []).slice().sort(function (a, b) {
+      if (!!a.paid !== !!b.paid) return a.paid ? 1 : -1;
+      return String(a.name || "").localeCompare(String(b.name || ""), "es");
+    });
+    var openSum = 0;
+    debts.forEach(function (d) { if (!d.paid) openSum += L.num(d.amount); });
+    var rows = debts.map(function (d) {
+      return '<div class="row"><span><span class="t">' + esc(d.name) + '</span><span class="d">' + esc(d.note || (d.paid ? "Pagada" : "Por pagar")) + '</span></span><span class="debt-actions"><span class="amt">' + money(d.amount) + "</span>"
+        + (d.paid ? "" : ' <button type="button" class="chip" data-act="paid-debt" data-id="' + esc(d.id) + '">Ya pagué</button>')
+        + "</span></div>";
+    }).join("");
+    return '<section class="screen plain">'
+      + '<article class="hero-card"><p class="kicker">Deudas</p><h2>' + money(openSum) + '</h2><p class="help">A quién le debe el negocio. Cobertura con caja + por cobrar: ' + pct(s.coverage) + ".</p></article>"
+      + '<section class="card list-card">' + (rows || '<p class="help">No hay deudas anotadas.</p>') + "</section>"
+      + '<button class="btn primary" data-act="form" data-kind="deuda">Agregar deuda</button>'
+      + "</section>";
   }
 
   function viewInventory() {
@@ -3040,6 +3072,8 @@
       stack[stack.length - 1] = { name: "history" };
       return viewHistory();
     }
+    if (r.name === "caja-cobrar") return viewCajaCobrar();
+    if (r.name === "caja-deudas") return viewCajaDeudas();
     if (r.name === "inventory") return viewInventory();
     if (r.name === "catalog") return viewCatalog();
     if (r.name === "product") return viewProduct();
@@ -4255,9 +4289,13 @@
     if (wasEdit) stack = [{ name: "home" }, { name: "history" }];
     else if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
-    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "deuda" || kind === "fuente" || kind === "personal") {
+    else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "fuente" || kind === "personal") {
       ui.histMode = "caja";
       stack = [{ name: "home" }, { name: "history" }];
+    }
+    else if (kind === "deuda") {
+      ui.histMode = "caja";
+      stack = [{ name: "home" }, { name: "history" }, { name: "caja-deudas" }];
     }
     else stack = [{ name: "home" }];
     toast(msg);
@@ -4554,7 +4592,7 @@
     if (act === "histfilter") {
       var nextFilter = t.dataset.value || "Todos";
       ui.histFilter = ui.histFilter === nextFilter && nextFilter !== "Todos" ? "Todos" : nextFilter;
-      ui.histMode = "lista";
+      if (ui.histMode !== "caja") ui.histMode = "lista";
       render();
       return;
     }
