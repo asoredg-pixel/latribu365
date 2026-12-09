@@ -595,6 +595,28 @@ button.loyalty-pal-card.crono.on {
 }
 .biz-ico.crono { background: #fff3d6; color: #8a5a00; }
 .crono-wrap { margin-top: 2px; }
+.crono-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 4px;
+  background: #efebe3;
+  border-radius: 14px;
+}
+.crono-mode-btn {
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  padding: 10px 8px;
+  font-weight: 750;
+  color: var(--muted);
+}
+.crono-mode-btn.on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0,0,0,.08);
+}
 .crono-nav {
   display: flex;
   align-items: center;
@@ -621,6 +643,22 @@ button.loyalty-pal-card.crono.on {
   gap: 4px;
   margin: 0 0 10px;
 }
+.crono-month-head {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 4px;
+  text-align: center;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 700;
+}
+.crono-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 10px;
+}
 .crono-day {
   display: flex;
   flex-direction: column;
@@ -633,6 +671,14 @@ button.loyalty-pal-card.crono.on {
   color: var(--ink);
   min-height: 68px;
 }
+.crono-day.month {
+  min-height: 54px;
+  padding: 6px 2px 5px;
+  border-radius: 12px;
+}
+.crono-day.outside {
+  opacity: .38;
+}
 .crono-day small { font-size: .68rem; color: var(--muted); font-weight: 650; }
 .crono-day b { font-size: 1rem; font-variant-numeric: tabular-nums; }
 .crono-day.today b { color: #8a5a00; }
@@ -640,6 +686,7 @@ button.loyalty-pal-card.crono.on {
   background: #1a2332;
   border-color: #1a2332;
   color: #fff;
+  opacity: 1;
 }
 .crono-day.on small { color: rgba(255,255,255,.72); }
 .crono-day.on.today b { color: #ffd27a; }
