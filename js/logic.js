@@ -379,9 +379,16 @@
     var people = clientsView(db, today);
     var owing = people.filter(function (c) { return c.balance > 0.5; });
     var collectNow = owing.filter(function (c) { return c.priority === "Cobrar ya"; });
-    var agenda = repurchaseAgenda(db, today);
+    var agenda = repurchaseAgenda(db, today).map(function (a) {
+      a.kind = "recompra";
+      return a;
+    });
+    var followUps = followUpAgenda(db, today);
     var writeNow = agenda.filter(function (a) {
       return a.status === "Escribir ya" || a.status === "Vencido: escribir";
+    });
+    var followNow = followUps.filter(function (a) {
+      return a.status === "Preguntar ya";
     });
     var outOfStock = items.filter(function (i) { return i.status === "Agotado"; });
     var restock = items.filter(function (i) { return i.status === "Por acabarse"; });
@@ -422,6 +429,8 @@
       collectNow: collectNow,
       agenda: agenda,
       writeNow: writeNow,
+      followUps: followUps,
+      followNow: followNow,
       debts: debts,
       debtTotal: debtTotal,
       coverage: coverage,
@@ -447,6 +456,63 @@
   function repurchaseMessage(row) {
     return "Hola " + row.shortName + ", ¿cómo te fue con tu " + row.product +
       "? Ya debe estar por terminarse. ¿Te aparto otro?";
+  }
+
+  function followUpMessage(row) {
+    return "Hola " + row.shortName + ", ¿cómo te va con tu " + row.product +
+      "? Quería saber qué tal te ha parecido y cómo te ha ido. ¿Me cuentas?";
+  }
+
+  function followUpStatus(followOn, today) {
+    if (!followOn) return "";
+    if (today < followOn) {
+      var d = daysBetween(today, followOn);
+      if (d != null && d <= 7) return "Esta semana";
+      return "Programado";
+    }
+    return "Preguntar ya";
+  }
+
+  function followUpAgenda(db, today) {
+    var prods = productMap(db);
+    var clients = {};
+    (db.clients || []).forEach(function (c) { clients[c.name] = c.shortName || c.name; });
+    var latest = {};
+    db.sales.forEach(function (s) {
+      if (!s.date || !s.product || isHouseName(s.client)) return;
+      var prod = prods[s.product];
+      var perUnit = prod && prod.durationDays ? num(prod.durationDays) : 0;
+      if (!(perUnit >= 2)) return;
+      var units = num(s.qty) > 0 ? num(s.qty) : 1;
+      var dur = Math.round(perUnit * units);
+      if (dur < 2) return;
+      var followOn = addDays(s.date, Math.max(1, Math.round(dur / 2)));
+      var end = addDays(s.date, dur);
+      var key = s.client + "\n" + s.product;
+      var prev = latest[key];
+      if (prev && String(prev.bought) > String(s.date)) return;
+      latest[key] = {
+        kind: "seguimiento",
+        saleId: s.id,
+        client: s.client,
+        shortName: clients[s.client] || s.client,
+        product: s.product,
+        bought: s.date,
+        ends: end,
+        followOn: followOn,
+        writeOn: followOn,
+        status: followUpStatus(followOn, today),
+        qty: units,
+        days: dur,
+      };
+    });
+    var rows = Object.keys(latest).map(function (k) { return latest[k]; });
+    var rank = { "Preguntar ya": 0, "Esta semana": 1, "Programado": 2 };
+    rows.sort(function (a, b) {
+      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+      return a.followOn < b.followOn ? -1 : 1;
+    });
+    return rows;
   }
 
   function uid(prefix) {
@@ -516,6 +582,8 @@
     dealerUnit: dealerUnit,
     collectionMessage: collectionMessage,
     repurchaseMessage: repurchaseMessage,
+    followUpMessage: followUpMessage,
+    followUpAgenda: followUpAgenda,
     uid: uid,
     formatDay: formatDay,
     formatLong: formatLong,

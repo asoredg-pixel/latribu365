@@ -310,6 +310,7 @@
     }
     if (!db.settings.repurchaseDone || typeof db.settings.repurchaseDone !== "object") db.settings.repurchaseDone = {};
     if (!db.settings.repurchaseReminders || typeof db.settings.repurchaseReminders !== "object") db.settings.repurchaseReminders = {};
+    if (!db.settings.followUpDone || typeof db.settings.followUpDone !== "object") db.settings.followUpDone = {};
     db.clients.forEach(function (c) {
       if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
       if (c.shortName === "Casa") c.shortName = "Hogar";
@@ -1304,6 +1305,9 @@
   function repurchaseAltKey(a) {
     return String((a.client || "") + "|" + (a.product || "") + "|" + (a.bought || ""));
   }
+  function followUpKey(a) {
+    return "fu|" + repurchaseKey(a);
+  }
   function clearRepurchaseDoneKeys(keys) {
     db.settings.repurchaseDone = db.settings.repurchaseDone || {};
     (keys || []).forEach(function (k) {
@@ -1320,8 +1324,15 @@
     var done = (db.settings && db.settings.repurchaseDone) || {};
     return !!(done[key] || done[alt]);
   }
+  function isFollowUpDone(a) {
+    var done = (db.settings && db.settings.followUpDone) || {};
+    return !!done[followUpKey(a)];
+  }
   function pendingRepurchases(list) {
     return (list || []).filter(function (a) { return !isRepurchaseDone(a); });
+  }
+  function pendingFollowUps(list) {
+    return (list || []).filter(function (a) { return !isFollowUpDone(a); });
   }
   function productStock(name) {
     var it = snap().items.filter(function (i) { return i.name === name; })[0];
@@ -1343,8 +1354,9 @@
     var c = (db.clients || []).filter(function (x) { return x.name === name; })[0];
     return c && c.phone ? c.phone : "";
   }
-  function rebuyPendingCount() {
-    return pendingRepurchases(snap().writeNow).length;
+  function loyaltyPendingCount() {
+    var s = snap();
+    return pendingRepurchases(s.writeNow).length + pendingFollowUps(s.followNow).length;
   }
   function countBadge(n, cls) {
     if (!(n > 0)) return "";
@@ -1353,13 +1365,13 @@
   }
   function shopDrawer() {
     if (!ui.menu) return "";
-    var pending = rebuyPendingCount();
+    var pending = loyaltyPendingCount();
     var items = [
       ["clients", "Clientes", "people", "push"],
       ["inventory", "Stock", "shelves", "push"],
       ["catalog", "Productos", "box", "push"],
       ["money", "Caja", "wallet", "push"],
-      ["agenda", "Recompra", "chat", "push"],
+      ["agenda", "Fidelización", "chat", "push"],
       ["history", "Movimientos", "coin", "push"],
       ["settings", "Ajustes", "gear", "push"],
     ];
@@ -1416,7 +1428,7 @@
       client: r.client || "Cliente",
       inventory: "Stock",
       money: "Caja",
-      agenda: "Recompra",
+      agenda: "Fidelización",
       history: "Movimientos",
       settings: "Ajustes",
       product: r.product || "Producto",
@@ -1436,7 +1448,7 @@
 
   function nav() {
     var section = sectionName();
-    var pending = rebuyPendingCount();
+    var pending = loyaltyPendingCount();
     var items = [
       ["home", "Tienda", "shop", "Mi tienda", ""],
       ["day", "Hoy", "sun", "Hoy", " center"],
@@ -1451,7 +1463,7 @@
 
   function pill(status) {
     var kind = "mute";
-    if (status === "AGOTADO" || status === "Agotado" || status === "Descontinuado" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir") kind = "bad";
+    if (status === "AGOTADO" || status === "Agotado" || status === "Descontinuado" || status === "Cobrar ya" || status === "Escribir ya" || status === "Vencido: escribir" || status === "Preguntar ya") kind = "bad";
     else if (status === "Por acabarse" || status === "Reponer" || status === "Recordar" || status === "Esta semana") kind = "warn";
     else if (status === "OK" || status === "Al día" || status === "Recibida") kind = "good";
     return '<span class="pill ' + kind + '">' + esc(status) + "</span>";
@@ -1465,6 +1477,17 @@
     return '<button type="button" class="biz" data-act="' + act + '"' + (extra || "") + '><span class="biz-ico ' + tone + '">' + icon(iconName) + "</span><span><b>" + title + "</b><small>" + sub + "</small></span></button>";
   }
 
+  function followCard(a) {
+    var msg = L.followUpMessage(a);
+    var phone = clientPhone(a.client);
+    var wa = waUrl(phone, msg);
+    var key = followUpKey(a);
+    var actions = '<div class="rebuy-actions">'
+      + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" data-text="' + esc(msg) + '" aria-label="Enviar por WhatsApp">' + icon("whatsapp") + "</button>"
+      + '<button type="button" class="icon-btn done" data-act="followup-done" data-key="' + esc(key) + '" aria-label="Ya pregunté">' + icon("check") + "</button>"
+      + "</div>";
+    return '<article class="card rebuy-card follow-card"><div class="row" style="border:0;padding:0"><span><span class="t">' + esc(a.shortName) + '</span><span class="d">' + esc(a.product) + " · " + esc(L.formatDay(a.followOn || a.writeOn)) + "</span></span>" + pill(a.status) + "</div><p>" + esc(msg) + "</p>" + actions + "</article>";
+  }
   function rebuyCard(a) {
     var msg = L.repurchaseMessage(a);
     var phone = clientPhone(a.client);
@@ -1493,11 +1516,13 @@
     if (s.collectNow.length) alerts += '<button class="alert hot" data-act="push" data-to="clients">' + s.collectNow.length + " para cobrar</button>";
     if (s.restock.length) alerts += '<button class="alert warn" data-act="stock">' + s.restock.length + " por acabarse</button>";
     if (s.outOfStock.length) alerts += '<button class="alert warn" data-act="stock">' + s.outOfStock.length + " sin stock</button>";
-    var pending = pendingRepurchases(s.writeNow);
+    var pendingFollow = pendingFollowUps(s.followNow);
+    var pendingBuy = pendingRepurchases(s.writeNow);
+    var loyaltyBits = pendingFollow.slice(0, 3).map(followCard).concat(pendingBuy.slice(0, 3).map(rebuyCard));
     var rebuy = "";
-    if (pending.length && tab === "venta") {
-      rebuy = '<section class="rebuy-block"><div class="rebuy-head"><h3>Recompras</h3><button type="button" class="text-link" data-act="push" data-to="agenda">Ver todas</button></div>'
-        + pending.slice(0, 5).map(rebuyCard).join("")
+    if (loyaltyBits.length && tab === "venta") {
+      rebuy = '<section class="rebuy-block"><div class="rebuy-head"><h3>Fidelización</h3><button type="button" class="text-link" data-act="push" data-to="agenda">Ver todas</button></div>'
+        + loyaltyBits.join("")
         + "</section>";
     }
     var rows = "";
@@ -1541,7 +1566,7 @@
   }
 
   function viewRegister() {
-    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Hogar</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Recompra</b><span>A quién escribirle</span></button></div></section>';
+    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Hogar</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Fidelización</b><span>Seguimiento y recompra</span></button></div></section>';
   }
 
   function moveTone(kind, bucket, cashKind) {
@@ -2106,19 +2131,30 @@
 
   function viewAgenda() {
     var s = snap();
+    var follows = pendingFollowUps(s.followUps);
+    var followDue = follows.filter(function (a) { return a.status === "Preguntar ya"; });
+    var followSoon = follows.filter(function (a) { return a.status === "Esta semana"; });
+    var followLater = follows.filter(function (a) { return a.status === "Programado"; });
     var open = pendingRepurchases(s.agenda);
     var groups = ["Vencido: escribir", "Escribir ya", "Esta semana", "Programado"];
-    var html = groups.map(function (g) {
+    var followHtml = "";
+    if (followDue.length) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Preguntar ya</h3>" + followDue.map(followCard).join("");
+    if (followSoon.length) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Esta semana</h3>" + followSoon.map(followCard).join("");
+    if (followLater.length && ui.showLater) followHtml += "<h3 style=\"margin:14px 4px 8px\">Seguimiento · Programado</h3>" + followLater.map(followCard).join("");
+    else if (followLater.length) followHtml += '<button class="btn ghost" data-act="show-later">Ver ' + followLater.length + " seguimientos programados</button>";
+    var rebuyHtml = groups.map(function (g) {
       var rows = open.filter(function (a) { return a.status === g; });
       if (!rows.length) return "";
       if (g === "Programado" && !ui.showLater) {
         return '<button class="btn ghost" data-act="show-later">Ver ' + rows.length + " recompras programadas</button>";
       }
-      var inner = rows.map(rebuyCard).join("");
-      return "<h3 style=\"margin:14px 4px 8px\">" + esc(g) + "</h3>" + inner;
+      return "<h3 style=\"margin:14px 4px 8px\">Recompra · " + esc(g) + "</h3>" + rows.map(rebuyCard).join("");
     }).join("");
-    if (!open.length) html = '<p class="help">No hay recompras pendientes. Cuando vendas un producto con días de uso, aquí aparece a quién escribirle.</p>';
-    return '<section class="screen plain"><p class="help">El mensaje sale ' + (db.settings.reorderLeadDays || 5) + ' días antes de que se acabe. Reagenda si todavía tiene producto (pasa a programadas). Marca ✓ solo cuando ya avisaste para cerrarlo.</p>' + html + "</section>";
+    var html = followHtml + rebuyHtml;
+    if (!follows.length && !open.length) {
+      html = '<p class="help">No hay mensajes de fidelización pendientes. Cuando vendas un producto con días de uso, aquí aparecen el seguimiento a mitad de uso y la recompra.</p>';
+    }
+    return '<section class="screen plain"><p class="help">Seguimiento: a la mitad del uso, para preguntar cómo le ha ido (WhatsApp y ✓). Recompra: antes de que se acabe; puedes reagendar o marcar ✓ cuando ya avisaste.</p>' + html + "</section>";
   }
 
   function loadDayDraft() {
@@ -4087,6 +4123,16 @@
       }
       return;
     }
+    if (act === "followup-done") {
+      var fuKey = t.dataset.key || "";
+      if (!fuKey) return;
+      db.settings.followUpDone = db.settings.followUpDone || {};
+      db.settings.followUpDone[fuKey] = L.todayISO();
+      persist();
+      toast("Seguimiento listo. Ya no aparecerá esa pregunta.");
+      render();
+      return;
+    }
     if (act === "repurchase-done") {
       var key = t.dataset.key || "";
       if (!key) return;
@@ -4099,7 +4145,7 @@
         if (doneRow) delete db.settings.repurchaseReminders[repurchaseAltKey(doneRow)];
       }
       persist();
-      toast("Listo. Ya no aparecerá ese aviso.");
+      toast("Listo. Ya no aparecerá ese aviso de recompra.");
       render();
       return;
     }
