@@ -781,6 +781,233 @@
     var ship = shipOn ? parseMoney(draft.shipAmount) : 0;
     return { products: products, ship: ship, total: products + ship, shipOn: shipOn };
   }
+  function loadScriptOnce(src, check) {
+    return new Promise(function (resolve, reject) {
+      if (check && check()) return resolve();
+      var existing = document.querySelector('script[data-src="' + src + '"]');
+      if (existing) {
+        existing.addEventListener("load", function () { resolve(); });
+        existing.addEventListener("error", function () { reject(new Error("script")); });
+        return;
+      }
+      var s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.dataset.src = src;
+      s.onload = function () { resolve(); };
+      s.onerror = function () { reject(new Error("script")); };
+      document.head.appendChild(s);
+    });
+  }
+  function ensurePdfJs() {
+    return loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", function () {
+      return !!(window.pdfjsLib || window["pdfjs-dist/build/pdf"]);
+    }).then(function () {
+      var lib = window.pdfjsLib || window["pdfjs-dist/build/pdf"];
+      if (!lib) throw new Error("pdfjs");
+      lib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      return lib;
+    });
+  }
+  function ensureTesseract() {
+    return loadScriptOnce("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js", function () {
+      return !!window.Tesseract;
+    }).then(function () {
+      if (!window.Tesseract) throw new Error("tesseract");
+      return window.Tesseract;
+    });
+  }
+  function readAsArrayBuffer(file) {
+    if (file && typeof file.arrayBuffer === "function") return file.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(new Error("lectura")); };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+  function extractPdfText(file) {
+    return ensurePdfJs().then(function (pdfjsLib) {
+      return readAsArrayBuffer(file).then(function (buf) {
+        return pdfjsLib.getDocument({ data: buf }).promise.then(function (pdf) {
+          var parts = [];
+          var chain = Promise.resolve();
+          for (var p = 1; p <= pdf.numPages; p++) {
+            (function (pageNo) {
+              chain = chain.then(function () {
+                return pdf.getPage(pageNo).then(function (page) {
+                  return page.getTextContent().then(function (content) {
+                    var line = (content.items || []).map(function (it) { return it.str; }).join(" ");
+                    parts.push(line);
+                  });
+                });
+              });
+            })(p);
+          }
+          return chain.then(function () { return parts.join("\n"); });
+        });
+      });
+    });
+  }
+  function extractImageText(file) {
+    return ensureTesseract().then(function (Tesseract) {
+      return Tesseract.recognize(file, "spa+eng", {
+        logger: function () {},
+      }).then(function (res) {
+        return (res && res.data && res.data.text) || "";
+      });
+    });
+  }
+  function normalizeInvoiceBlob(text) {
+    return String(text || "")
+      .replace(/\u00a0/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\r/g, "\n");
+  }
+  function parseInvoiceMoneyToken(raw) {
+    var t = String(raw || "").trim();
+    if (!t) return 0;
+    if (/\d{1,3}(\.\d{3})+/.test(t)) return Number(t.replace(/\./g, "")) || 0;
+    if (t.indexOf(",") >= 0) return Number(t.replace(/\./g, "").replace(",", ".")) || 0;
+    return Number(t.replace(/[^\d]/g, "")) || 0;
+  }
+  function parseAmwayInvoiceText(text) {
+    var raw = normalizeInvoiceBlob(text);
+    var upper = raw.toUpperCase();
+    var out = { document: "", lines: [], shipAmount: 0, shipApply: false };
+    var doc =
+      raw.match(/\b(WN[A-Z0-9]{4,})\b/i) ||
+      raw.match(/\b(CO[A-Z0-9]{6,})\b/i) ||
+      raw.match(/FACTURA[:\s#°-]*([A-Z0-9\-\/]{5,})/i) ||
+      raw.match(/N[°º.]?\s*(?:DE\s*)?FACTURA[:\s#]*([A-Z0-9\-\/]{5,})/i);
+    if (doc) out.document = String(doc[1] || "").trim();
+
+    var shipHit = upper.match(/(?:FLETE|ENV[IÍ]O|SHIPPING|CARGO\s+DE\s+ENV[IÍ]O)[^\n]{0,80}?((?:\d{1,3}(?:\.\d{3})+|\d{4,6})(?:[.,]\d{2})?)/i);
+    if (!shipHit) shipHit = upper.match(/((?:\d{1,3}(?:\.\d{3})+|\d{4,6})(?:[.,]\d{2})?)[^\n]{0,40}(?:FLETE|ENV[IÍ]O)/i);
+    if (shipHit) {
+      var shipAmt = Math.round(parseInvoiceMoneyToken(shipHit[1]));
+      if (shipAmt >= 1000) {
+        out.shipApply = true;
+        out.shipAmount = shipAmt;
+      }
+    }
+    if (!out.shipApply) {
+      var defShip = Math.round(parseMoney(defaultShipAmount()));
+      if (defShip > 0 && upper.indexOf(String(defShip)) >= 0 && /FLETE|ENV[IÍ]O/.test(upper)) {
+        out.shipApply = true;
+        out.shipAmount = defShip;
+      }
+    }
+
+    var products = (db.products || []).filter(function (p) { return p && p.name; });
+    var used = {};
+    products.forEach(function (p) {
+      var code = String(p.code || "").trim();
+      var name = String(p.name || "").trim();
+      if (!code && !name) return;
+      var idx = -1;
+      var windowText = "";
+      if (code) {
+        var reCode = new RegExp("\\b" + code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
+        var mCode = reCode.exec(raw);
+        if (mCode) {
+          idx = mCode.index;
+          windowText = raw.slice(Math.max(0, idx - 40), Math.min(raw.length, idx + 220));
+        }
+      }
+      if (idx < 0 && name.length >= 6) {
+        var nameKey = name.slice(0, Math.min(28, name.length));
+        var reName = new RegExp(nameKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        var mName = reName.exec(raw);
+        if (mName) {
+          idx = mName.index;
+          windowText = raw.slice(Math.max(0, idx - 20), Math.min(raw.length, idx + 220));
+        }
+      }
+      if (idx < 0 || used[name]) return;
+      var moneyBits = [];
+      windowText.replace(/(\d{1,3}(?:\.\d{3})+(?:[.,]\d{2})?|\d{4,7}(?:[.,]\d{2})?)/g, function (tok) {
+        var n = Math.round(parseInvoiceMoneyToken(tok));
+        if (n >= 500) moneyBits.push(n);
+      });
+      var qty = 1;
+      var qtyMatch = windowText.match(/(?:^|[^\d])([1-9]\d{0,2})(?:\s*(?:UN|UND|UDS|PZ|PZA|CANT))?/i);
+      if (qtyMatch) {
+        var qn = Number(qtyMatch[1]);
+        if (qn >= 1 && qn <= 200) qty = qn;
+      }
+      var amount = moneyBits.length ? moneyBits[moneyBits.length - 1] : 0;
+      if (out.shipAmount && amount === out.shipAmount) return;
+      if (!(amount > 0)) return;
+      used[name] = 1;
+      out.lines.push({ product: name, qty: String(qty), amount: String(amount) });
+    });
+    return out;
+  }
+  function applyInvoiceScan(parsed, fileName) {
+    if (!draft || draft.kind !== "compra" || draft.editId) return;
+    var filled = 0;
+    if (parsed.document) {
+      draft.document = parsed.document;
+      filled += 1;
+    }
+    if (parsed.lines && parsed.lines.length) {
+      draft.buyLines = parsed.lines.map(function (row) {
+        return createBuyLine({ product: row.product, qty: row.qty || "1", amount: row.amount || "" });
+      });
+      filled += parsed.lines.length;
+    }
+    if (parsed.shipApply && parsed.shipAmount > 0) {
+      draft.shipApply = "Sí";
+      draft.shipAmount = String(Math.round(parsed.shipAmount));
+      filled += 1;
+    }
+    draft.invoiceScanName = fileName || "";
+    if (!filled) {
+      toast("Leí el archivo, pero no reconocí productos. Revisa o completa a mano.");
+      return;
+    }
+    toast("Factura leída. Revisa y ajusta lo prediligenciado.");
+  }
+  function scanInvoiceFile(file) {
+    if (!file || !draft || draft.kind !== "compra" || draft.editId) return;
+    var name = file.name || "factura";
+    var type = String(file.type || "").toLowerCase();
+    var isPdf = type.indexOf("pdf") >= 0 || /\.pdf$/i.test(name);
+    var isImg = type.indexOf("image/") === 0 || /\.(jpe?g|png|webp|gif|heic)$/i.test(name);
+    if (!isPdf && !isImg) {
+      toast("Adjunta un PDF o una imagen de la factura.");
+      return;
+    }
+    toast(isPdf ? "Leyendo PDF…" : "Leyendo imagen (puede tardar)…");
+    var job = isPdf ? extractPdfText(file) : extractImageText(file);
+    job.then(function (text) {
+      if (!String(text || "").trim()) {
+        toast("No pude sacar texto de ese archivo. Completa a mano.");
+        return;
+      }
+      var parsed = parseAmwayInvoiceText(text);
+      applyInvoiceScan(parsed, name);
+      render();
+    }).catch(function () {
+      toast("No pude analizar la factura. Revisa conexión e inténtalo otra vez.");
+    });
+  }
+  function buyDateScanRow() {
+    var scanName = draft.invoiceScanName
+      ? '<p class="help buy-scan-name">Archivo: ' + esc(draft.invoiceScanName) + "</p>"
+      : "";
+    return '<div class="buy-top-row">'
+      + '<label class="field buy-date"><span>Fecha</span><input class="input" data-field="date" type="date" value="' + esc(draft.date || "") + '"></label>'
+      + '<label class="buy-scan" title="Adjuntar factura (PDF, imagen o cámara)">'
+      + '<input type="file" accept="image/*,application/pdf" data-invoice="pick">'
+      + '<span class="buy-scan-ico" aria-hidden="true">' + icon("attach") + "</span>"
+      + "<span>Factura</span>"
+      + "</label>"
+      + "</div>"
+      + '<p class="help">Adjunta el PDF o una foto de la factura para prediligenciar productos y valores.</p>'
+      + scanName;
+  }
   function buyLineCard(line, idx) {
     var prod = findProduct(line.product);
     var amountShown = line.amount ? formatThousands(parseMoney(line.amount)) : "";
@@ -1686,6 +1913,7 @@
       swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
       quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
+      attach: '<path d="M21.4 11.6 12.1 20.9a5.2 5.2 0 0 1-7.4-7.4l9.9-9.9a3.4 3.4 0 0 1 4.8 4.8l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.1-8.1"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -3438,7 +3666,7 @@
             ? moneyField("Valor del envío", "shipAmount") + shipHint
             : shipHint);
         var buyCards = linesBuy.map(function (line, idx) { return buyLineCard(line, idx); }).join("");
-        body = field("Fecha", "date", "text")
+        body = buyDateScanRow()
           + field("No. de factura", "document", "text", "WN…")
           + '<p class="help">Una factura, varios productos. Escribe el valor de compra de cada línea (lo que pagaste, sin separar IVA).</p>'
           + buyCards
@@ -6116,6 +6344,14 @@
     }
   });
   app.addEventListener("change", function (e) {
+    if (e.target.dataset.invoice === "pick" && e.target.files && e.target.files[0]) {
+      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      pullDraft();
+      var invoiceFile = e.target.files[0];
+      e.target.value = "";
+      scanInvoiceFile(invoiceFile);
+      return;
+    }
     if (e.target.dataset.photo === "pick" && e.target.files && e.target.files[0]) {
       var picture = e.target.files[0];
       squeezePhoto(picture).then(function (url) {

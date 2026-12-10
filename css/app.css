@@ -230,6 +230,57 @@ body:has(.fire-gate) {
   width: auto;
   align-self: flex-start;
 }
+.buy-top-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.buy-top-row .buy-date {
+  flex: 0 0 auto;
+  width: min(46vw, 168px);
+  margin-bottom: 0;
+}
+.buy-top-row .buy-date .input {
+  min-width: 0;
+}
+.buy-scan {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--teal);
+  font-weight: 700;
+  font-size: .88rem;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .06);
+  margin-bottom: 0;
+}
+.buy-scan input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.buy-scan-ico {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  color: var(--teal);
+}
+.buy-scan-ico svg {
+  width: 22px;
+  height: 22px;
+}
+.buy-scan:active { transform: scale(.98); }
+.buy-scan-name { margin-top: -2px; }
 .client-range {
   display: grid;
   gap: 8px;
