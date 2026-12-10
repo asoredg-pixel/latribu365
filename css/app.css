@@ -223,6 +223,33 @@ body:has(.fire-gate) {
   gap: 8px;
   margin: 0 0 10px;
 }
+.btn.tiny {
+  margin-top: 8px;
+  padding: 8px 12px;
+  font-size: .88rem;
+  width: auto;
+  align-self: flex-start;
+}
+.client-range {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbfaf7;
+}
+.client-range-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.client-balance-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.client-balance-foot strong.out { color: var(--red); }
 .invoice-gen {
   display: inline-flex;
   align-items: center;

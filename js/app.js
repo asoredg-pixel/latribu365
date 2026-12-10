@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -2694,6 +2694,16 @@
     return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
   }
 
+  function resetClientMoves() {
+    ui.clientMoves = { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false };
+  }
+  function clientMoveDateOk(iso, from, to) {
+    var d = String(iso || "");
+    if (!d) return false;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  }
   function viewClient() {
     var name = route().client;
     var s = snap();
@@ -2702,12 +2712,57 @@
     var raw = db.clients.filter(function (x) { return x.name === name; })[0];
     var usedClient = db.sales.some(function (s) { return s.client === name; }) || db.payments.some(function (p) { return p.client === name; });
     var removeClient = usedClient ? "" : '<button class="btn danger" data-act="delete-client" data-name="' + esc(name) + '">Quitar de la lista</button>';
-    var sales = db.sales.filter(function (x) { return x.client === name; }).map(function (x) {
+    if (!ui.clientMoves) resetClientMoves();
+    var moves = ui.clientMoves;
+    var sixMonthsAgo = L.addDays(L.todayISO(), -182);
+    var allSales = db.sales.filter(function (x) { return x.client === name; }).slice().sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+    var allPays = db.payments.filter(function (x) { return x.client === name; }).slice().sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+    var rangeOn = !!moves.active;
+    var salesPool = rangeOn
+      ? allSales.filter(function (x) { return clientMoveDateOk(x.date, moves.from, moves.to); })
+      : allSales;
+    var paysPool = rangeOn
+      ? allPays.filter(function (x) { return clientMoveDateOk(x.date, moves.from, moves.to); })
+      : allPays;
+    var salesLimit = salesPool.length <= 20 ? salesPool.length : Math.min(L.num(moves.salesLimit) || 20, salesPool.length);
+    var paysLimit = paysPool.length <= 20 ? paysPool.length : Math.min(L.num(moves.paysLimit) || 20, paysPool.length);
+    if (!rangeOn && salesPool.length <= 20) salesLimit = salesPool.length;
+    if (!rangeOn && paysPool.length <= 20) paysLimit = paysPool.length;
+    var shownSales = salesPool.slice(0, salesLimit);
+    var shownPays = paysPool.slice(0, paysLimit);
+    var salesHtml = shownSales.map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
-    }).join("");
-    var pays = db.payments.filter(function (x) { return x.client === name; }).map(function (x) {
+    }).join("") || '<p class="help">' + (rangeOn ? "Sin ventas en ese rango." : "Sin ventas.") + "</p>";
+    var paysHtml = shownPays.map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(L.cashLabel(x.method)) + "</span><strong>" + money(x.amount) + "</strong></div>";
-    }).join("");
+    }).join("") || '<p class="help">' + (rangeOn ? "Sin pagos en ese rango." : "Sin pagos.") + "</p>";
+    var salesMore = salesPool.length > salesLimit
+      ? '<button type="button" class="btn ghost tiny" data-act="client-moves-more" data-which="sales">Cargar más</button>'
+      : "";
+    var paysMore = paysPool.length > paysLimit
+      ? '<button type="button" class="btn ghost tiny" data-act="client-moves-more" data-which="pays">Cargar más</button>'
+      : "";
+    var hasOld = allSales.some(function (x) { return String(x.date || "") < sixMonthsAgo; })
+      || allPays.some(function (x) { return String(x.date || "") < sixMonthsAgo; });
+    var canDateSearch = (allSales.length > 20 || allPays.length > 20) && hasOld;
+    var dateTools = "";
+    if (canDateSearch || rangeOn || moves.rangeOpen) {
+      if (moves.rangeOpen || rangeOn) {
+        dateTools = '<div class="client-range">'
+          + '<label class="field"><span>Desde</span><input class="input" type="date" data-client-range="from" value="' + esc(moves.from || "") + '"></label>'
+          + '<label class="field"><span>Hasta</span><input class="input" type="date" data-client-range="to" value="' + esc(moves.to || "") + '"></label>'
+          + '<div class="client-range-actions">'
+          + '<button type="button" class="btn primary tiny" data-act="client-moves-range-apply">Buscar</button>'
+          + '<button type="button" class="btn ghost tiny" data-act="client-moves-range-clear">Ver recientes</button>'
+          + "</div></div>";
+      } else if (canDateSearch) {
+        dateTools = '<button type="button" class="btn ghost tiny" data-act="client-moves-range-open">Buscar por fechas</button>';
+      }
+    }
     var open = ui.clientOpen || {};
     var datos = '<details class="fold card" data-fold="datos"' + (open.datos ? " open" : "") + '><summary>Datos del cliente</summary><div class="fold-body">'
       + contactPickButton("edit")
@@ -2723,12 +2778,15 @@
         + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
         + "<span>Generar Cobro</span></button>"
       : "";
-    var cotizarBtn = '<button type="button" class="invoice-gen quote" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
-      + '<span class="invoice-ico quote" aria-hidden="true">' + icon("quote") + "</span>"
+    var cotizarBtn = '<button type="button" class="invoice-gen" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
+      + '<img src="img/quote-icon.png?v=100" width="44" height="44" alt="" decoding="async">'
       + "<span>Cotizar</span></button>";
     var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / Pagos</summary><div class="fold-body">'
-      + "<h3>Ventas</h3>" + (sales || '<p class="help">Sin ventas.</p>')
-      + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>')
+      + (rangeOn ? '<p class="help">Mostrando del ' + esc(L.formatDay(moves.from || "")) + " al " + esc(L.formatDay(moves.to || "")) + ".</p>" : "")
+      + dateTools
+      + "<h3>Ventas</h3>" + salesHtml + salesMore
+      + "<h3>Pagos</h3>" + paysHtml + paysMore
+      + '<div class="kv client-balance-foot"><span>Saldo pendiente</span><strong class="' + (L.num(c.balance) > 0.5 ? "out" : "") + '">' + money(c.balance) + "</strong></div>"
       + "</div></details>";
     var cobrar = '<details class="fold card" data-fold="cobrar"' + (open.cobrar ? " open" : "") + '><summary>Cobrar / Cotizar</summary><div class="fold-body">'
       + '<div class="invoice-actions">' + cobroBtn + cotizarBtn + "</div>"
@@ -5133,7 +5191,51 @@
     }
     if (act === "client") {
       ui.clientOpen = { datos: false, ventas: false, cobrar: false };
+      resetClientMoves();
       push({ name: "client", client: t.dataset.name });
+      return;
+    }
+    if (act === "client-moves-more") {
+      if (!ui.clientMoves) resetClientMoves();
+      if (t.dataset.which === "pays") ui.clientMoves.paysLimit = (L.num(ui.clientMoves.paysLimit) || 20) + 20;
+      else ui.clientMoves.salesLimit = (L.num(ui.clientMoves.salesLimit) || 20) + 20;
+      render();
+      return;
+    }
+    if (act === "client-moves-range-open") {
+      if (!ui.clientMoves) resetClientMoves();
+      ui.clientMoves.rangeOpen = true;
+      if (!ui.clientMoves.from) ui.clientMoves.from = L.addDays(L.todayISO(), -182);
+      if (!ui.clientMoves.to) ui.clientMoves.to = L.todayISO();
+      render();
+      return;
+    }
+    if (act === "client-moves-range-apply") {
+      if (!ui.clientMoves) resetClientMoves();
+      var fromEl = document.querySelector('[data-client-range="from"]');
+      var toEl = document.querySelector('[data-client-range="to"]');
+      var fromV = fromEl ? String(fromEl.value || "").trim() : (ui.clientMoves.from || "");
+      var toV = toEl ? String(toEl.value || "").trim() : (ui.clientMoves.to || "");
+      if (!fromV || !toV) {
+        toast("Elige fecha desde y hasta.");
+        return;
+      }
+      if (fromV > toV) {
+        toast("La fecha desde no puede ser mayor que hasta.");
+        return;
+      }
+      ui.clientMoves.from = fromV;
+      ui.clientMoves.to = toV;
+      ui.clientMoves.active = true;
+      ui.clientMoves.rangeOpen = true;
+      ui.clientMoves.salesLimit = 20;
+      ui.clientMoves.paysLimit = 20;
+      render();
+      return;
+    }
+    if (act === "client-moves-range-clear") {
+      resetClientMoves();
+      render();
       return;
     }
     if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
@@ -5641,6 +5743,11 @@
   }
 
   function onInput(e) {
+    if (e.target && e.target.dataset && e.target.dataset.clientRange) {
+      if (!ui.clientMoves) resetClientMoves();
+      ui.clientMoves[e.target.dataset.clientRange] = e.target.value;
+      return;
+    }
     if (e.target.dataset.field && draft) {
       var moneyKindsAmt = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1 };
       if (e.target.dataset.field === "abono" || (e.target.dataset.field === "amount" && moneyKindsAmt[draft.kind])) {
