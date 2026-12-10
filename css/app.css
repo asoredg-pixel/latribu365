@@ -295,6 +295,45 @@ body:has(.fire-gate) {
   height: 26px;
 }
 .invoice-gen:active { transform: scale(.98); }
+.owing-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  cursor: default;
+}
+.owing-cobro {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.owing-cobro img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  display: block;
+}
+.owing-cobro:active { transform: scale(.96); }
+.owing-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.owing-row .amt {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 
 .split { height: 14px; background: #efe6d6; border-radius: 999px; overflow: hidden; display: flex; }
 .split i { display: block; height: 100%; background: var(--teal-2); }

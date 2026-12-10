@@ -2425,14 +2425,21 @@
       var bits = [];
       if (c.priority) bits.push(c.priority);
       if (c.phone) bits.push(c.phone);
-      return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(clientLabel(c.name)) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt out">' + money(c.balance) + "</span></button>";
+      return '<div class="row person owing-row">'
+        + '<button type="button" class="owing-cobro" data-act="share-statement" data-client="' + esc(c.name) + '" aria-label="Generar cobro de ' + esc(clientLabel(c.name)) + '">'
+        + '<img src="img/invoice-icon.png?v=95" width="40" height="40" alt="" decoding="async">'
+        + "</button>"
+        + '<span class="owing-who"><span class="t">' + esc(clientLabel(c.name)) + "</span>"
+        + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "")
+        + "</span>"
+        + '<span class="amt out">' + money(c.balance) + "</span>"
+        + "</div>";
     }).join("");
     return '<section class="screen plain">'
-      + '<article class="hero-card"><p class="kicker">Por cobrar</p><h2>' + money(s.receivable) + '</h2><p class="help">Toca un nombre para cobrar, copiar el mensaje o generar el estado de cuenta.</p></article>'
+      + '<article class="hero-card"><p class="kicker">Por cobrar</p><h2>' + money(s.receivable) + '</h2><p class="help">Toca el icono para generar y enviar la imagen de lo que debe cada persona.</p></article>'
       + '<label class="field"><span>Buscar</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o celular"></label>'
       + '<section class="card list-card">' + (rows || '<p class="help">Nadie debe en este momento.</p>') + "</section>"
       + '<button class="btn primary" data-act="form" data-kind="pago">Registrar un pago</button>'
-      + '<button class="btn ghost" data-act="form" data-kind="pago" data-client="' + esc(L.HOUSE) + '">Abono de Hogar al negocio</button>'
       + "</section>";
   }
 
