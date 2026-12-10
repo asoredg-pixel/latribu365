@@ -248,6 +248,25 @@ body:has(.fire-gate) {
   display: block;
   flex: 0 0 auto;
 }
+.invoice-ico {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #e8f1ff;
+  color: #1d4e89;
+}
+.invoice-ico.quote {
+  background: #e8f1ff;
+  color: #1d4e89;
+}
+.invoice-ico svg {
+  width: 26px;
+  height: 26px;
+}
 .invoice-gen:active { transform: scale(.98); }
 
 .split { height: 14px; background: #efe6d6; border-radius: 999px; overflow: hidden; display: flex; }

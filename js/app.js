@@ -883,7 +883,7 @@
     canvas.width = 1080;
     var rowH = 86;
     var bodyH = Math.max(rowH, rows.length * rowH);
-    canvas.height = Math.max(1580, 640 + bodyH + 460);
+    canvas.height = Math.max(1680, 700 + bodyH + 520);
     var g = canvas.getContext("2d");
     var W = canvas.width;
     var H = canvas.height;
@@ -1116,6 +1116,24 @@
         g.fillText(money(r.total), tableX + tableW - 120, ry + 44);
       });
 
+      function wrapCenterLines(text, maxWidth, font) {
+        g.font = font;
+        var words = String(text || "").split(/\s+/);
+        var lines = [];
+        var cur = "";
+        for (var wi = 0; wi < words.length; wi++) {
+          var next = cur ? cur + " " + words[wi] : words[wi];
+          if (cur && g.measureText(next).width > maxWidth) {
+            lines.push(cur);
+            cur = words[wi];
+          } else {
+            cur = next;
+          }
+        }
+        if (cur) lines.push(cur);
+        return lines;
+      }
+
       var footY = tableY + headH + bodyH + 56;
       if (isQuote) {
         g.font = "600 30px Segoe UI, system-ui, sans-serif";
@@ -1139,14 +1157,16 @@
         g.fillStyle = green;
         g.font = "700 40px Segoe UI, system-ui, sans-serif";
         g.fillText(money(st.sold), qBoxX + 22, footY + 72);
-        footY += qBoxH + 56;
+        footY += qBoxH + 48;
         g.textAlign = "center";
+        var quotePhrase = "No vendemos cosas, impulsamos propósitos. Gracias por permitirnos aportar valor a tu vida.";
+        var quoteFont = "600 26px Segoe UI, system-ui, sans-serif";
+        var quoteLines = wrapCenterLines(quotePhrase, w - 140, quoteFont);
         g.fillStyle = greenDark;
-        g.font = "600 28px Segoe UI, system-ui, sans-serif";
-        g.fillText("Cotización de referencia", W / 2, footY);
-        g.fillStyle = mute;
-        g.font = "500 24px Segoe UI, system-ui, sans-serif";
-        g.fillText("Precios sujetos a disponibilidad.", W / 2, footY + 36);
+        g.font = quoteFont;
+        for (var ql = 0; ql < quoteLines.length; ql++) {
+          g.fillText(quoteLines[ql], W / 2, footY + ql * 34);
+        }
       } else {
         g.font = "600 30px Segoe UI, system-ui, sans-serif";
         g.fillStyle = mute;
@@ -1187,7 +1207,8 @@
         g.fillText("Nos alegra un montón ser parte de tu día.", W / 2, footY + 36);
       }
 
-      var payY = footY + 78;
+      // Pie de página: Nequi + nombre (cobro y cotización)
+      var payY = y0 + h - 108;
       var nequiSize = 42;
       var phone = "3133566915";
       g.font = "700 28px Segoe UI, system-ui, sans-serif";
@@ -1600,6 +1621,7 @@
       withdraw: '<path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
       swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
+      quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -2701,8 +2723,8 @@
         + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
         + "<span>Generar Cobro</span></button>"
       : "";
-    var cotizarBtn = '<button type="button" class="invoice-gen" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
-      + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
+    var cotizarBtn = '<button type="button" class="invoice-gen quote" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
+      + '<span class="invoice-ico quote" aria-hidden="true">' + icon("quote") + "</span>"
       + "<span>Cotizar</span></button>";
     var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / Pagos</summary><div class="fold-body">'
       + "<h3>Ventas</h3>" + (sales || '<p class="help">Sin ventas.</p>')
