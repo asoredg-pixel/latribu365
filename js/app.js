@@ -2742,10 +2742,10 @@
     var shownSales = salesPool.slice(0, salesLimit);
     var shownPays = paysPool.slice(0, paysLimit);
     var salesHtml = shownSales.map(function (x) {
-      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
+      return '<button type="button" class="kv kv-btn" data-act="open-move" data-bucket="sales" data-id="' + esc(x.id) + '"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + '</span><strong>' + money(x.total) + "</strong></button>";
     }).join("") || '<p class="help">' + (rangeOn ? "Sin ventas en ese rango." : "Sin ventas.") + "</p>";
     var paysHtml = shownPays.map(function (x) {
-      return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(L.cashLabel(x.method)) + "</span><strong>" + money(x.amount) + "</strong></div>";
+      return '<button type="button" class="kv kv-btn" data-act="open-move" data-bucket="payments" data-id="' + esc(x.id) + '"><span>' + esc(L.formatDay(x.date)) + " · " + esc(L.cashLabel(x.method)) + '</span><strong>' + money(x.amount) + "</strong></button>";
     }).join("") || '<p class="help">' + (rangeOn ? "Sin pagos en ese rango." : "Sin pagos.") + "</p>";
     var salesMore = salesPool.length > salesLimit
       ? '<button type="button" class="btn ghost tiny" data-act="client-moves-more" data-which="sales">Cargar más</button>'
@@ -2791,6 +2791,7 @@
     var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / Pagos</summary><div class="fold-body">'
       + (rangeOn ? '<p class="help">Mostrando del ' + esc(L.formatDay(moves.from || "")) + " al " + esc(L.formatDay(moves.to || "")) + ".</p>" : "")
       + dateTools
+      + '<p class="help">Toca una venta o un pago para verlo y ajustarlo.</p>'
       + "<h3>Ventas</h3>" + salesHtml + salesMore
       + "<h3>Pagos</h3>" + paysHtml + paysMore
       + '<div class="kv client-balance-foot"><span>Saldo pendiente</span><strong class="' + (L.num(c.balance) > 0.5 ? "out" : "") + '">' + money(c.balance) + "</strong></div>"
