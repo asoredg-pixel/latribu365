@@ -1027,19 +1027,14 @@
     });
   }
   function buyDateScanRow() {
-    var scanName = draft.invoiceScanName
-      ? '<p class="help buy-scan-name">Archivo: ' + esc(draft.invoiceScanName) + "</p>"
-      : "";
     return '<div class="buy-top-row">'
       + '<label class="field buy-date"><span>Fecha</span><input class="input" data-field="date" type="date" value="' + esc(draft.date || "") + '"></label>'
-      + '<label class="buy-scan" title="Adjuntar factura (PDF, imagen o cámara)">'
+      + '<label class="field buy-doc"><span>No. factura</span><input class="input" data-field="document" value="' + esc(draft.document || "") + '" placeholder="WN…"></label>'
+      + '<label class="buy-scan" title="Adjuntar factura (PDF, imagen o cámara)" aria-label="Adjuntar factura">'
       + '<input type="file" accept="image/*,application/pdf" data-invoice="pick">'
       + '<span class="buy-scan-ico" aria-hidden="true">' + icon("attach") + "</span>"
-      + "<span>Factura</span>"
       + "</label>"
-      + "</div>"
-      + '<p class="help">Adjunta el PDF o una foto de la factura para prediligenciar productos y valores.</p>'
-      + scanName;
+      + "</div>";
   }
   function buyLineCard(line, idx) {
     var amountShown = line.amount ? formatThousands(parseMoney(line.amount)) : "";
@@ -1051,10 +1046,11 @@
     var trash = canRemove
       ? '<button type="button" class="buy-trash" data-act="buy-line-remove" data-line="' + idx + '" aria-label="Quitar producto">' + icon("trash") + "</button>"
       : "";
-    var head = '<div class="buy-line-head">' + linePhoto(line.product) + pick + trash + "</div>";
-    var details = '<div class="sale-line-grid buy-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
-      + '<label class="field"><span>Valor de compra</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0"></span></label></div>';
-    return '<article class="card sale-line buy-line" data-buy-card="' + idx + '">' + head + details + "</article>";
+    var qty = '<div class="qty-stepper buy-qty" aria-label="Cantidad"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '" aria-label="Cantidad"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div>';
+    var price = '<span class="money-field buy-amount"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0" aria-label="Valor de compra"></span>';
+    return '<article class="card sale-line buy-line" data-buy-card="' + idx + '">'
+      + '<div class="buy-line-row">' + linePhoto(line.product) + pick + qty + price + trash + "</div>"
+      + "</article>";
   }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
@@ -3684,19 +3680,11 @@
         var linesBuy = buyLines();
         for (var bi = 0; bi < linesBuy.length; bi++) syncBuyLine(linesBuy[bi]);
         var buySum = buyTotals();
-        var shipInfo = amwayShippingFor(currentCountry().id);
-        var shipHint = shipInfo && shipInfo.hint
-          ? '<p class="help">' + esc(shipInfo.hint) + "</p>"
-          : '<p class="help">Aún no hay tarifa de envío Amway cargada para este país. Si te cobraron flete, márcalo y escribe el valor de la factura.</p>';
-        var shipBlock = '<span class="field"><span>¿Esta factura tiene cargo de envío Amway?</span></span>'
+        var shipBlock = '<span class="field"><span>¿Cargo de envío Amway?</span></span>'
           + choices("shipApply", ["No", "Sí"])
-          + (buySum.shipOn
-            ? moneyField("Valor del envío", "shipAmount") + shipHint
-            : shipHint);
+          + (buySum.shipOn ? moneyField("Valor del envío", "shipAmount") : "");
         var buyCards = linesBuy.map(function (line, idx) { return buyLineCard(line, idx); }).join("");
         body = buyDateScanRow()
-          + field("No. de factura", "document", "text", "WN…")
-          + '<p class="help">Varios productos en la misma factura. Valor = lo pagado en esa línea.</p>'
           + buyCards
           + '<button type="button" class="btn ghost" data-act="buy-line-add">Agregar producto</button>'
           + shipBlock
@@ -3706,7 +3694,6 @@
           + '<div class="kv"><span>Productos</span><strong>' + money(buySum.products) + "</strong></div>"
           + (buySum.shipOn ? '<div class="kv"><span>Envío</span><strong>' + money(buySum.ship) + "</strong></div>" : "")
           + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
-          + '<p class="help">Los productos entran a stock. El envío queda como gasto de la tienda (no suma inventario).</p>'
           + "</div>";
       }
     } else if (kind === "consumo") {
