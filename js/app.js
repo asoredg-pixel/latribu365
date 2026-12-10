@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -731,9 +731,12 @@
     return line;
   }
   function saleLines() {
-    if (!draft || draft.kind !== "venta") return [];
+    if (!draft || (draft.kind !== "venta" && draft.kind !== "cotizar")) return [];
     draft.saleLines = draft.saleLines || [createSaleLine()];
     return draft.saleLines;
+  }
+  function isQuoteDraft() {
+    return !!(draft && draft.kind === "cotizar");
   }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
@@ -770,6 +773,10 @@
     if (!(unit > 0) && priceEmpty) unit = unitCharge(prod, draft && draft.client);
     if (unit > 0 && priceEmpty) line.unitPrice = String(Math.round(unit));
     line.total = unit > 0 ? String(Math.round(unit * qty)) : "0";
+    if (isQuoteDraft()) {
+      line.qty = String(qty);
+      return;
+    }
     var left = lineStockRemaining(line.product, lineIndex);
     if (left < qty) {
       qty = Math.max(1, left);
@@ -795,6 +802,7 @@
     return shot(prod.code, letter, false, prod.photo);
   }
   function saleLineCard(line, idx) {
+    var quoting = isQuoteDraft();
     var prod = findProduct(line.product);
     var left = line.product ? lineStockRemaining(line.product, idx) : 0;
     var priceShown = line.unitPrice ? formatThousands(parseMoney(line.unitPrice)) : "";
@@ -806,9 +814,16 @@
     var head = canRemove
       ? '<div class="sale-line-head"><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
       : "";
-    var details = '<div class="sale-line-meta">' + linePhoto(line.product) + "<small>Stock disponible: " + trimNum(left) + (prod && prod.suggestedPrice ? " · Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) : "") + "</small></div>"
+    var metaBits = [];
+    if (!quoting) metaBits.push("Stock disponible: " + trimNum(left));
+    if (prod && prod.suggestedPrice) {
+      if (!quoting) metaBits.push("Te sale " + money(entrepreneurPrice(prod.suggestedPrice)));
+      metaBits.push("Público " + money(prod.suggestedPrice));
+    }
+    var priceLabel = quoting ? "Precio venta al público" : "Precio venta";
+    var details = '<div class="sale-line-meta">' + linePhoto(line.product) + (metaBits.length ? "<small>" + esc(metaBits.join(" · ")) + "</small>" : "") + "</div>"
       + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-sale-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="sale-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
-      + '<label class="field"><span>Precio venta</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
+      + '<label class="field"><span>' + esc(priceLabel) + '</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-sale-line="' + idx + '" data-line-field="unitPrice" inputmode="numeric" value="' + esc(priceShown) + '" placeholder="0"></span></label></div>'
       + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div>";
     return '<article class="card sale-line" data-sale-card="' + idx + '">' + head + pick + details + "</article>";
   }
@@ -857,8 +872,12 @@
     });
     return { rows: list, sold: sold, paid: paid, due: Math.max(0, sold - paid) };
   }
-  function drawStatementImage(clientName) {
-    var st = statementRows(clientName);
+  function drawStatementImage(clientName, custom) {
+    var isQuote = !!(custom && custom.kind === "quote");
+    var st = isQuote
+      ? { rows: custom.rows || [], sold: L.num(custom.total), paid: 0, due: L.num(custom.total) }
+      : statementRows(clientName);
+    var ticketTitle = isQuote ? "Cotización" : "Estado de cuenta";
     var rows = st.rows.slice(-10);
     var canvas = document.createElement("canvas");
     canvas.width = 1080;
@@ -1007,7 +1026,7 @@
     g.fillStyle = greenDark;
     g.font = "700 52px Segoe UI, system-ui, sans-serif";
     g.textAlign = "center";
-    g.fillText("Estado de cuenta", W / 2, y0 + 132);
+    g.fillText(ticketTitle, W / 2, y0 + 132);
     g.textAlign = "left";
 
     // Datos cliente
@@ -1098,45 +1117,75 @@
       });
 
       var footY = tableY + headH + bodyH + 56;
-      // Totales
-      g.font = "600 30px Segoe UI, system-ui, sans-serif";
-      g.fillStyle = mute;
-      g.fillText("Total compra", tableX + 8, footY);
-      g.fillStyle = ink;
-      g.fillText(money(st.sold), tableX + tableW - 8 - g.measureText(money(st.sold)).width, footY);
-      footY += 42;
-      g.fillStyle = mute;
-      g.fillText("Abonos", tableX + 8, footY);
-      g.fillStyle = ink;
-      var abonoTxt = "− " + money(st.paid);
-      g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
+      if (isQuote) {
+        g.font = "600 30px Segoe UI, system-ui, sans-serif";
+        g.fillStyle = mute;
+        g.fillText("Total cotización", tableX + 8, footY);
+        g.fillStyle = ink;
+        g.fillText(money(st.sold), tableX + tableW - 8 - g.measureText(money(st.sold)).width, footY);
+        footY += 28;
+        var qBoxW = 360;
+        var qBoxH = 92;
+        var qBoxX = tableX + tableW - qBoxW;
+        roundRect(qBoxX, footY, qBoxW, qBoxH, 18);
+        g.fillStyle = "#fff";
+        g.fill();
+        g.strokeStyle = limeDeep;
+        g.lineWidth = 3;
+        g.stroke();
+        g.fillStyle = mute;
+        g.font = "600 24px Segoe UI, system-ui, sans-serif";
+        g.fillText("Total", qBoxX + 22, footY + 34);
+        g.fillStyle = green;
+        g.font = "700 40px Segoe UI, system-ui, sans-serif";
+        g.fillText(money(st.sold), qBoxX + 22, footY + 72);
+        footY += qBoxH + 56;
+        g.textAlign = "center";
+        g.fillStyle = greenDark;
+        g.font = "600 28px Segoe UI, system-ui, sans-serif";
+        g.fillText("Cotización de referencia", W / 2, footY);
+        g.fillStyle = mute;
+        g.font = "500 24px Segoe UI, system-ui, sans-serif";
+        g.fillText("Precios sujetos a disponibilidad.", W / 2, footY + 36);
+      } else {
+        g.font = "600 30px Segoe UI, system-ui, sans-serif";
+        g.fillStyle = mute;
+        g.fillText("Total compra", tableX + 8, footY);
+        g.fillStyle = ink;
+        g.fillText(money(st.sold), tableX + tableW - 8 - g.measureText(money(st.sold)).width, footY);
+        footY += 42;
+        g.fillStyle = mute;
+        g.fillText("Abonos", tableX + 8, footY);
+        g.fillStyle = ink;
+        var abonoTxt = "− " + money(st.paid);
+        g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
 
-      footY += 28;
-      var boxW = 360;
-      var boxH = 92;
-      var boxX = tableX + tableW - boxW;
-      roundRect(boxX, footY, boxW, boxH, 18);
-      g.fillStyle = "#fff";
-      g.fill();
-      g.strokeStyle = limeDeep;
-      g.lineWidth = 3;
-      g.stroke();
-      g.fillStyle = mute;
-      g.font = "600 24px Segoe UI, system-ui, sans-serif";
-      g.fillText("Saldo pendiente", boxX + 22, footY + 34);
-      g.fillStyle = green;
-      g.font = "700 40px Segoe UI, system-ui, sans-serif";
-      g.fillText(money(st.due), boxX + 22, footY + 72);
+        footY += 28;
+        var boxW = 360;
+        var boxH = 92;
+        var boxX = tableX + tableW - boxW;
+        roundRect(boxX, footY, boxW, boxH, 18);
+        g.fillStyle = "#fff";
+        g.fill();
+        g.strokeStyle = limeDeep;
+        g.lineWidth = 3;
+        g.stroke();
+        g.fillStyle = mute;
+        g.font = "600 24px Segoe UI, system-ui, sans-serif";
+        g.fillText("Saldo pendiente", boxX + 22, footY + 34);
+        g.fillStyle = green;
+        g.font = "700 40px Segoe UI, system-ui, sans-serif";
+        g.fillText(money(st.due), boxX + 22, footY + 72);
 
-      // Agradecimiento + Nequi
-      footY += boxH + 56;
-      g.textAlign = "center";
-      g.fillStyle = greenDark;
-      g.font = "600 28px Segoe UI, system-ui, sans-serif";
-      g.fillText("¡Gracias por tu compra!", W / 2, footY);
-      g.fillStyle = mute;
-      g.font = "500 24px Segoe UI, system-ui, sans-serif";
-      g.fillText("Nos alegra un montón ser parte de tu día.", W / 2, footY + 36);
+        footY += boxH + 56;
+        g.textAlign = "center";
+        g.fillStyle = greenDark;
+        g.font = "600 28px Segoe UI, system-ui, sans-serif";
+        g.fillText("¡Gracias por tu compra!", W / 2, footY);
+        g.fillStyle = mute;
+        g.font = "500 24px Segoe UI, system-ui, sans-serif";
+        g.fillText("Nos alegra un montón ser parte de tu día.", W / 2, footY + 36);
+      }
 
       var payY = footY + 78;
       var nequiSize = 42;
@@ -1178,8 +1227,9 @@
     if (!clientName) return;
     toast("Generando estado de cuenta…");
     drawStatementImage(clientName).then(function (pack) {
-      var text = "Hola " + clientName + ", te comparto tu estado de cuenta. Saldo pendiente: " + money(pack.due) + ".";
+      var text = "Hola " + clientLabel(clientName) + ", te comparto tu estado de cuenta. Saldo pendiente: " + money(pack.due) + ".";
       statementPreview = {
+        kind: "statement",
         client: clientName,
         dataUrl: pack.dataUrl,
         blob: pack.blob,
@@ -1189,9 +1239,54 @@
       toast("Imagen generada. Revísala y luego comparte.");
     });
   }
+  function quoteRowsFromDraft() {
+    var lines = saleLines().filter(function (line) { return line.product && parseMoney(line.total) > 0; });
+    return lines.map(function (line) {
+      var prod = findProduct(line.product) || {};
+      var src = "";
+      if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
+      else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
+      return {
+        product: line.product,
+        qty: parseMoney(line.qty) || 1,
+        unit: parseMoney(line.unitPrice),
+        total: parseMoney(line.total),
+        date: L.todayISO(),
+        imgSrc: src,
+      };
+    });
+  }
+  function shareQuote() {
+    if (!isQuoteDraft() || !draft.client) return;
+    var lines = saleLines();
+    for (var i = 0; i < lines.length; i++) syncSaleLine(lines[i], i);
+    var rows = quoteRowsFromDraft();
+    if (!rows.length) {
+      toast("Elige al menos un producto con precio.");
+      return;
+    }
+    var total = 0;
+    rows.forEach(function (r) { total += L.num(r.total); });
+    toast("Generando cotización…");
+    drawStatementImage(draft.client, { kind: "quote", rows: rows, total: total }).then(function (pack) {
+      var text = "Hola " + clientLabel(draft.client) + ", te comparto esta cotización. Total: " + money(total) + ".";
+      statementPreview = {
+        kind: "quote",
+        client: draft.client,
+        dataUrl: pack.dataUrl,
+        blob: pack.blob,
+        text: text,
+      };
+      render();
+      toast("Cotización lista. Revísala y luego comparte.");
+    });
+  }
   function statementPreviewHtml() {
     if (!statementPreview) return "";
-    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><div class="statement-head"><h3>Estado de cuenta · ' + esc(clientLabel(statementPreview.client)) + '</h3><div class="statement-tools"><button type="button" class="statement-share-ico" data-act="statement-share" aria-label="Compartir">' + icon("share") + '</button><button type="button" class="statement-close-x" data-act="statement-close" aria-label="Cerrar">' + icon("x") + '</button></div></div><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="Estado de cuenta"></div></div>';
+    var isQuote = statementPreview.kind === "quote";
+    var title = (isQuote ? "Cotización" : "Estado de cuenta") + " · " + clientLabel(statementPreview.client);
+    var alt = isQuote ? "Cotización" : "Estado de cuenta";
+    return '<div class="modal-back"><div class="modal statement-modal" role="dialog"><div class="statement-head"><h3>' + esc(title) + '</h3><div class="statement-tools"><button type="button" class="statement-share-ico" data-act="statement-share" aria-label="Compartir">' + icon("share") + '</button><button type="button" class="statement-close-x" data-act="statement-close" aria-label="Cerrar">' + icon("x") + '</button></div></div><img class="statement-img" src="' + esc(statementPreview.dataUrl) + '" alt="' + esc(alt) + '"></div></div>';
   }
   function back() {
     ui.error = "";
@@ -1847,6 +1942,7 @@
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
       client: r.client || "Cliente",
+      quote: "Cotizar",
       inventory: "Stock",
       money: "Balance",
       agenda: "Fidelización",
@@ -2600,18 +2696,44 @@
       + '<label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label>'
       + '<button class="btn ghost" data-act="save-client">Guardar datos</button>'
       + "</div></details>";
-    var invoiceBtn = L.num(c.balance) > 0
-      ? '<button type="button" class="invoice-gen" data-act="share-statement" data-client="' + esc(name) + '" aria-label="Generar factura">'
+    var cobroBtn = L.num(c.balance) > 0
+      ? '<button type="button" class="invoice-gen" data-act="share-statement" data-client="' + esc(name) + '" aria-label="Generar cobro">'
         + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
-        + "<span>Generar factura</span></button>"
+        + "<span>Generar Cobro</span></button>"
       : "";
-    var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / PAGOS / cobros</summary><div class="fold-body">'
-      + invoiceBtn
+    var cotizarBtn = '<button type="button" class="invoice-gen" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
+      + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
+      + "<span>Cotizar</span></button>";
+    var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / Pagos</summary><div class="fold-body">'
       + "<h3>Ventas</h3>" + (sales || '<p class="help">Sin ventas.</p>')
       + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>')
       + "</div></details>";
+    var cobrar = '<details class="fold card" data-fold="cobrar"' + (open.cobrar ? " open" : "") + '><summary>Cobrar / Cotizar</summary><div class="fold-body">'
+      + '<div class="invoice-actions">' + cobroBtn + cotizarBtn + "</div>"
+      + (L.num(c.balance) > 0
+        ? '<p class="help">Generar Cobro arma la imagen del saldo pendiente. Cotizar arma una propuesta de productos sin registrar venta.</p>'
+        : '<p class="help">Cotizar arma una propuesta de productos con precio al público, sin registrar venta.</p>')
+      + "</div></details>";
     return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + "</p><h2>" + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article>"
-      + datos + movimientos + removeClient + "</section>";
+      + datos + movimientos + cobrar + removeClient + "</section>";
+  }
+
+  function viewQuote() {
+    if (!isQuoteDraft()) {
+      return '<section class="screen plain"><p class="help">No hay cotización en curso.</p></section>';
+    }
+    var lines = saleLines();
+    for (var i = 0; i < lines.length; i++) syncSaleLine(lines[i], i);
+    var total = 0;
+    for (var t = 0; t < lines.length; t++) total += parseMoney(lines[t].total);
+    var cards = lines.map(function (line, idx) { return saleLineCard(line, idx); }).join("");
+    return '<section class="screen plain">'
+      + '<p class="help">Cotización para <strong>' + esc(clientLabel(draft.client)) + "</strong>. Elige productos, ajusta precio al público y cantidad.</p>"
+      + cards
+      + '<button type="button" class="btn ghost" data-act="sale-line-add">Agregar producto</button>'
+      + '<div class="preview"><div class="kv"><span>Total cotización</span><strong>' + money(total) + "</strong></div></div>"
+      + '<button type="button" class="btn primary" data-act="quote-generate">Generar cotización</button>'
+      + "</section>";
   }
 
   function dateFromISO(iso) {
@@ -3235,6 +3357,7 @@
       var s = snap();
       var selling = draft && (draft.kind === "venta" || draft.kind === "consumo");
       var buying = draft && draft.kind === "compra";
+      var quoting = isQuoteDraft();
       var list = sortBySold(s.items).filter(function (it) {
         if (selling && productPick) {
           var left = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
@@ -3247,20 +3370,26 @@
       rows = list.map(function (it) {
         var prod = findProduct(it.name) || {};
         var leftQty = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
-        var stockBit = buying
-          ? (it.status === "Sin compras" ? "Sin stock aún" : trimNum(it.stock) + " en bodega")
-          : trimNum(leftQty) + " disponibles";
+        var stockBit = quoting
+          ? (prod.suggestedPrice ? "Público " + money(prod.suggestedPrice) : "Sin precio público")
+          : (buying
+            ? (it.status === "Sin compras" ? "Sin stock aún" : trimNum(it.stock) + " en bodega")
+            : trimNum(leftQty) + " disponibles");
         var priceBit = "";
-        if (prod.suggestedPrice) priceBit = "Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice);
-        var detail = [prod.code, it.category, stockBit, priceBit].filter(Boolean).join(" · ");
+        if (!quoting && prod.suggestedPrice) priceBit = "Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice);
+        var detail = quoting
+          ? [prod.code, it.category, stockBit].filter(Boolean).join(" · ")
+          : [prod.code, it.category, stockBit, priceBit].filter(Boolean).join(" · ");
         var letter = String(it.name || "?").trim().charAt(0).toUpperCase();
-        var tag = it.status === "Agotado" || it.status === "Por acabarse" ? pill(it.status) : "";
+        var tag = !quoting && (it.status === "Agotado" || it.status === "Por acabarse") ? pill(it.status) : "";
         return '<button type="button" class="row person" data-act="pick" data-value="' + esc(it.name) + '">' + shot(prod.code, letter, false, prod.photo) + '<span><span class="t">' + esc(it.name) + '</span><span class="d">' + esc(detail) + "</span></span>" + tag + "</button>";
       }).join("");
       if (!list.length) {
         rows = selling
           ? '<p class="help">No hay productos con stock. Registra una compra primero.</p>'
           : '<p class="help">Todavía no hay productos creados. Créalo en Productos y después elígelo aquí.</p>';
+      } else if (quoting) {
+        rows = '<p class="help">Elige productos para la cotización. Puedes ajustar el precio al público.</p>' + rows;
       } else if (selling) {
         rows = '<p class="help">Solo con stock, primero los más vendidos.</p>' + rows;
       } else if (buying) {
@@ -3353,6 +3482,7 @@
     if (r.name === "product") return viewProduct();
     if (r.name === "clients") return viewClients();
     if (r.name === "client") return viewClient();
+    if (r.name === "quote") return viewQuote();
     if (r.name === "agenda") return viewAgenda();
     if (r.name === "day") return viewDay();
     if (r.name === "lead") return viewLead();
@@ -4813,20 +4943,20 @@
       return;
     }
     if (act === "sale-line-add") {
-      if (!draft || draft.kind !== "venta") return;
+      if (!draft || (draft.kind !== "venta" && draft.kind !== "cotizar")) return;
       saleLines().push(createSaleLine());
       render();
       return;
     }
     if (act === "sale-qty") {
-      if (!draft || draft.kind !== "venta") return;
+      if (!draft || (draft.kind !== "venta" && draft.kind !== "cotizar")) return;
       var idxQty = Number(t.dataset.line);
       var dirQty = Number(t.dataset.dir) || 0;
       var linesQty = saleLines();
       var lineQty = linesQty[idxQty];
       if (!lineQty) return;
       var nextQty = Math.max(1, (parseMoney(lineQty.qty) || 1) + dirQty);
-      if (lineQty.product) {
+      if (!isQuoteDraft() && lineQty.product) {
         var leftQty = lineStockRemaining(lineQty.product, idxQty);
         if (nextQty > leftQty) {
           nextQty = Math.max(1, leftQty);
@@ -4839,11 +4969,11 @@
       return;
     }
     if (act === "sale-line-remove") {
-      if (!draft || draft.kind !== "venta") return;
+      if (!draft || (draft.kind !== "venta" && draft.kind !== "cotizar")) return;
       var idxDrop = Number(t.dataset.line);
       var linesDrop = saleLines();
       if (linesDrop.length <= 1) {
-        toast("La venta debe tener al menos un producto.");
+        toast(isQuoteDraft() ? "La cotización debe tener al menos un producto." : "La venta debe tener al menos un producto.");
         return;
       }
       linesDrop.splice(idxDrop, 1);
@@ -4980,13 +5110,26 @@
       return;
     }
     if (act === "client") {
-      ui.clientOpen = { datos: false, ventas: false };
+      ui.clientOpen = { datos: false, ventas: false, cobrar: false };
       push({ name: "client", client: t.dataset.name });
       return;
     }
     if (act === "open-move") { push({ name: "move", bucket: t.dataset.bucket, id: t.dataset.id }); return; }
     if (act === "share-statement") {
       shareStatement(t.dataset.client);
+      return;
+    }
+    if (act === "quote-start") {
+      var quoteClient = t.dataset.client || "";
+      if (!quoteClient) return;
+      ui.q = "";
+      ui.fabOpen = false;
+      draft = { kind: "cotizar", client: quoteClient, saleLines: [createSaleLine()] };
+      push({ name: "quote", client: quoteClient });
+      return;
+    }
+    if (act === "quote-generate") {
+      shareQuote();
       return;
     }
     if (act === "statement-close") {
@@ -4998,7 +5141,8 @@
       if (!statementPreview) return;
       var aS = document.createElement("a");
       aS.href = statementPreview.dataUrl;
-      aS.download = "estado-cuenta-" + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png";
+      var dlPrefix = statementPreview.kind === "quote" ? "cotizacion-" : "estado-cuenta-";
+      aS.download = dlPrefix + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png";
       aS.click();
       return;
     }
@@ -5012,11 +5156,13 @@
     if (act === "statement-share") {
       if (!statementPreview) return;
       var fileS = null;
+      var sharePrefix = statementPreview.kind === "quote" ? "cotizacion-" : "estado-cuenta-";
+      var shareTitle = statementPreview.kind === "quote" ? "Cotización" : "Estado de cuenta";
       try {
-        if (statementPreview.blob) fileS = new File([statementPreview.blob], "estado-cuenta-" + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
+        if (statementPreview.blob) fileS = new File([statementPreview.blob], sharePrefix + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
       } catch (e) {}
       if (fileS && navigator.share && navigator.canShare && navigator.canShare({ files: [fileS] })) {
-        navigator.share({ title: "Estado de cuenta", text: statementPreview.text, files: [fileS] }).catch(function () {});
+        navigator.share({ title: shareTitle, text: statementPreview.text, files: [fileS] }).catch(function () {});
         return;
       }
       toast("Tu celular no permite compartir imagen desde aquí.");
@@ -5441,16 +5587,17 @@
   function applyPick(value) {
     var which = route().which;
     var linePick = /^lineProduct:(\d+)$/.exec(String(which || ""));
-    if (linePick && draft && draft.kind === "venta") {
+    if (linePick && draft && (draft.kind === "venta" || draft.kind === "cotizar")) {
       var idx = Number(linePick[1]);
       var lines = saleLines();
       var line = lines[idx];
       if (!line) return;
-      if (lineStockRemaining(value, idx) <= 0) {
+      if (draft.kind === "venta" && lineStockRemaining(value, idx) <= 0) {
         toast("Sin stock. Primero registra una compra.");
         return;
       }
       line.product = value;
+      line.unitPrice = "";
       syncSaleLine(line, idx);
       ui.q = "";
       back();
@@ -5501,7 +5648,7 @@
         draft = hold;
       }
     }
-    if (draft && draft.kind === "venta" && e.target.dataset.saleLine != null) {
+    if (draft && (draft.kind === "venta" || draft.kind === "cotizar") && e.target.dataset.saleLine != null) {
       var idx = Number(e.target.dataset.saleLine);
       var lines = saleLines();
       if (lines[idx]) {
@@ -5524,8 +5671,14 @@
         if (totalEl) totalEl.textContent = money(parseMoney(lines[idx].total));
         var previewSale = document.querySelector(".preview");
         if (previewSale) {
-          var sums = saleTotals();
-          previewSale.innerHTML = '<div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>';
+          if (isQuoteDraft()) {
+            var quoteTotal = 0;
+            for (var qi = 0; qi < lines.length; qi++) quoteTotal += parseMoney(lines[qi].total);
+            previewSale.innerHTML = '<div class="kv"><span>Total cotización</span><strong>' + money(quoteTotal) + "</strong></div>";
+          } else {
+            var sums = saleTotals();
+            previewSale.innerHTML = '<div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>';
+          }
         }
       }
     }
@@ -5539,7 +5692,7 @@
   app.addEventListener("toggle", function (e) {
     var el = e.target;
     if (!el || !el.matches || !el.matches("details.fold[data-fold]")) return;
-    if (!ui.clientOpen) ui.clientOpen = { datos: false, ventas: false };
+    if (!ui.clientOpen) ui.clientOpen = { datos: false, ventas: false, cobrar: false };
     ui.clientOpen[el.dataset.fold] = !!el.open;
   }, true);
   app.addEventListener("input", function (e) {

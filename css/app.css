@@ -217,11 +217,17 @@ body:has(.fire-gate) {
 }
 .fold-body h3:first-child { margin-top: 0; }
 .fold-body .btn { margin-top: 6px; }
+.invoice-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+}
 .invoice-gen {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 8px 12px 8px 8px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -232,6 +238,8 @@ body:has(.fire-gate) {
   font-size: .92rem;
   cursor: pointer;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
+  width: 100%;
+  text-align: left;
 }
 .invoice-gen img {
   width: 44px;
