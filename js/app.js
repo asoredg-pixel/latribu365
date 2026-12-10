@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, cobros: false, ventas: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -864,7 +864,7 @@
     canvas.width = 1080;
     var rowH = 86;
     var bodyH = Math.max(rowH, rows.length * rowH);
-    canvas.height = Math.max(1320, 520 + bodyH + 360);
+    canvas.height = Math.max(1580, 640 + bodyH + 460);
     var g = canvas.getContext("2d");
     var W = canvas.width;
     var H = canvas.height;
@@ -1058,7 +1058,8 @@
         img.src = src;
       });
     }
-    return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); })).then(function (imgs) {
+    return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); }).concat([loadImg("img/banks/nequi.png?v=95")])).then(function (imgs) {
+      var nequiImg = imgs.pop();
       var y = tableY + headH + 18;
       if (!rows.length) {
         g.fillStyle = mute;
@@ -1126,6 +1127,45 @@
       g.fillStyle = green;
       g.font = "700 40px Segoe UI, system-ui, sans-serif";
       g.fillText(money(st.due), boxX + 22, footY + 72);
+
+      // Agradecimiento + Nequi
+      footY += boxH + 56;
+      g.textAlign = "center";
+      g.fillStyle = greenDark;
+      g.font = "600 28px Segoe UI, system-ui, sans-serif";
+      g.fillText("¡Gracias por tu compra!", W / 2, footY);
+      g.fillStyle = mute;
+      g.font = "500 24px Segoe UI, system-ui, sans-serif";
+      g.fillText("Nos alegra un montón ser parte de tu día.", W / 2, footY + 36);
+
+      var payY = footY + 78;
+      var nequiSize = 42;
+      var phone = "3133566915";
+      g.font = "700 28px Segoe UI, system-ui, sans-serif";
+      var phoneW = g.measureText(phone).width;
+      var payW = nequiSize + 14 + phoneW;
+      var payX = (W - payW) / 2;
+      if (nequiImg) {
+        g.drawImage(nequiImg, payX, payY - 8, nequiSize, nequiSize);
+      } else {
+        g.fillStyle = "#200020";
+        roundRect(payX, payY - 8, nequiSize, nequiSize, 10);
+        g.fill();
+        g.fillStyle = "#da0081";
+        g.font = "700 22px Segoe UI, system-ui, sans-serif";
+        g.textAlign = "left";
+        g.fillText("N", payX + 12, payY + 22);
+        g.textAlign = "center";
+      }
+      g.fillStyle = ink;
+      g.font = "700 28px Segoe UI, system-ui, sans-serif";
+      g.textAlign = "left";
+      g.fillText(phone, payX + nequiSize + 14, payY + 22);
+      g.textAlign = "center";
+      g.fillStyle = mute;
+      g.font = "500 20px Segoe UI, system-ui, sans-serif";
+      g.fillText("Jessica Duarte", W / 2, payY + 48);
+      g.textAlign = "left";
 
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
@@ -2544,7 +2584,6 @@
     var raw = db.clients.filter(function (x) { return x.name === name; })[0];
     var usedClient = db.sales.some(function (s) { return s.client === name; }) || db.payments.some(function (p) { return p.client === name; });
     var removeClient = usedClient ? "" : '<button class="btn danger" data-act="delete-client" data-name="' + esc(name) + '">Quitar de la lista</button>';
-    var msg = L.collectionMessage(c);
     var sales = db.sales.filter(function (x) { return x.client === name; }).map(function (x) {
       return '<div class="kv"><span>' + esc(L.formatDay(x.date)) + " · " + esc(x.product) + "</span><strong>" + money(x.total) + "</strong></div>";
     }).join("");
@@ -2561,17 +2600,18 @@
       + '<label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label>'
       + '<button class="btn ghost" data-act="save-client">Guardar datos</button>'
       + "</div></details>";
-    var cobros = '<details class="fold card" data-fold="cobros"' + (open.cobros ? " open" : "") + '><summary>Cobros</summary><div class="fold-body">'
-      + "<p>" + esc(msg) + "</p>"
-      + '<button class="btn ghost" data-act="copy" data-text="' + esc(msg) + '">Copiar mensaje</button>'
-      + '<button class="btn primary" data-act="share-statement" data-client="' + esc(name) + '">Generar estado de cuenta</button>'
-      + "</div></details>";
-    var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / pagos</summary><div class="fold-body">'
+    var invoiceBtn = L.num(c.balance) > 0
+      ? '<button type="button" class="invoice-gen" data-act="share-statement" data-client="' + esc(name) + '" aria-label="Generar factura">'
+        + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
+        + "<span>Generar factura</span></button>"
+      : "";
+    var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / PAGOS / cobros</summary><div class="fold-body">'
+      + invoiceBtn
       + "<h3>Ventas</h3>" + (sales || '<p class="help">Sin ventas.</p>')
       + "<h3>Pagos</h3>" + (pays || '<p class="help">Sin pagos.</p>')
       + "</div></details>";
     return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + "</p><h2>" + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article>"
-      + datos + cobros + movimientos + removeClient + "</section>";
+      + datos + movimientos + removeClient + "</section>";
   }
 
   function dateFromISO(iso) {
@@ -4932,7 +4972,7 @@
       return;
     }
     if (act === "client") {
-      ui.clientOpen = { datos: false, cobros: false, ventas: false };
+      ui.clientOpen = { datos: false, ventas: false };
       push({ name: "client", client: t.dataset.name });
       return;
     }
@@ -5491,7 +5531,7 @@
   app.addEventListener("toggle", function (e) {
     var el = e.target;
     if (!el || !el.matches || !el.matches("details.fold[data-fold]")) return;
-    if (!ui.clientOpen) ui.clientOpen = { datos: false, cobros: false, ventas: false };
+    if (!ui.clientOpen) ui.clientOpen = { datos: false, ventas: false };
     ui.clientOpen[el.dataset.fold] = !!el.open;
   }, true);
   app.addEventListener("input", function (e) {

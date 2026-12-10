@@ -217,6 +217,30 @@ body:has(.fire-gate) {
 }
 .fold-body h3:first-child { margin-top: 0; }
 .fold-body .btn { margin-top: 6px; }
+.invoice-gen {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: #1a2332;
+  font: inherit;
+  font-weight: 700;
+  font-size: .92rem;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
+}
+.invoice-gen img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+  flex: 0 0 auto;
+}
+.invoice-gen:active { transform: scale(.98); }
 
 .split { height: 14px; background: #efe6d6; border-radius: 999px; overflow: hidden; display: flex; }
 .split i { display: block; height: 100%; background: var(--teal-2); }
