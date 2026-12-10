@@ -240,7 +240,7 @@
       if (!db || !sessionEntered()) return;
       var loy = params.get("loyalty");
       if (loy === "seguimiento" || loy === "recompra") ui.loyaltyFilter = loy;
-      stack = [{ name: "home" }, { name: "agenda" }];
+      stack = [{ name: "history" }, { name: "agenda" }];
       if (history.replaceState) history.replaceState({}, "", location.pathname + location.hash);
     } catch (e) {}
   }
@@ -674,7 +674,7 @@
     ui.error = "";
     if (name === "day") loadDayDraft();
     if (name === "home") {
-      stack = [{ name: "home" }, { name: "history" }];
+      stack = [{ name: "history" }];
     } else {
       stack = [{ name: name }];
     }
@@ -1789,30 +1789,30 @@
     if (!ui.menu) return "";
     var pending = loyaltyPendingCount();
     var items = [
+      ["history", "Balance", "coin", "push"],
       ["clients", "Clientes", "people", "push"],
       ["inventory", "Stock", "shelves", "push"],
       ["catalog", "Productos", "box", "push"],
       ["agenda", "Fidelización", "chat", "push"],
-      ["history", "Balance", "coin", "push"],
       ["settings", "Ajustes", "gear", "push"],
     ];
     var links = items.map(function (it) {
       var badge = it[0] === "agenda" ? countBadge(pending, "drawer-badge") : "";
       return '<button type="button" class="drawer-link" data-act="menu-go" data-how="' + it[3] + '" data-to="' + it[0] + '"><span class="sc-ico">' + icon(it[2]) + "</span><b>" + esc(it[1]) + "</b>" + badge + "</button>";
     }).join("");
-    return '<div class="drawer-back" data-act="menu-close" aria-hidden="true"></div><aside class="drawer" role="dialog" aria-label="Menú de tienda"><div class="drawer-head"><strong>Menú</strong><button type="button" class="icon-btn" data-act="menu-close" aria-label="Cerrar">×</button></div>' + links + "</aside>";
+    return '<div class="drawer-back" data-act="menu-close" aria-hidden="true"></div><aside class="drawer" role="dialog" aria-label="Menú de negocio"><div class="drawer-head"><strong>Menú</strong><button type="button" class="icon-btn" data-act="menu-close" aria-label="Cerrar">×</button></div>' + links + "</aside>";
   }
 
   function header() {
     var r = route();
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
-    if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "register") {
+    if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "history" || r.name === "register") {
       if (r.name === "day" || r.name === "lead") {
         var hello = r.name === "day" ? "Hoy" : "Liderazgo";
         return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
       }
-      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi tienda</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi negocio</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">' + icon("plus") + "</button>"
@@ -1873,7 +1873,7 @@
     var section = sectionName();
     var pending = loyaltyPendingCount();
     var items = [
-      ["home", "Tienda", "shop", "Mi tienda", ""],
+      ["home", "Tienda", "shop", "Mi negocio", ""],
       ["day", "Hoy", "sun", "Hoy", " center"],
       ["lead", "Liderazgo", "people", "Liderazgo", ""],
     ];
@@ -3336,7 +3336,10 @@
 
   function view() {
     var r = route();
-    if (r.name === "home") return viewHome();
+    if (r.name === "home") {
+      stack[stack.length - 1] = { name: "history" };
+      return viewHistory();
+    }
     if (r.name === "register") return viewRegister();
     if (r.name === "money") {
       ui.histMode = "caja";
@@ -4630,18 +4633,18 @@
     ui.q = "";
     ui.bankOpen = false;
     persist();
-    if (wasEdit) stack = [{ name: "home" }, { name: "history" }];
-    else if (kind === "producto") stack = [{ name: "home" }, { name: "catalog" }];
-    else if (kind === "cliente") stack = [{ name: "home" }, { name: "clients" }];
+    if (wasEdit) stack = [{ name: "history" }];
+    else if (kind === "producto") stack = [{ name: "history" }, { name: "catalog" }];
+    else if (kind === "cliente") stack = [{ name: "history" }, { name: "clients" }];
     else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "fuente" || kind === "personal" || wasWalletEdit) {
       ui.histMode = "caja";
-      stack = [{ name: "home" }, { name: "history" }];
+      stack = [{ name: "history" }];
     }
     else if (kind === "deuda") {
       ui.histMode = "caja";
-      stack = [{ name: "home" }, { name: "history" }, { name: "caja-deudas" }];
+      stack = [{ name: "history" }, { name: "caja-deudas" }];
     }
-    else stack = [{ name: "home" }];
+    else stack = [{ name: "history" }];
     toast(msg);
     render();
   }
@@ -4669,11 +4672,16 @@
       else {
         if (to === "catalog") { ui.catalogLine = ""; ui.catalogItem = ""; }
         if (stack[0] && (stack[0].name === "money" || stack[0].name === "history" || stack[0].name === "inventory" || stack[0].name === "home" || stack[0].name === "day" || stack[0].name === "lead")) {
-          stack = [{ name: "home" }];
+          stack = [{ name: "history" }];
         }
         if (to === "money") {
           ui.histMode = "caja";
           to = "history";
+        }
+        if (to === "history") {
+          stack = [{ name: "history" }];
+          render();
+          return;
         }
         push({ name: to });
       }
@@ -4867,7 +4875,7 @@
     if (act === "stock") {
       ui.q = "";
       ui.menu = false;
-      stack = [{ name: "home" }, { name: "inventory" }];
+      stack = [{ name: "history" }, { name: "inventory" }];
       render();
       return;
     }
@@ -5182,7 +5190,7 @@
       db.clients = db.clients.filter(function (c) { return c !== dropClient; });
       persist();
       toast("Cliente quitado de la lista.");
-      stack = [{ name: "home" }, { name: "clients" }];
+      stack = [{ name: "history" }, { name: "clients" }];
       render();
       return;
     }
@@ -5197,8 +5205,8 @@
           db.products = db.products.filter(function (p) { return p.name !== dropName; });
           persist();
           toast("Producto quitado de la lista.");
-          if (ui.catalogItem) stack = [{ name: "home" }, { name: "catalog" }];
-          else stack = [{ name: "home" }, { name: "catalog" }];
+          if (ui.catalogItem) stack = [{ name: "history" }, { name: "catalog" }];
+          else stack = [{ name: "history" }, { name: "catalog" }];
           render();
         },
       };
@@ -5602,7 +5610,7 @@
       if (!db || !sessionEntered()) return;
       ui.menu = false;
       if (ev.data.filter === "seguimiento" || ev.data.filter === "recompra") ui.loyaltyFilter = ev.data.filter;
-      stack = [{ name: "home" }, { name: "agenda" }];
+      stack = [{ name: "history" }, { name: "agenda" }];
       render();
     });
     navigator.serviceWorker.register("sw.js").then(function (reg) {
