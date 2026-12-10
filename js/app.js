@@ -33,6 +33,11 @@
     { id: "DO", name: "República Dominicana", currency: "DOP" },
     { id: "UY", name: "Uruguay", currency: "UYU" },
   ];
+  // Fletes Amway por país (referencia pública LATAM). Solo se fijan valores verificados; no inventar.
+  // CO empresario, envío estándar: $25.199 si la orden no llega a 350 PV (vigente feb 2026).
+  var AMWAY_SHIPPING = {
+    CO: { standard: 25199, freePv: 350, hint: "Referencia Amway CO (empresario): $25.199 si la orden no llega a 350 PV. Editable si tu factura dice otro valor." },
+  };
   var BANKS = [
     { id: "efectivo", name: "Efectivo", color: "#1f6b4a", color2: "#2f9e6d", letter: "$" },
     { id: "nequi", name: "Nequi", color: "#200020", color2: "#da0081", letter: "N" },
@@ -737,6 +742,65 @@
   }
   function isQuoteDraft() {
     return !!(draft && draft.kind === "cotizar");
+  }
+  function amwayShippingFor(countryId) {
+    return AMWAY_SHIPPING[countryId || ""] || null;
+  }
+  function defaultShipAmount() {
+    var ship = amwayShippingFor(currentCountry().id);
+    return ship && ship.standard > 0 ? String(Math.round(ship.standard)) : "";
+  }
+  function createBuyLine(base) {
+    var line = {
+      id: L.uid("bl"),
+      product: "",
+      qty: "1",
+      amount: "",
+    };
+    if (base) Object.assign(line, base);
+    return line;
+  }
+  function buyLines() {
+    if (!draft || draft.kind !== "compra") return [];
+    draft.buyLines = draft.buyLines || [createBuyLine()];
+    return draft.buyLines;
+  }
+  function syncBuyLine(line) {
+    if (!line) return;
+    var qty = parseMoney(line.qty);
+    if (!(qty > 0)) qty = 1;
+    line.qty = String(qty);
+    var amt = parseMoney(line.amount);
+    if (amt < 0) line.amount = "";
+  }
+  function buyTotals() {
+    var lines = buyLines();
+    var products = 0;
+    for (var i = 0; i < lines.length; i++) products += parseMoney(lines[i].amount);
+    var shipOn = draft.shipApply === "Sí" || draft.shipApply === "si";
+    var ship = shipOn ? parseMoney(draft.shipAmount) : 0;
+    return { products: products, ship: ship, total: products + ship, shipOn: shipOn };
+  }
+  function buyLineCard(line, idx) {
+    var prod = findProduct(line.product);
+    var amountShown = line.amount ? formatThousands(parseMoney(line.amount)) : "";
+    var canRemove = buyLines().length > 1;
+    var pick = '<button type="button" class="field pick sale-pick" data-act="picker" data-which="buyProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>";
+    if (!line.product) {
+      return '<div class="sale-line bare" data-buy-card="' + idx + '">' + pick + "</div>";
+    }
+    var head = canRemove
+      ? '<div class="sale-line-head"><button type="button" class="chip" data-act="buy-line-remove" data-line="' + idx + '">Quitar</button></div>'
+      : "";
+    var meta = '<div class="sale-line-meta">' + linePhoto(line.product)
+      + (prod && prod.suggestedPrice
+        ? "<small>Referencia Amway: Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) + "</small>"
+        : "<small>Escribe lo que pagaste por esta línea en la factura.</small>")
+      + "</div>";
+    var details = meta
+      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
+      + '<label class="field"><span>Valor de compra</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0"></span></label></div>';
+    return '<article class="card sale-line" data-buy-card="' + idx + '">' + head + pick + details + "</article>";
   }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
@@ -2341,13 +2405,15 @@
     if (m.bucket === "purchases") {
       var buy = (db.purchases || []).filter(function (x) { return x.id === m.id; })[0];
       if (!buy) return null;
+      var buyCost = Math.round(L.costOfPurchase(buy));
       return defaultDraft("compra", {
         editId: buy.id,
         date: buy.date,
         product: buy.product,
         qty: String(buy.qty),
-        lineNoTax: String(buy.lineNoTax),
-        ivaPct: String(Math.round(L.num(buy.iva) * 100) || 19),
+        lineNoTax: String(buyCost),
+        amount: String(buyCost),
+        ivaPct: "0",
         document: buy.document || "",
         type: buy.type || "Producto",
         paidWith: L.cashLabel(buy.paidWith) || "",
@@ -3264,6 +3330,15 @@
     }
     if (kind === "compra" && !d.editId) {
       d.paidWith = "";
+      d.type = "Producto";
+      d.ivaPct = "0";
+      if (!Array.isArray(d.buyLines) || !d.buyLines.length) d.buyLines = [createBuyLine()];
+      if (!d.shipApply) d.shipApply = "No";
+      if (!d.shipAmount) d.shipAmount = defaultShipAmount();
+    }
+    if (kind === "compra" && d.editId) {
+      d.ivaPct = "0";
+      if (!d.amount && d.lineNoTax) d.amount = d.lineNoTax;
     }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
@@ -3334,12 +3409,50 @@
         + field("Nota", "note", "text", "Ej. abono parcial o pago del producto")
         + '<p class="help">' + esc(hint) + "</p>";
     } else if (kind === "compra") {
-      var cost = parseMoney(draft.lineNoTax) * (1 + parseMoney(draft.ivaPct) / 100);
-      var buyProd = findProduct(draft.product);
-      var buyHint = buyProd && buyProd.suggestedPrice
-        ? '<p class="help">Referencia Amway: Te sale ' + money(entrepreneurPrice(buyProd.suggestedPrice)) + " · Público " + money(buyProd.suggestedPrice) + ". Escribe lo que realmente pagaste por esta línea.</p>"
-        : '<p class="help">Elige un producto ya creado en Productos. Al guardar, esas unidades entran al stock.</p>';
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto creado") + buyHint + field("Cantidad", "qty", "decimal") + field("Valor sin IVA", "lineNoTax", "decimal", "Lo pagado sin IVA") + field("IVA %", "ivaPct", "decimal") + field("Factura o documento", "document", "text", "WN…") + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"]) + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith") + field("Nota", "note", "text") + '<div class="preview"><span class="help">Costo con IVA · entra a bodega</span><b>' + money(cost) + '</b><p class="help">Elige la fuente de caja con la que pagaste. Puedes añadir otra con +.</p></div>';
+      if (draft.editId) {
+        var editCost = parseMoney(draft.amount || draft.lineNoTax);
+        var editHint = draft.type === "Envío"
+          ? '<p class="help">Este registro es un flete/envío de factura. Ajusta el valor si la factura dice otro monto.</p>'
+          : '<p class="help">Ajusta el valor total pagado por esta línea. Entra a bodega según la cantidad.</p>';
+        body = field("Fecha", "date", "text")
+          + field("No. de factura", "document", "text", "WN…")
+          + pickButton("Producto", "product", "Elegir producto")
+          + editHint
+          + field("Cantidad", "qty", "decimal")
+          + moneyField("Valor de compra", "amount")
+          + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"])
+          + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith")
+          + field("Nota", "note", "text")
+          + '<div class="preview"><span class="help">Total de esta línea</span><b>' + money(editCost) + "</b></div>";
+      } else {
+        var linesBuy = buyLines();
+        for (var bi = 0; bi < linesBuy.length; bi++) syncBuyLine(linesBuy[bi]);
+        var buySum = buyTotals();
+        var shipInfo = amwayShippingFor(currentCountry().id);
+        var shipHint = shipInfo && shipInfo.hint
+          ? '<p class="help">' + esc(shipInfo.hint) + "</p>"
+          : '<p class="help">Aún no hay tarifa de envío Amway cargada para este país. Si te cobraron flete, márcalo y escribe el valor de la factura.</p>';
+        var shipBlock = '<span class="field"><span>¿Esta factura tiene cargo de envío Amway?</span></span>'
+          + choices("shipApply", ["No", "Sí"])
+          + (buySum.shipOn
+            ? moneyField("Valor del envío", "shipAmount") + shipHint
+            : shipHint);
+        var buyCards = linesBuy.map(function (line, idx) { return buyLineCard(line, idx); }).join("");
+        body = field("Fecha", "date", "text")
+          + field("No. de factura", "document", "text", "WN…")
+          + '<p class="help">Una factura, varios productos. Escribe el valor de compra de cada línea (lo que pagaste, sin separar IVA).</p>'
+          + buyCards
+          + '<button type="button" class="btn ghost" data-act="buy-line-add">Agregar producto</button>'
+          + shipBlock
+          + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith")
+          + field("Nota", "note", "text", "Ej. pedido web o ajuste")
+          + '<div class="preview">'
+          + '<div class="kv"><span>Productos</span><strong>' + money(buySum.products) + "</strong></div>"
+          + (buySum.shipOn ? '<div class="kv"><span>Envío</span><strong>' + money(buySum.ship) + "</strong></div>" : "")
+          + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
+          + '<p class="help">Los productos entran a stock. El envío queda como gasto de la tienda (no suma inventario).</p>'
+          + "</div>";
+      }
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
       var prod = findProduct(draft.product) || {};
@@ -3422,8 +3535,9 @@
   function viewPicker() {
     var which = route().which;
     var linePick = /^lineProduct:(\d+)$/.exec(String(which || ""));
+    var buyPick = /^buyProduct:(\d+)$/.exec(String(which || ""));
     var lineIdx = linePick ? Number(linePick[1]) : -1;
-    var productPick = which === "product" || !!linePick;
+    var productPick = which === "product" || !!linePick || !!buyPick;
     var q = (ui.q || "").toLowerCase();
     var rows = "";
     if (which === "client") {
@@ -3447,7 +3561,7 @@
       var buying = draft && draft.kind === "compra";
       var quoting = isQuoteDraft();
       var list = sortBySold(s.items).filter(function (it) {
-        if (selling && productPick) {
+        if (selling && productPick && !buyPick) {
           var left = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
           if (!(left > 0)) return false;
         }
@@ -4356,8 +4470,10 @@
   function pullDraft() {
     if (!draft) return;
     document.querySelectorAll("[data-field]").forEach(function (el) {
-      var moneyKindsPull = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1 };
-      var moneyFieldName = el.dataset.field === "abono" || (el.dataset.field === "amount" && moneyKindsPull[draft.kind]);
+      var moneyKindsPull = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1, compra: 1 };
+      var moneyFieldName = el.dataset.field === "abono"
+        || el.dataset.field === "shipAmount"
+        || (el.dataset.field === "amount" && moneyKindsPull[draft.kind]);
       if (moneyFieldName) {
         var digits = String(el.value || "").replace(/\D/g, "");
         draft[el.dataset.field] = digits ? String(Number(digits)) : "";
@@ -4365,6 +4481,23 @@
         draft[el.dataset.field] = el.value;
       }
     });
+    if (draft.kind === "compra" && !draft.editId) {
+      document.querySelectorAll("[data-buy-line]").forEach(function (el) {
+        var idx = Number(el.dataset.buyLine);
+        var lines = buyLines();
+        if (!lines[idx]) return;
+        var fieldName = el.dataset.lineField;
+        if (fieldName === "amount") {
+          var dig = String(el.value || "").replace(/\D/g, "");
+          lines[idx].amount = dig ? String(Number(dig)) : "";
+        } else if (fieldName === "qty") {
+          var qd = String(el.value || "").replace(/\D/g, "");
+          lines[idx].qty = qd ? String(Math.max(1, Number(qd))) : "1";
+        } else if (fieldName) {
+          lines[idx][fieldName] = el.value;
+        }
+      });
+    }
   }
   function pullDay() {
     if (!dayDraft) return;
@@ -4600,35 +4733,85 @@
         afterSave("Pago guardado.");
       }
     } else if (d.kind === "compra") {
-      if (!d.product) return fail("Elige o escribe el producto.");
-      var q2 = parseMoney(d.qty);
-      var line = parseMoney(d.lineNoTax);
-      if (!(q2 > 0) || !Number.isFinite(line)) return fail("Revisa cantidad y total sin IVA.");
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
-      ensureProduct(d.product);
       var paidWith = L.cashLabel(d.paidWith);
       if (d.editId) {
+        if (!d.product) return fail("Elige o escribe el producto.");
+        var qEdit = parseMoney(d.qty);
+        var amtEdit = parseMoney(d.amount || d.lineNoTax);
+        if (!(qEdit > 0) || !(amtEdit >= 0) || !Number.isFinite(amtEdit)) return fail("Revisa cantidad y valor de compra.");
         var editBuy = (db.purchases || []).filter(function (p) { return p.id === d.editId; })[0];
         if (!editBuy) return fail("No encuentro esa compra.");
+        if (editBuy.type !== "Envío") ensureProduct(d.product);
         editBuy.date = d.date;
         editBuy.document = d.document || "";
         editBuy.product = d.product;
         editBuy.type = d.type || "Producto";
-        editBuy.qty = q2;
-        editBuy.lineNoTax = line;
-        editBuy.iva = parseMoney(d.ivaPct) / 100;
+        editBuy.qty = qEdit;
+        editBuy.lineNoTax = amtEdit;
+        editBuy.iva = 0;
+        editBuy.cost = amtEdit;
         editBuy.note = d.note || "";
         editBuy.paidWith = paidWith;
         editBuy.arrival = "Recibida";
         editBuy.legacy = false;
         afterSave("Compra ajustada.");
       } else {
-        db.purchases.push({
-          id: L.uid("k"), date: d.date, document: d.document || "", product: d.product, type: d.type || "Producto",
-          qty: q2, lineNoTax: line, iva: parseMoney(d.ivaPct) / 100, note: d.note || "",
-          paidWith: paidWith, arrival: "Recibida", by: person(), legacy: false,
+        var linesSave = Array.isArray(d.buyLines) ? d.buyLines : [];
+        var ready = [];
+        for (var bi = 0; bi < linesSave.length; bi++) {
+          var bl = linesSave[bi] || {};
+          if (!bl.product) continue;
+          var qBuy = parseMoney(bl.qty);
+          var aBuy = parseMoney(bl.amount);
+          if (!(qBuy > 0) || !(aBuy > 0)) return fail("Revisa cantidad y valor de compra de " + bl.product + ".");
+          ready.push({ product: bl.product, qty: qBuy, amount: aBuy });
+        }
+        if (!ready.length) return fail("Agrega al menos un producto de la factura.");
+        if (!String(d.document || "").trim()) return fail("Escribe el No. de factura.");
+        var shipOn = d.shipApply === "Sí" || d.shipApply === "si";
+        var shipAmt = shipOn ? parseMoney(d.shipAmount) : 0;
+        if (shipOn && !(shipAmt > 0)) return fail("Escribe el valor del envío o marca que no aplica.");
+        ready.forEach(function (row) {
+          ensureProduct(row.product);
+          db.purchases.push({
+            id: L.uid("k"),
+            date: d.date,
+            document: d.document || "",
+            product: row.product,
+            type: "Producto",
+            qty: row.qty,
+            lineNoTax: row.amount,
+            iva: 0,
+            cost: row.amount,
+            note: d.note || "",
+            paidWith: paidWith,
+            arrival: "Recibida",
+            by: person(),
+            legacy: false,
+          });
         });
-        afterSave("Compra guardada.");
+        if (shipOn) {
+          db.purchases.push({
+            id: L.uid("k"),
+            date: d.date,
+            document: d.document || "",
+            product: "Envío Amway",
+            type: "Envío",
+            qty: 1,
+            lineNoTax: shipAmt,
+            iva: 0,
+            cost: shipAmt,
+            note: d.note || "Flete de factura",
+            paidWith: paidWith,
+            arrival: "Recibida",
+            by: person(),
+            legacy: false,
+          });
+        }
+        afterSave(shipOn
+          ? ("Factura guardada: " + ready.length + " producto(s) + envío " + money(shipAmt) + ".")
+          : ("Factura guardada: " + ready.length + " producto(s)."));
       }
     } else if (d.kind === "consumo") {
       if (!d.product) return fail("Elige el producto.");
@@ -5036,6 +5219,36 @@
       render();
       return;
     }
+    if (act === "buy-line-add") {
+      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      buyLines().push(createBuyLine());
+      render();
+      return;
+    }
+    if (act === "buy-qty") {
+      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      var idxBuyQty = Number(t.dataset.line);
+      var dirBuy = Number(t.dataset.dir) || 0;
+      var linesBuyQty = buyLines();
+      var lineBuyQty = linesBuyQty[idxBuyQty];
+      if (!lineBuyQty) return;
+      lineBuyQty.qty = String(Math.max(1, (parseMoney(lineBuyQty.qty) || 1) + dirBuy));
+      syncBuyLine(lineBuyQty);
+      render();
+      return;
+    }
+    if (act === "buy-line-remove") {
+      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      var idxBuyDrop = Number(t.dataset.line);
+      var linesBuyDrop = buyLines();
+      if (linesBuyDrop.length <= 1) {
+        toast("La factura debe tener al menos un producto.");
+        return;
+      }
+      linesBuyDrop.splice(idxBuyDrop, 1);
+      render();
+      return;
+    }
     if (act === "sale-qty") {
       if (!draft || (draft.kind !== "venta" && draft.kind !== "cotizar")) return;
       var idxQty = Number(t.dataset.line);
@@ -5079,7 +5292,12 @@
       pullDraft();
       draft[t.dataset.name] = t.dataset.value;
       if (t.dataset.name === "type" && !draft.ivaTouched) {
-        draft.ivaPct = t.dataset.value === "Producto" ? "19" : "0";
+        draft.ivaPct = "0";
+      }
+      if (draft.kind === "compra" && t.dataset.name === "shipApply") {
+        if ((t.dataset.value === "Sí" || t.dataset.value === "si") && !parseMoney(draft.shipAmount)) {
+          draft.shipAmount = defaultShipAmount();
+        }
       }
       if (draft.kind === "traslado" && t.dataset.name === "from") {
         draft.to = t.dataset.value === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
@@ -5719,6 +5937,7 @@
   function applyPick(value) {
     var which = route().which;
     var linePick = /^lineProduct:(\d+)$/.exec(String(which || ""));
+    var buyPick = /^buyProduct:(\d+)$/.exec(String(which || ""));
     if (linePick && draft && (draft.kind === "venta" || draft.kind === "cotizar")) {
       var idx = Number(linePick[1]);
       var lines = saleLines();
@@ -5731,6 +5950,18 @@
       line.product = value;
       line.unitPrice = "";
       syncSaleLine(line, idx);
+      ui.q = "";
+      back();
+      return;
+    }
+    if (buyPick && draft && draft.kind === "compra") {
+      var idxBuy = Number(buyPick[1]);
+      var buyLs = buyLines();
+      var buyLine = buyLs[idxBuy];
+      if (!buyLine) return;
+      buyLine.product = value;
+      if (!buyLine.amount) buyLine.amount = "";
+      syncBuyLine(buyLine);
       ui.q = "";
       back();
       return;
@@ -5757,8 +5988,8 @@
       return;
     }
     if (e.target.dataset.field && draft) {
-      var moneyKindsAmt = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1 };
-      if (e.target.dataset.field === "abono" || (e.target.dataset.field === "amount" && moneyKindsAmt[draft.kind])) {
+      var moneyKindsAmt = { sacar: 1, traslado: 1, ingresar: 1, "caja-fuente": 1, pago: 1, compra: 1 };
+      if (e.target.dataset.field === "abono" || e.target.dataset.field === "shipAmount" || (e.target.dataset.field === "amount" && moneyKindsAmt[draft.kind])) {
         var moneyDigits = String(e.target.value || "").replace(/\D/g, "");
         draft[e.target.dataset.field] = moneyDigits ? String(Number(moneyDigits)) : "";
         var moneyShown = moneyDigits ? formatThousands(Number(moneyDigits)) : "";
@@ -5816,6 +6047,36 @@
             var sums = saleTotals();
             previewSale.innerHTML = '<div class="kv"><span>Total venta</span><strong>' + money(sums.subtotal) + '</strong></div><div class="kv"><span>Abono</span><strong>' + money(sums.abono) + '</strong></div><div class="kv"><span>Saldo pendiente</span><strong>' + money(sums.saldo) + '</strong></div>';
           }
+        }
+      }
+    }
+    if (draft && draft.kind === "compra" && !draft.editId && e.target.dataset.buyLine != null) {
+      var idxB = Number(e.target.dataset.buyLine);
+      var buyLsIn = buyLines();
+      if (buyLsIn[idxB]) {
+        var buyField = e.target.dataset.lineField;
+        if (buyField === "amount") {
+          var buyDig = String(e.target.value || "").replace(/\D/g, "");
+          buyLsIn[idxB].amount = buyDig ? String(Number(buyDig)) : "";
+          var buyShown = buyDig ? formatThousands(Number(buyDig)) : "";
+          if (e.target.value !== buyShown) e.target.value = buyShown;
+        } else if (buyField === "qty") {
+          var buyQ = String(e.target.value || "").replace(/\D/g, "");
+          buyLsIn[idxB].qty = buyQ ? String(Math.max(1, Number(buyQ))) : "1";
+          if (e.target.value !== buyLsIn[idxB].qty) e.target.value = buyLsIn[idxB].qty;
+        } else if (buyField) {
+          buyLsIn[idxB][buyField] = e.target.value;
+        }
+        syncBuyLine(buyLsIn[idxB]);
+        var previewBuy = document.querySelector(".preview");
+        if (previewBuy) {
+          var buyHold = draft;
+          var buyHtml = viewForm();
+          var buyWrap = document.createElement("div");
+          buyWrap.innerHTML = buyHtml;
+          var buyNext = buyWrap.querySelector(".preview");
+          if (buyNext) previewBuy.innerHTML = buyNext.innerHTML;
+          draft = buyHold;
         }
       }
     }

@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v102";
+var CACHE = "latribu365-v103";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.png", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png", "./img/n21-logo.png", "./img/invoice-icon.png", "./img/quote-icon.png", "./img/banks/nequi.png", "./img/banks/bancolombia.png", "./img/banks/daviplata.png", "./img/banks/davivienda.png", "./img/banks/bbva.png", "./img/banks/efectivo.png", "./img/banks/otro.png"];
 
 self.addEventListener("install", function (event) {

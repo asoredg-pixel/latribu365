@@ -55,6 +55,7 @@
   }
 
   function costOfPurchase(p) {
+    if (p && p.cost != null && p.cost !== "" && Number.isFinite(num(p.cost))) return num(p.cost);
     return num(p.lineNoTax) * (1 + num(p.iva));
   }
 
