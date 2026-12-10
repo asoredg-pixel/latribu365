@@ -837,8 +837,17 @@
               chain = chain.then(function () {
                 return pdf.getPage(pageNo).then(function (page) {
                   return page.getTextContent().then(function (content) {
-                    var line = (content.items || []).map(function (it) { return it.str; }).join(" ");
-                    parts.push(line);
+                    var byY = {};
+                    (content.items || []).forEach(function (it) {
+                      var y = Math.round((it.transform && it.transform[5]) || 0);
+                      if (!byY[y]) byY[y] = [];
+                      byY[y].push({ str: String(it.str || ""), x: (it.transform && it.transform[4]) || 0 });
+                    });
+                    Object.keys(byY).map(Number).sort(function (a, b) { return b - a; }).forEach(function (y) {
+                      var row = byY[y].sort(function (a, b) { return a.x - b.x; }).map(function (t) { return t.str; }).join(" ");
+                      row = row.replace(/\s+/g, " ").trim();
+                      if (row) parts.push(row);
+                    });
                   });
                 });
               });
@@ -864,84 +873,103 @@
       .replace(/[ \t]+/g, " ")
       .replace(/\r/g, "\n");
   }
-  function parseInvoiceMoneyToken(raw) {
+  function parseInvoiceMoneyCO(raw) {
     var t = String(raw || "").trim();
     if (!t) return 0;
-    if (/\d{1,3}(\.\d{3})+/.test(t)) return Number(t.replace(/\./g, "")) || 0;
-    if (t.indexOf(",") >= 0) return Number(t.replace(/\./g, "").replace(",", ".")) || 0;
-    return Number(t.replace(/[^\d]/g, "")) || 0;
+    // Amway CO: 184.663,86 o 25.199,00
+    if (/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(t)) {
+      return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) || 0);
+    }
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, "")) || 0;
+    if (t.indexOf(",") >= 0) return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) || 0);
+    return Number(String(t).replace(/[^\d]/g, "")) || 0;
+  }
+  function normalizeAmwayCode(code) {
+    return String(code || "").trim().toUpperCase().replace(/(CO|SP|SV|S|V)$/i, "");
+  }
+  function matchProductFromInvoice(code, desc) {
+    var list = db.products || [];
+    var codeNorm = normalizeAmwayCode(code);
+    var i;
+    if (codeNorm) {
+      for (i = 0; i < list.length; i++) {
+        var pc = String(list[i].code || "").trim().toUpperCase();
+        if (!pc) continue;
+        if (pc === String(code || "").trim().toUpperCase() || normalizeAmwayCode(pc) === codeNorm) return list[i];
+      }
+    }
+    var descKey = String(desc || "").trim().toLowerCase();
+    if (descKey.length >= 6) {
+      for (i = 0; i < list.length; i++) {
+        var nm = String(list[i].name || "").trim().toLowerCase();
+        if (!nm) continue;
+        if (nm === descKey || nm.indexOf(descKey.slice(0, 18)) >= 0 || descKey.indexOf(nm.slice(0, 18)) >= 0) return list[i];
+      }
+    }
+    return null;
   }
   function parseAmwayInvoiceText(text) {
     var raw = normalizeInvoiceBlob(text);
-    var upper = raw.toUpperCase();
-    var out = { document: "", lines: [], shipAmount: 0, shipApply: false };
+    var rows = raw.split(/\n+/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean);
+    var out = { document: "", date: "", lines: [], shipAmount: 0, shipApply: false };
+    var full = rows.join("\n");
     var doc =
-      raw.match(/\b(WN[A-Z0-9]{4,})\b/i) ||
-      raw.match(/\b(CO[A-Z0-9]{6,})\b/i) ||
-      raw.match(/FACTURA[:\s#°-]*([A-Z0-9\-\/]{5,})/i) ||
-      raw.match(/N[°º.]?\s*(?:DE\s*)?FACTURA[:\s#]*([A-Z0-9\-\/]{5,})/i);
-    if (doc) out.document = String(doc[1] || "").trim();
+      full.match(/\bN\.?\s*º?\s*(WN[A-Z0-9]{4,})\b/i) ||
+      full.match(/\b(WN[A-Z0-9]{4,})\b/i);
+    if (doc) out.document = String(doc[1] || doc[0] || "").replace(/^N\.?\s*º?\s*/i, "").trim();
+    var dateHit = full.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+    if (dateHit) out.date = dateHit[3] + "-" + dateHit[2] + "-" + dateHit[1];
 
-    var shipHit = upper.match(/(?:FLETE|ENV[IÍ]O|SHIPPING|CARGO\s+DE\s+ENV[IÍ]O)[^\n]{0,80}?((?:\d{1,3}(?:\.\d{3})+|\d{4,6})(?:[.,]\d{2})?)/i);
-    if (!shipHit) shipHit = upper.match(/((?:\d{1,3}(?:\.\d{3})+|\d{4,6})(?:[.,]\d{2})?)[^\n]{0,40}(?:FLETE|ENV[IÍ]O)/i);
-    if (shipHit) {
-      var shipAmt = Math.round(parseInvoiceMoneyToken(shipHit[1]));
-      if (shipAmt >= 1000) {
-        out.shipApply = true;
-        out.shipAmount = shipAmt;
-      }
-    }
-    if (!out.shipApply) {
-      var defShip = Math.round(parseMoney(defaultShipAmount()));
-      if (defShip > 0 && upper.indexOf(String(defShip)) >= 0 && /FLETE|ENV[IÍ]O/.test(upper)) {
-        out.shipApply = true;
-        out.shipAmount = defShip;
-      }
-    }
-
-    var products = (db.products || []).filter(function (p) { return p && p.name; });
+    // Filas Amway: # CANT 94 DESCRIPCIÓN [CÓDIGO] [IVA 19,00|0,00] UNITARIO TOTAL
+    // El 94 es tarifa de impuesto, NO la cantidad.
+    var rowRe = /^(\d{1,2})\s+(\d{1,3})\s+94\s+(.+)$/;
     var used = {};
-    products.forEach(function (p) {
-      var code = String(p.code || "").trim();
-      var name = String(p.name || "").trim();
-      if (!code && !name) return;
-      var idx = -1;
-      var windowText = "";
-      if (code) {
-        var reCode = new RegExp("\\b" + code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
-        var mCode = reCode.exec(raw);
-        if (mCode) {
-          idx = mCode.index;
-          windowText = raw.slice(Math.max(0, idx - 40), Math.min(raw.length, idx + 220));
-        }
+    rows.forEach(function (line) {
+      var m = line.match(rowRe);
+      if (!m) return;
+      var qty = Number(m[2]);
+      if (!(qty > 0 && qty <= 500)) return;
+      var rest = m[3];
+      var moneyToks = rest.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
+      if (!moneyToks.length) return;
+      var total = parseInvoiceMoneyCO(moneyToks[moneyToks.length - 1]);
+      if (!(total > 0)) return;
+
+      if (/Cargo de Manejo|SRV0001|Flete|Env[ií]o Amway/i.test(rest)) {
+        out.shipApply = true;
+        out.shipAmount = total;
+        return;
       }
-      if (idx < 0 && name.length >= 6) {
-        var nameKey = name.slice(0, Math.min(28, name.length));
-        var reName = new RegExp(nameKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-        var mName = reName.exec(raw);
-        if (mName) {
-          idx = mName.index;
-          windowText = raw.slice(Math.max(0, idx - 20), Math.min(raw.length, idx + 220));
-        }
-      }
-      if (idx < 0 || used[name]) return;
-      var moneyBits = [];
-      windowText.replace(/(\d{1,3}(?:\.\d{3})+(?:[.,]\d{2})?|\d{4,7}(?:[.,]\d{2})?)/g, function (tok) {
-        var n = Math.round(parseInvoiceMoneyToken(tok));
-        if (n >= 500) moneyBits.push(n);
-      });
-      var qty = 1;
-      var qtyMatch = windowText.match(/(?:^|[^\d])([1-9]\d{0,2})(?:\s*(?:UN|UND|UDS|PZ|PZA|CANT))?/i);
-      if (qtyMatch) {
-        var qn = Number(qtyMatch[1]);
-        if (qn >= 1 && qn <= 200) qty = qn;
-      }
-      var amount = moneyBits.length ? moneyBits[moneyBits.length - 1] : 0;
-      if (out.shipAmount && amount === out.shipAmount) return;
-      if (!(amount > 0)) return;
+
+      var head = rest
+        .replace(/\d{1,3}(?:\.\d{3})*,\d{2}/g, " ")
+        .replace(/\bIVA\b/gi, " ")
+        .replace(/\b19,00\b/g, " ")
+        .replace(/\b0,00\b/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      var codeMatch = head.match(/\b([A-Z]?\d{4,7}[A-Z]{0,3})\s*$/i);
+      var code = codeMatch ? codeMatch[1] : "";
+      var desc = (codeMatch ? head.slice(0, codeMatch.index) : head).replace(/\s+/g, " ").trim();
+      if (!desc && !code) return;
+
+      var prod = matchProductFromInvoice(code, desc);
+      var name = prod ? prod.name : (desc || code);
+      if (used[name]) return;
       used[name] = 1;
-      out.lines.push({ product: name, qty: String(qty), amount: String(amount) });
+      out.lines.push({ product: name, qty: String(qty), amount: String(total), code: code });
     });
+
+    if (!out.shipApply) {
+      var shipLine = rows.filter(function (l) { return /Cargo de Manejo|SRV0001/i.test(l); })[0];
+      if (shipLine) {
+        var shipMoney = shipLine.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
+        if (shipMoney.length) {
+          out.shipApply = true;
+          out.shipAmount = parseInvoiceMoneyCO(shipMoney[shipMoney.length - 1]);
+        }
+      }
+    }
     return out;
   }
   function applyInvoiceScan(parsed, fileName) {
@@ -950,6 +978,9 @@
     if (parsed.document) {
       draft.document = parsed.document;
       filled += 1;
+    }
+    if (parsed.date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) {
+      draft.date = parsed.date;
     }
     if (parsed.lines && parsed.lines.length) {
       draft.buyLines = parsed.lines.map(function (row) {
@@ -961,13 +992,15 @@
       draft.shipApply = "Sí";
       draft.shipAmount = String(Math.round(parsed.shipAmount));
       filled += 1;
+    } else {
+      draft.shipApply = "No";
     }
     draft.invoiceScanName = fileName || "";
     if (!filled) {
       toast("Leí el archivo, pero no reconocí productos. Revisa o completa a mano.");
       return;
     }
-    toast("Factura leída. Revisa y ajusta lo prediligenciado.");
+    toast("Factura leída: " + filled + " dato(s). Revisa cantidades y valores.");
   }
   function scanInvoiceFile(file) {
     if (!file || !draft || draft.kind !== "compra" || draft.editId) return;
@@ -1009,25 +1042,19 @@
       + scanName;
   }
   function buyLineCard(line, idx) {
-    var prod = findProduct(line.product);
     var amountShown = line.amount ? formatThousands(parseMoney(line.amount)) : "";
     var canRemove = buyLines().length > 1;
-    var pick = '<button type="button" class="field pick sale-pick" data-act="picker" data-which="buyProduct:' + idx + '"><span>Producto</span><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>";
+    var pick = '<button type="button" class="field pick sale-pick buy-pick" data-act="picker" data-which="buyProduct:' + idx + '"><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>";
     if (!line.product) {
-      return '<div class="sale-line bare" data-buy-card="' + idx + '">' + pick + "</div>";
+      return '<div class="sale-line bare buy-line" data-buy-card="' + idx + '">' + pick + "</div>";
     }
-    var head = canRemove
-      ? '<div class="sale-line-head"><button type="button" class="chip" data-act="buy-line-remove" data-line="' + idx + '">Quitar</button></div>'
+    var trash = canRemove
+      ? '<button type="button" class="buy-trash" data-act="buy-line-remove" data-line="' + idx + '" aria-label="Quitar producto">' + icon("trash") + "</button>"
       : "";
-    var meta = '<div class="sale-line-meta">' + linePhoto(line.product)
-      + (prod && prod.suggestedPrice
-        ? "<small>Referencia Amway: Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice) + "</small>"
-        : "<small>Escribe lo que pagaste por esta línea en la factura.</small>")
-      + "</div>";
-    var details = meta
-      + '<div class="sale-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
+    var head = '<div class="buy-line-head">' + linePhoto(line.product) + pick + trash + "</div>";
+    var details = '<div class="sale-line-grid buy-line-grid"><label class="field"><span>Cantidad</span><div class="qty-stepper"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div></label>'
       + '<label class="field"><span>Valor de compra</span><span class="money-field"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0"></span></label></div>';
-    return '<article class="card sale-line" data-buy-card="' + idx + '">' + head + pick + details + "</article>";
+    return '<article class="card sale-line buy-line" data-buy-card="' + idx + '">' + head + details + "</article>";
   }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
@@ -1914,6 +1941,7 @@
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
       quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
       attach: '<path d="M21.4 11.6 12.1 20.9a5.2 5.2 0 0 1-7.4-7.4l9.9-9.9a3.4 3.4 0 0 1 4.8 4.8l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.1-8.1"/>',
+      trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -3668,7 +3696,7 @@
         var buyCards = linesBuy.map(function (line, idx) { return buyLineCard(line, idx); }).join("");
         body = buyDateScanRow()
           + field("No. de factura", "document", "text", "WN…")
-          + '<p class="help">Una factura, varios productos. Escribe el valor de compra de cada línea (lo que pagaste, sin separar IVA).</p>'
+          + '<p class="help">Varios productos en la misma factura. Valor = lo pagado en esa línea.</p>'
           + buyCards
           + '<button type="button" class="btn ghost" data-act="buy-line-add">Agregar producto</button>'
           + shipBlock
