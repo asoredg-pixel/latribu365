@@ -948,9 +948,10 @@
       if (!moneyToks.length) return;
       var baseTok = moneyToks[moneyToks.length - 1];
       var total = invoicePaidAmount(baseTok, rest);
-      if (!(total > 0)) return;
+      if (!Number.isFinite(total) || total < 0) return;
 
       if (/Cargo de Manejo|SRV0001|Flete|Env[ií]o Amway/i.test(rest)) {
+        if (!(total > 0)) return;
         out.shipApply = true;
         out.shipAmount = total;
         return;
@@ -1059,7 +1060,12 @@
       + "</div>";
   }
   function buyLineCard(line, idx) {
-    var amountShown = line.amount ? formatThousands(parseMoney(line.amount)) : "";
+    var amountRaw = line.amount;
+    var amountShown = "";
+    if (amountRaw !== "" && amountRaw != null) {
+      var amtNum = parseMoney(amountRaw);
+      amountShown = Number.isFinite(amtNum) && amtNum > 0 ? formatThousands(amtNum) : (amtNum === 0 ? "0" : "");
+    }
     var canRemove = buyLines().length > 1;
     var pick = '<button type="button" class="field pick sale-pick buy-pick" data-act="picker" data-which="buyProduct:' + idx + '"><strong class="' + (line.product ? "" : "ph") + '">' + esc(line.product || "Elegir producto") + "</strong></button>";
     if (!line.product) {
@@ -5208,7 +5214,10 @@
           if (!bl.product) continue;
           var qBuy = parseMoney(bl.qty);
           var aBuy = parseMoney(bl.amount);
-          if (!(qBuy > 0) || !(aBuy > 0)) return fail("Revisa cantidad y valor de compra de " + bl.product + ".");
+          // Valor 0 permitido: premios/regalos de factura que sí entran a stock.
+          if (!(qBuy > 0) || !Number.isFinite(aBuy) || aBuy < 0) {
+            return fail("Revisa cantidad y valor de compra de " + bl.product + ".");
+          }
           ready.push({ product: bl.product, qty: qBuy, amount: aBuy });
         }
         if (!ready.length) return fail("Agrega al menos un producto de la factura.");
