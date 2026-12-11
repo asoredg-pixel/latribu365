@@ -1064,6 +1064,20 @@
       .slice()
       .sort(function (a, b) { return String(a.id || "").localeCompare(String(b.id || "")); });
   }
+  function purchaseGroupKey(p) {
+    if (!p) return "";
+    if (p.purchaseGroup) return "g:" + String(p.purchaseGroup);
+    var doc = String(p.document || "").trim().toUpperCase();
+    if (doc) return "d:" + doc + "|" + String(p.date || "") + "|" + String(p.by || "");
+    return "i:" + String(p.id || "");
+  }
+  function purchasesGroupedWith(buy) {
+    if (!buy) return [];
+    var key = purchaseGroupKey(buy);
+    return (db.purchases || []).filter(function (p) { return purchaseGroupKey(p) === key; })
+      .slice()
+      .sort(function (a, b) { return String(a.id || "").localeCompare(String(b.id || "")); });
+  }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
     var base = productStock(product);
@@ -2414,9 +2428,9 @@
       }).join("") || '<p class="help">Todavía no hay pagos. La mayoría se fía: anota la venta y luego el abono aquí.</p>';
     } else {
       listTitle = "Últimas compras";
-      var buys = db.purchases.slice().sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }).slice(0, 15);
-      rows = buys.map(function (p) {
-        return '<button type="button" class="row" data-act="open-move" data-bucket="purchases" data-id="' + esc(p.id) + '"><span><span class="t">' + esc(p.product) + '</span><span class="d">' + esc(L.formatDay(p.date)) + " · " + esc(p.type || "Compra") + " · " + trimNum(p.qty) + '</span></span><span class="amt out">' + money(L.costOfPurchase(p)) + "</span></button>";
+      var buyMoves = movements().filter(function (m) { return m.group === "compra"; }).slice(0, 15);
+      rows = buyMoves.map(function (m) {
+        return '<button type="button" class="row" data-act="open-move" data-bucket="purchases" data-id="' + esc(m.id) + '"><span><span class="t">' + esc(m.title) + '</span><span class="d">' + esc(L.formatDay(m.date)) + " · " + esc(m.detail) + '</span></span><span class="amt out">' + money(m.amount) + "</span></button>";
       }).join("") || '<p class="help">Todavía no hay compras. Pulsa + y elige Compra para meter mercancía al stock.</p>';
     }
     var side = tab === "compra"
@@ -2495,8 +2509,48 @@
       if (p.method === "Ajuste") return;
       rows.push({ date: p.date, kind: "Pago", title: clientLabel(p.client), detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "in", group: "ingreso" });
     });
-    db.purchases.forEach(function (p) {
-      rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy, tone: "buy", group: "compra" });
+    var buySeen = {};
+    (db.purchases || []).forEach(function (p) {
+      var key = purchaseGroupKey(p);
+      if (buySeen[key]) return;
+      buySeen[key] = true;
+      var group = purchasesGroupedWith(p);
+      var amount = 0;
+      var legacy = false;
+      var productRows = [];
+      var shipRows = [];
+      group.forEach(function (g) {
+        amount += L.costOfPurchase(g);
+        if (g.legacy) legacy = true;
+        if (g.type === "Envío") shipRows.push(g);
+        else productRows.push(g);
+      });
+      var names = productRows.map(function (g) { return g.product + " · " + g.qty; });
+      var detail;
+      if (group.length === 1) {
+        detail = (p.document || "Sin factura") + " · " + (p.product || "") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : "");
+      } else {
+        var preview = names.slice(0, 2).join(", ");
+        if (names.length > 2) preview += " +" + (names.length - 2);
+        var shipBit = shipRows.length ? " + envío" : "";
+        detail = productRows.length + " producto" + (productRows.length === 1 ? "" : "s") + shipBit
+          + (preview ? " · " + preview : "")
+          + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : "");
+      }
+      rows.push({
+        date: p.date,
+        kind: "Compra",
+        title: p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")),
+        detail: detail,
+        amount: amount,
+        sign: "out",
+        bucket: "purchases",
+        id: group[0].id,
+        purchaseIds: group.map(function (g) { return g.id; }),
+        legacy: legacy,
+        tone: "buy",
+        group: "compra",
+      });
     });
     db.consumption.forEach(function (c) {
       rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy, tone: "mute", group: "otros" });
@@ -2741,19 +2795,50 @@
     if (m.bucket === "purchases") {
       var buy = (db.purchases || []).filter(function (x) { return x.id === m.id; })[0];
       if (!buy) return null;
-      var buyCost = Math.round(L.costOfPurchase(buy));
+      var buyGroup = (m.purchaseIds && m.purchaseIds.length
+        ? (db.purchases || []).filter(function (x) { return m.purchaseIds.indexOf(x.id) >= 0; })
+        : purchasesGroupedWith(buy))
+        .slice()
+        .sort(function (a, b) { return String(a.id || "").localeCompare(String(b.id || "")); });
+      if (!buyGroup.length) buyGroup = [buy];
+      if (buyGroup.length === 1 && buyGroup[0].type === "Envío") {
+        var oneShip = buyGroup[0];
+        var shipCost = Math.round(L.costOfPurchase(oneShip));
+        return defaultDraft("compra", {
+          editId: oneShip.id,
+          date: oneShip.date,
+          product: oneShip.product,
+          qty: String(oneShip.qty),
+          lineNoTax: String(shipCost),
+          amount: String(shipCost),
+          ivaPct: "0",
+          document: oneShip.document || "",
+          type: "Envío",
+          paidWith: L.cashLabel(oneShip.paidWith) || "",
+          note: oneShip.note || "",
+        });
+      }
+      var prodLines = buyGroup.filter(function (g) { return g.type !== "Envío"; });
+      var shipLine = buyGroup.filter(function (g) { return g.type === "Envío"; })[0];
+      if (!prodLines.length && shipLine) prodLines = [];
       return defaultDraft("compra", {
-        editId: buy.id,
-        date: buy.date,
-        product: buy.product,
-        qty: String(buy.qty),
-        lineNoTax: String(buyCost),
-        amount: String(buyCost),
+        editId: buyGroup[0].id,
+        editPurchaseIds: buyGroup.map(function (g) { return g.id; }),
+        date: buyGroup[0].date,
+        document: buyGroup[0].document || "",
+        paidWith: L.cashLabel(buyGroup[0].paidWith) || "",
+        note: buyGroup[0].note || "",
         ivaPct: "0",
-        document: buy.document || "",
-        type: buy.type || "Producto",
-        paidWith: L.cashLabel(buy.paidWith) || "",
-        note: buy.note || "",
+        type: "Producto",
+        shipApply: shipLine ? "Sí" : "No",
+        shipAmount: shipLine ? String(Math.round(L.costOfPurchase(shipLine))) : defaultShipAmount(),
+        buyLines: (prodLines.length ? prodLines : buyGroup.filter(function (g) { return g.type !== "Envío"; })).map(function (g) {
+          return createBuyLine({
+            product: g.product,
+            qty: String(g.qty),
+            amount: String(Math.round(L.costOfPurchase(g))),
+          });
+        }),
       });
     }
     if (m.bucket === "cashMoves") {
@@ -3675,6 +3760,11 @@
     if (kind === "compra" && d.editId) {
       d.ivaPct = "0";
       if (!d.amount && d.lineNoTax) d.amount = d.lineNoTax;
+      if (d.editPurchaseIds && d.editPurchaseIds.length) {
+        if (!Array.isArray(d.buyLines) || !d.buyLines.length) d.buyLines = [createBuyLine()];
+        if (!d.shipApply) d.shipApply = "No";
+        if (!d.shipAmount) d.shipAmount = defaultShipAmount();
+      }
     }
     if (kind === "venta" && !Array.isArray(d.saleLines)) d.saleLines = [createSaleLine()];
     if (kind === "venta" && d.product && !d.totalTouched) {
@@ -3745,7 +3835,8 @@
         + field("Nota", "note", "text", "Ej. abono parcial o pago del producto")
         + '<p class="help">' + esc(hint) + "</p>";
     } else if (kind === "compra") {
-      if (draft.editId) {
+      var editInvoice = !!(draft.editId && draft.editPurchaseIds && draft.editPurchaseIds.length);
+      if (draft.editId && !editInvoice) {
         var editCost = parseMoney(draft.amount || draft.lineNoTax);
         var editHint = draft.type === "Envío"
           ? '<p class="help">Este registro es un flete/envío de factura. Ajusta el valor si la factura dice otro monto.</p>'
@@ -5063,7 +5154,8 @@
     } else if (d.kind === "compra") {
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
       var paidWith = L.cashLabel(d.paidWith);
-      if (d.editId) {
+      var editInvoice = !!(d.editId && d.editPurchaseIds && d.editPurchaseIds.length);
+      if (d.editId && !editInvoice) {
         if (!d.product) return fail("Elige o escribe el producto.");
         var qEdit = parseMoney(d.qty);
         var amtEdit = parseMoney(d.amount || d.lineNoTax);
@@ -5100,6 +5192,20 @@
         var shipOn = d.shipApply === "Sí" || d.shipApply === "si";
         var shipAmt = shipOn ? parseMoney(d.shipAmount) : 0;
         if (shipOn && !(shipAmt > 0)) return fail("Escribe el valor del envío o marca que no aplica.");
+        var keepBuyGroup = L.uid("kg");
+        if (editInvoice) {
+          var seedBuy = (db.purchases || []).filter(function (p) { return p.id === d.editId; })[0];
+          var oldBuys = (d.editPurchaseIds && d.editPurchaseIds.length
+            ? (db.purchases || []).filter(function (p) { return d.editPurchaseIds.indexOf(p.id) >= 0; })
+            : purchasesGroupedWith(seedBuy));
+          var dropBuy = {};
+          oldBuys.forEach(function (p) { dropBuy[p.id] = true; });
+          if (seedBuy) dropBuy[seedBuy.id] = true;
+          keepBuyGroup = (seedBuy && seedBuy.purchaseGroup)
+            || (oldBuys[0] && oldBuys[0].purchaseGroup)
+            || keepBuyGroup;
+          db.purchases = (db.purchases || []).filter(function (p) { return !dropBuy[p.id]; });
+        }
         ready.forEach(function (row) {
           ensureProduct(row.product);
           db.purchases.push({
@@ -5116,6 +5222,7 @@
             paidWith: paidWith,
             arrival: "Recibida",
             by: person(),
+            purchaseGroup: keepBuyGroup,
             legacy: false,
           });
         });
@@ -5134,12 +5241,17 @@
             paidWith: paidWith,
             arrival: "Recibida",
             by: person(),
+            purchaseGroup: keepBuyGroup,
             legacy: false,
           });
         }
-        afterSave(shipOn
-          ? ("Factura guardada: " + ready.length + " producto(s) + envío " + money(shipAmt) + ".")
-          : ("Factura guardada: " + ready.length + " producto(s)."));
+        afterSave(editInvoice
+          ? (shipOn
+            ? ("Factura ajustada: " + ready.length + " producto(s) + envío " + money(shipAmt) + ".")
+            : ("Factura ajustada: " + ready.length + " producto(s)."))
+          : (shipOn
+            ? ("Factura guardada: " + ready.length + " producto(s) + envío " + money(shipAmt) + ".")
+            : ("Factura guardada: " + ready.length + " producto(s).")));
       }
     } else if (d.kind === "consumo") {
       if (!d.product) return fail("Elige el producto.");
@@ -6231,6 +6343,12 @@
           salesGroupedWith(seedSale).forEach(function (s) { drop[s.id] = true; });
           drop[id] = true;
           db.sales = (db.sales || []).filter(function (x) { return !drop[x.id]; });
+        } else if (bucket === "purchases") {
+          var seedBuyDel = (db.purchases || []).filter(function (x) { return x.id === id; })[0];
+          var dropBuyDel = {};
+          purchasesGroupedWith(seedBuyDel).forEach(function (p) { dropBuyDel[p.id] = true; });
+          dropBuyDel[id] = true;
+          db.purchases = (db.purchases || []).filter(function (x) { return !dropBuyDel[x.id]; });
         } else {
           db[bucket] = db[bucket].filter(function (x) { return x.id !== id; });
         }
