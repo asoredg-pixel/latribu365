@@ -1835,9 +1835,9 @@
     var html = '<div class="choices cash-pick">' + all.map(function (id) {
       var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
       var mark = names.indexOf(id) >= 0 ? bankMark(walletBankId(id)) : "";
-      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '">' + mark + "<span><b>" + esc(id) + "</b>" + balBit + "</span></button>";
+      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '">' + mark + "<b>" + esc(id) + "</b>" + balBit + "</button>";
     }).join("")
-      + '<button type="button" class="chip cash-chip add" data-act="create-base" data-kind="caja-fuente" data-cash-field="' + esc(fieldName) + '"><b>+ Otra fuente</b><small>Nueva en caja</small></button>'
+      + '<button type="button" class="chip cash-chip add" data-act="create-base" data-kind="caja-fuente" data-cash-field="' + esc(fieldName) + '"><b>+ Otra fuente</b></button>'
       + "</div>";
     return html;
   }

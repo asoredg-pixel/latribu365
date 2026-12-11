@@ -592,28 +592,35 @@ button.field.pick {
 }
 .choices.cash-pick {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
   gap: 8px;
 }
 .chip.cash-chip {
-  border-radius: 16px;
+  border-radius: 14px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 12px 14px;
-  min-height: 64px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  min-height: 44px;
   text-align: left;
 }
 .chip.cash-chip b {
-  font-size: .92rem;
+  font-size: .88rem;
   font-weight: 750;
+  line-height: 1.15;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chip.cash-chip small {
-  font-size: 1rem;
+  font-size: .82rem;
   font-weight: 720;
   font-variant-numeric: tabular-nums;
   opacity: .9;
+  margin-left: auto;
+  white-space: nowrap;
 }
 .chip {
   border: 1px solid var(--line); background: #fff; border-radius: 999px;
@@ -1960,17 +1967,14 @@ button.loyalty-pal-card.crono.on {
 .bank-list button.on { background: #f2f3f5; }
 .cash-chip {
   display: inline-flex !important;
-  align-items: center;
+  flex-direction: row !important;
+  align-items: center !important;
   gap: 8px;
 }
 .cash-chip .bank-mark {
-  width: 24px;
-  height: 24px;
-}
-.cash-chip > span {
-  display: grid;
-  gap: 1px;
-  text-align: left;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
 }
 .cash-add {
   width: 100%;
