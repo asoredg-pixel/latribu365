@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -1052,12 +1052,29 @@
       + '<div class="buy-line-row">' + linePhoto(line.product) + pick + qty + price + trash + "</div>"
       + "</article>";
   }
+  function saleGroupKey(s) {
+    if (!s) return "";
+    if (s.saleGroup) return "g:" + String(s.saleGroup);
+    return "f:" + String(s.date || "") + "|" + String(s.client || "") + "|" + String(s.by || "");
+  }
+  function salesGroupedWith(sale) {
+    if (!sale) return [];
+    var key = saleGroupKey(sale);
+    return (db.sales || []).filter(function (s) { return saleGroupKey(s) === key; })
+      .slice()
+      .sort(function (a, b) { return String(a.id || "").localeCompare(String(b.id || "")); });
+  }
   function lineStockRemaining(product, lineIndex) {
     if (!product) return 0;
     var base = productStock(product);
-    if (draft && draft.editId && draft.kind === "venta") {
-      var oldSale = (db.sales || []).filter(function (s) { return s.id === draft.editId; })[0];
-      if (oldSale && oldSale.product === product) base += L.num(oldSale.qty);
+    if (draft && draft.kind === "venta" && (draft.editId || (draft.editSaleIds && draft.editSaleIds.length))) {
+      var editIds = draft.editSaleIds && draft.editSaleIds.length
+        ? draft.editSaleIds
+        : [draft.editId];
+      (db.sales || []).forEach(function (s) {
+        if (editIds.indexOf(s.id) < 0) return;
+        if (s.product === product) base += L.num(s.qty);
+      });
     }
     var lines = saleLines();
     var used = 0;
@@ -2437,12 +2454,46 @@
   }
   function movements() {
     var rows = [];
-    db.sales.forEach(function (s) {
-      rows.push({ date: s.date, kind: "Venta", title: s.client, detail: s.product + " · " + s.qty + (s.by ? " · " + s.by : ""), amount: s.total, sign: "in", bucket: "sales", id: s.id, legacy: s.legacy, tone: "sell", group: "venta" });
+    var saleSeen = {};
+    (db.sales || []).forEach(function (s) {
+      var key = saleGroupKey(s);
+      if (saleSeen[key]) return;
+      saleSeen[key] = true;
+      var group = salesGroupedWith(s);
+      var amount = 0;
+      var legacy = false;
+      var names = [];
+      group.forEach(function (g) {
+        amount += L.num(g.total);
+        if (g.legacy) legacy = true;
+        names.push(g.product + " · " + g.qty);
+      });
+      var detail;
+      if (group.length === 1) {
+        detail = names[0] + (s.by ? " · " + s.by : "");
+      } else {
+        var preview = names.slice(0, 2).join(", ");
+        if (names.length > 2) preview += " +" + (names.length - 2);
+        detail = group.length + " productos · " + preview + (s.by ? " · " + s.by : "");
+      }
+      rows.push({
+        date: s.date,
+        kind: "Venta",
+        title: clientLabel(s.client),
+        detail: detail,
+        amount: amount,
+        sign: "in",
+        bucket: "sales",
+        id: group[0].id,
+        saleIds: group.map(function (g) { return g.id; }),
+        legacy: legacy,
+        tone: "sell",
+        group: "venta",
+      });
     });
     db.payments.forEach(function (p) {
       if (p.method === "Ajuste") return;
-      rows.push({ date: p.date, kind: "Pago", title: p.client, detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "in", group: "ingreso" });
+      rows.push({ date: p.date, kind: "Pago", title: clientLabel(p.client), detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id, legacy: p.legacy, tone: "in", group: "ingreso" });
     });
     db.purchases.forEach(function (p) {
       rows.push({ date: p.date, kind: p.type || "Compra", title: p.product, detail: (p.document || "Sin factura") + " · " + p.qty + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id, legacy: p.legacy, tone: "buy", group: "compra" });
@@ -2615,7 +2666,14 @@
       if (filter === "Todos") return true;
       return m.group === filter;
     });
-    return chips + '<section class="card list-card">' + (rows.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section>";
+    var limit = Math.max(20, L.num(ui.histLimit) || 20);
+    var shown = rows.slice(0, limit);
+    var more = rows.length > shown.length
+      ? '<button type="button" class="btn ghost" data-act="hist-more">Más</button>'
+      : "";
+    return chips
+      + '<section class="card list-card">' + (shown.map(rowHtml).join("") || '<p class="help">No hay movimientos en esta lista.</p>') + "</section>"
+      + more;
   }
 
   function viewHistory() {
@@ -2644,17 +2702,28 @@
     if (m.bucket === "sales") {
       var sale = (db.sales || []).filter(function (x) { return x.id === m.id; })[0];
       if (!sale) return null;
-      var unit = L.num(sale.qty) > 0 ? Math.round(L.num(sale.total) / L.num(sale.qty)) : L.num(sale.total);
-      var linkedPay = saleLinkedAbono(sale);
+      var groupSales = (m.saleIds && m.saleIds.length
+        ? (db.sales || []).filter(function (x) { return m.saleIds.indexOf(x.id) >= 0; })
+        : salesGroupedWith(sale))
+        .slice()
+        .sort(function (a, b) { return String(a.id || "").localeCompare(String(b.id || "")); });
+      if (!groupSales.length) groupSales = [sale];
+      var linkedPay = saleLinkedAbono(groupSales[0]);
+      var noteCommon = "";
+      if (groupSales.length === 1) noteCommon = groupSales[0].note || "";
       return defaultDraft("venta", {
-        editId: sale.id,
+        editId: groupSales[0].id,
+        editSaleIds: groupSales.map(function (g) { return g.id; }),
         editPayId: linkedPay ? linkedPay.id : "",
-        date: sale.date,
-        client: sale.client,
-        note: sale.note || "",
+        date: groupSales[0].date,
+        client: groupSales[0].client,
+        note: noteCommon,
         abono: linkedPay ? String(Math.round(L.num(linkedPay.amount))) : "",
         payMethod: linkedPay ? (L.cashLabel(linkedPay.method) || "") : "",
-        saleLines: [createSaleLine({ product: sale.product, qty: String(sale.qty), unitPrice: String(unit), total: String(sale.total) })],
+        saleLines: groupSales.map(function (g) {
+          var unit = L.num(g.qty) > 0 ? Math.round(L.num(g.total) / L.num(g.qty)) : L.num(g.total);
+          return createSaleLine({ product: g.product, qty: String(g.qty), unitPrice: String(unit), total: String(g.total), note: g.note || "" });
+        }),
       });
     }
     if (m.bucket === "payments") {
@@ -4921,34 +4990,34 @@
       if (d.editId) {
         var editSale = (db.sales || []).filter(function (s) { return s.id === d.editId; })[0];
         if (!editSale) return fail("No encuentro esa venta.");
-        var one = lines[0];
-        editSale.date = d.date;
-        editSale.client = d.client;
-        editSale.product = one.product;
-        editSale.qty = parseMoney(one.qty);
-        editSale.total = parseMoney(one.total);
-        editSale.costUnit = L.receivedCost(db, one.product).unit;
-        editSale.note = [d.note, one.note].filter(Boolean).join(" · ");
-        editSale.legacy = false;
-        for (var extra = 1; extra < lines.length; extra++) {
-          var extraLine = lines[extra];
+        var oldGroup = (d.editSaleIds && d.editSaleIds.length
+          ? (db.sales || []).filter(function (s) { return d.editSaleIds.indexOf(s.id) >= 0; })
+          : salesGroupedWith(editSale));
+        var dropIds = {};
+        oldGroup.forEach(function (s) { dropIds[s.id] = true; });
+        dropIds[editSale.id] = true;
+        var keepGroup = editSale.saleGroup || (oldGroup[0] && oldGroup[0].saleGroup) || L.uid("vg");
+        db.sales = (db.sales || []).filter(function (s) { return !dropIds[s.id]; });
+        lines.forEach(function (line) {
           db.sales.push({
             id: L.uid("v"),
             date: d.date,
             client: d.client,
-            product: extraLine.product,
-            qty: parseMoney(extraLine.qty),
-            total: parseMoney(extraLine.total),
-            costUnit: L.receivedCost(db, extraLine.product).unit,
-            note: [d.note, extraLine.note].filter(Boolean).join(" · "),
+            product: line.product,
+            qty: parseMoney(line.qty),
+            total: parseMoney(line.total),
+            costUnit: L.receivedCost(db, line.product).unit,
+            note: [d.note, line.note].filter(Boolean).join(" · "),
             by: person(),
+            saleGroup: keepGroup,
             legacy: false,
           });
-        }
+        });
         writeSaleAbono(d.editPayId || "");
         var dueEdit = subtotal - paid;
         afterSave("Venta ajustada. Total " + money(subtotal) + (dueEdit > 0 ? " · saldo " + money(dueEdit) + "." : " · pagada completa."));
       } else {
+        var newGroup = L.uid("vg");
         lines.forEach(function (line) {
           var qty = parseMoney(line.qty);
           var totalLine = parseMoney(line.total);
@@ -4963,6 +5032,7 @@
             costUnit: cost,
             note: [d.note, line.note].filter(Boolean).join(" · "),
             by: person(),
+            saleGroup: newGroup,
             legacy: false,
           });
         });
@@ -5649,6 +5719,7 @@
     if (act === "hist-mode") {
       var nextMode = t.dataset.mode || "grafica";
       ui.histMode = nextMode === "lista" || nextMode === "caja" ? nextMode : "grafica";
+      ui.histLimit = 20;
       render();
       return;
     }
@@ -5656,6 +5727,12 @@
       var nextFilter = t.dataset.value || "Todos";
       ui.histFilter = ui.histFilter === nextFilter && nextFilter !== "Todos" ? "Todos" : nextFilter;
       if (ui.histMode !== "caja") ui.histMode = "lista";
+      ui.histLimit = 20;
+      render();
+      return;
+    }
+    if (act === "hist-more") {
+      ui.histLimit = (L.num(ui.histLimit) || 20) + 20;
       render();
       return;
     }
@@ -6146,8 +6223,17 @@
       var bucket = t.dataset.bucket;
       var id = t.dataset.id;
       modal = { title: "¿Quitar este registro?", text: "Esta acción cambia tus números.", yes: "Quitar", onYes: function () {
-        if (bucket === "personal") db.personal.movements = db.personal.movements.filter(function (x) { return x.id !== id; });
-        else db[bucket] = db[bucket].filter(function (x) { return x.id !== id; });
+        if (bucket === "personal") {
+          db.personal.movements = db.personal.movements.filter(function (x) { return x.id !== id; });
+        } else if (bucket === "sales") {
+          var seedSale = (db.sales || []).filter(function (x) { return x.id === id; })[0];
+          var drop = {};
+          salesGroupedWith(seedSale).forEach(function (s) { drop[s.id] = true; });
+          drop[id] = true;
+          db.sales = (db.sales || []).filter(function (x) { return !drop[x.id]; });
+        } else {
+          db[bucket] = db[bucket].filter(function (x) { return x.id !== id; });
+        }
         persist();
         toast("Registro eliminado.");
         back();
