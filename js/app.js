@@ -1157,7 +1157,7 @@
       return '<div class="sale-line bare" data-sale-card="' + idx + '">' + pick + "</div>";
     }
     var head = canRemove
-      ? '<div class="sale-line-head"><button type="button" class="chip" data-act="sale-line-remove" data-line="' + idx + '">Quitar</button></div>'
+      ? '<div class="sale-line-head"><button type="button" class="buy-trash" data-act="sale-line-remove" data-line="' + idx + '" aria-label="Quitar producto">' + icon("trash") + "</button></div>"
       : "";
     var metaBits = [];
     if (!quoting) metaBits.push("Stock disponible: " + trimNum(left));
@@ -2991,7 +2991,9 @@
     return '<span class="shot' + (big ? " big" : "") + '"><img src="' + src + '" alt="" onerror="this.parentNode.classList.add(\'empty\');this.remove()"><span class="ava">' + mark + "</span></span>";
   }
   function photoActions(hasPhoto) {
-    return '<h3>Foto</h3><div class="photo-actions"><label class="btn ghost">Tomar foto<input type="file" accept="image/*" capture="environment" data-photo="pick"></label><label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-photo="pick"></label></div>' + (hasPhoto ? '<button type="button" class="btn danger" data-act="clear-photo">Quitar foto</button>' : "") + '<p class="help">Toma la foto del empaque o elige una que ya tengas. Se guarda con el producto.</p>';
+    return '<h3>Foto</h3><div class="photo-actions"><label class="btn ghost">Tomar foto<input type="file" accept="image/*" capture="environment" data-photo="pick"></label><label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-photo="pick"></label>'
+      + (hasPhoto ? '<button type="button" class="buy-trash" data-act="clear-photo" aria-label="Quitar foto">' + icon("trash") + "</button>" : "")
+      + '</div><p class="help">Toma la foto del empaque o elige una que ya tengas. Se guarda con el producto.</p>';
   }
   function rememberEdits() {
     var nameEl = document.getElementById("productName");
@@ -3112,7 +3114,7 @@
       var wa = waUrl("", msg);
       return '<div class="video-row"><a class="video-link" href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(shortVideoLabel(v.url)) + '</a><div class="rebuy-actions">'
         + '<button type="button" class="icon-btn wa" data-act="whatsapp" data-url="' + esc(wa) + '" data-text="' + esc(msg) + '" aria-label="Compartir video por WhatsApp">' + icon("whatsapp") + "</button>"
-        + '<button type="button" class="icon-btn video-del" data-act="remove-product-video" data-id="' + esc(v.id) + '" aria-label="Quitar video">' + icon("x") + "</button>"
+        + '<button type="button" class="buy-trash" data-act="remove-product-video" data-id="' + esc(v.id) + '" aria-label="Quitar video">' + icon("trash") + "</button>"
         + "</div></div>";
     }).join("");
     var videosBlock = '<h3>Añadir videos</h3>'
@@ -3205,7 +3207,7 @@
     if (!c) return '<section class="screen plain"><p>No encuentro ese cliente.</p></section>';
     var raw = db.clients.filter(function (x) { return x.name === name; })[0];
     var usedClient = db.sales.some(function (s) { return s.client === name; }) || db.payments.some(function (p) { return p.client === name; });
-    var removeClient = usedClient ? "" : '<button class="btn danger" data-act="delete-client" data-name="' + esc(name) + '">Quitar de la lista</button>';
+    var removeClient = usedClient ? "" : '<button type="button" class="buy-trash" data-act="delete-client" data-name="' + esc(name) + '" aria-label="Quitar de la lista" title="Quitar de la lista">' + icon("trash") + "</button>";
     if (!ui.clientMoves) resetClientMoves();
     var moves = ui.clientMoves;
     var sixMonthsAgo = L.addDays(L.todayISO(), -182);

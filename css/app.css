@@ -1756,35 +1756,40 @@ button.loyalty-pal-card.crono.on {
 }
 .buy-line .buy-qty {
   flex: 0 0 auto;
-  width: 86px;
-  grid-template-columns: 26px 1fr 26px;
+  width: 78px;
+  grid-template-columns: 24px 1fr 24px;
   gap: 2px;
 }
 .buy-line .buy-qty .input {
   padding: 4px 0;
-  font-size: .86rem;
+  font-size: .82rem;
   text-align: center;
   min-height: 32px;
 }
 .buy-line .buy-qty .qty-btn {
-  width: 26px;
+  width: 24px;
   height: 32px;
   border-radius: 8px;
   font-size: 1.05rem;
 }
 .buy-line .buy-amount {
-  flex: 0 1 96px;
-  min-width: 78px;
-  max-width: 110px;
+  flex: 0 0 auto;
+  width: 132px;
+  min-width: 132px;
+  max-width: 132px;
+  padding: 0 8px;
+  min-height: 32px;
+  gap: 4px;
 }
 .buy-line .buy-amount .input {
-  padding: 6px 6px;
-  font-size: .84rem;
-  min-height: 32px;
+  padding: 4px 2px;
+  font-size: .82rem;
+  min-height: 30px;
+  font-variant-numeric: tabular-nums;
 }
 .buy-line .buy-amount .money-prefix {
-  font-size: .78rem;
-  padding-left: 6px;
+  font-size: .76rem;
+  padding-left: 0;
 }
 .buy-trash {
   flex: 0 0 auto;
@@ -2108,9 +2113,10 @@ button.loyalty-pal-card.crono.on {
 }
 .origin-card.add b { padding-top: 14px; color: var(--teal-2); }
 .origin-card.add small { padding-bottom: 14px; color: var(--muted); }
-.photo-actions { display: flex; gap: 8px; margin: 0 0 8px; }
+.photo-actions { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
 .photo-actions .btn { position: relative; flex: 1; width: auto; display: grid; place-items: center; cursor: pointer; text-align: center; overflow: hidden; }
 .photo-actions input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.photo-actions .buy-trash { flex: 0 0 auto; }
 .shot {
   width: 44px;
   height: 44px;
