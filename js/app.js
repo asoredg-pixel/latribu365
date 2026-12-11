@@ -873,16 +873,29 @@
       .replace(/[ \t]+/g, " ")
       .replace(/\r/g, "\n");
   }
-  function parseInvoiceMoneyCO(raw) {
+  function parseInvoiceMoneyCORaw(raw) {
     var t = String(raw || "").trim();
     if (!t) return 0;
     // Amway CO: 184.663,86 o 25.199,00
     if (/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(t)) {
-      return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) || 0);
+      return Number(t.replace(/\./g, "").replace(",", ".")) || 0;
     }
     if (/^\d{1,3}(?:\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, "")) || 0;
-    if (t.indexOf(",") >= 0) return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) || 0);
-    return Number(String(t).replace(/[^\d]/g, "")) || 0;
+    if (t.indexOf(",") >= 0) return Number(t.replace(/\./g, "").replace(",", ".")) || 0;
+    return Number(String(t).replace(/[^\d.]/g, "")) || 0;
+  }
+  function parseInvoiceMoneyCO(raw) {
+    return Math.round(parseInvoiceMoneyCORaw(raw) || 0);
+  }
+  function invoiceLineHasIva19(rest) {
+    var t = String(rest || "");
+    return /IVA\s*19(?:[.,]\d{2})?/i.test(t) || /\b19(?:[.,]00)?\s*%/.test(t);
+  }
+  function invoicePaidAmount(baseRaw, rest) {
+    var base = parseInvoiceMoneyCORaw(baseRaw);
+    if (!(base > 0)) return 0;
+    if (invoiceLineHasIva19(rest)) return Math.round(base * 1.19);
+    return Math.round(base);
   }
   function normalizeAmwayCode(code) {
     return String(code || "").trim().toUpperCase().replace(/(CO|SP|SV|S|V)$/i, "");
@@ -922,6 +935,7 @@
 
     // Filas Amway: # CANT 94 DESCRIPCIÓN [CÓDIGO] [IVA 19,00|0,00] UNITARIO TOTAL
     // El 94 es tarifa de impuesto, NO la cantidad.
+    // PRECIO TOTAL es base sin IVA; si la línea trae IVA 19%, el valor pagado = base * 1.19.
     var rowRe = /^(\d{1,2})\s+(\d{1,3})\s+94\s+(.+)$/;
     var used = {};
     rows.forEach(function (line) {
@@ -932,7 +946,8 @@
       var rest = m[3];
       var moneyToks = rest.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
       if (!moneyToks.length) return;
-      var total = parseInvoiceMoneyCO(moneyToks[moneyToks.length - 1]);
+      var baseTok = moneyToks[moneyToks.length - 1];
+      var total = invoicePaidAmount(baseTok, rest);
       if (!(total > 0)) return;
 
       if (/Cargo de Manejo|SRV0001|Flete|Env[ií]o Amway/i.test(rest)) {
@@ -945,6 +960,7 @@
         .replace(/\d{1,3}(?:\.\d{3})*,\d{2}/g, " ")
         .replace(/\bIVA\b/gi, " ")
         .replace(/\b19,00\b/g, " ")
+        .replace(/\b19\.00\b/g, " ")
         .replace(/\b0,00\b/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -957,7 +973,13 @@
       var name = prod ? prod.name : (desc || code);
       if (used[name]) return;
       used[name] = 1;
-      out.lines.push({ product: name, qty: String(qty), amount: String(total), code: code });
+      out.lines.push({
+        product: name,
+        qty: String(qty),
+        amount: String(total),
+        code: code,
+        iva: invoiceLineHasIva19(rest) ? 19 : 0,
+      });
     });
 
     if (!out.shipApply) {
@@ -966,7 +988,7 @@
         var shipMoney = shipLine.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
         if (shipMoney.length) {
           out.shipApply = true;
-          out.shipAmount = parseInvoiceMoneyCO(shipMoney[shipMoney.length - 1]);
+          out.shipAmount = invoicePaidAmount(shipMoney[shipMoney.length - 1], shipLine);
         }
       }
     }
