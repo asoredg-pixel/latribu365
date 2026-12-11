@@ -2538,24 +2538,32 @@
     if (!(total > 0)) {
       return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">'
         + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e5dccb" stroke-width="' + stroke + '"/>'
-        + '<text x="' + cx + '" y="' + (cy - 4) + '" text-anchor="middle" class="donut-total">0</text>'
-        + '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="donut-cap">Sin datos</text>'
+        + '<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" class="donut-total">0</text>'
         + "</svg>";
     }
     var c = 2 * Math.PI * r;
     var offset = 0;
-    var arcs = slices.filter(function (sl) { return L.num(sl.value) > 0; }).map(function (sl) {
-      var len = (L.num(sl.value) / total) * c;
+    var arcs = "";
+    var labels = "";
+    slices.filter(function (sl) { return L.num(sl.value) > 0; }).forEach(function (sl) {
+      var val = L.num(sl.value);
+      var len = (val / total) * c;
       var gap = Math.min(6, len * 0.04);
       var dash = Math.max(0, len - gap);
-      var el = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + sl.color + '" stroke-width="' + stroke + '" stroke-linecap="butt" stroke-dasharray="' + dash.toFixed(2) + " " + (c - dash).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + " " + cy + ')"/>';
+      arcs += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + sl.color + '" stroke-width="' + stroke + '" stroke-linecap="butt" stroke-dasharray="' + dash.toFixed(2) + " " + (c - dash).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + " " + cy + ')"/>';
+      var pctVal = Math.round(val / total * 100);
+      if (pctVal >= 6) {
+        var mid = -Math.PI / 2 + ((offset + len / 2) / c) * 2 * Math.PI;
+        var lx = cx + Math.cos(mid) * r;
+        var ly = cy + Math.sin(mid) * r;
+        labels += '<text x="' + lx.toFixed(1) + '" y="' + (ly + 4).toFixed(1) + '" text-anchor="middle" class="donut-pct">' + pctVal + "%</text>";
+      }
       offset += len;
-      return el;
-    }).join("");
+    });
     return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" role="img" aria-label="Distribución del dinero">'
       + arcs
-      + '<text x="' + cx + '" y="' + (cy - 6) + '" text-anchor="middle" class="donut-total">' + esc(money(total)) + "</text>"
-      + '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="donut-cap">En juego</text>'
+      + labels
+      + '<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" class="donut-total">' + esc(money(total)) + "</text>"
       + "</svg>";
   }
 
@@ -2563,21 +2571,28 @@
     var slices = capitalSlices();
     var total = 0;
     slices.forEach(function (sl) { total += Math.max(0, L.num(sl.value)); });
+    var goMap = {
+      stock: { act: "push", to: "inventory" },
+      cobrar: { act: "push", to: "caja-cobrar" },
+      cobrado: { act: "hist-mode", mode: "caja" },
+      deuda: { act: "push", to: "caja-deudas" },
+    };
     var legend = slices.map(function (sl) {
       var pctVal = total > 0 ? Math.round(L.num(sl.value) / total * 100) : 0;
-      return '<div class="cap-row">'
+      var go = goMap[sl.key] || { act: "push", to: "history" };
+      var attrs = go.act === "hist-mode"
+        ? 'data-act="hist-mode" data-mode="' + esc(go.mode) + '"'
+        : 'data-act="push" data-to="' + esc(go.to) + '"';
+      return '<button type="button" class="cap-row" ' + attrs + '>'
         + '<span class="cap-ico" style="background:' + sl.color + '"></span>'
-        + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + esc(sl.hint) + " · " + pctVal + "%</small></span>"
+        + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + pctVal + "%</small></span>"
         + "<strong>" + money(sl.value) + "</strong>"
-        + "</div>";
+        + "</button>";
     }).join("");
     return '<article class="card chart-card">'
-      + "<h3>¿Dónde está el dinero?</h3>"
-      + '<p class="help">De lo movido en el negocio: lo que sigue en stock, lo vendido por cobrar, lo ya cobrado y las deudas.</p>'
       + '<div class="donut-wrap">' + donutSvg(slices, 230) + "</div>"
       + '<div class="cap-list">' + legend + "</div>"
-      + "</article>"
-      + '<p class="help chart-note">La venta fiada aparece en por cobrar. Cuando pagan, pasa a ya cobrado (ingreso) sin duplicar el efectivo.</p>';
+      + "</article>";
   }
 
   function viewHistoryList() {
