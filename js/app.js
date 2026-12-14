@@ -2448,7 +2448,7 @@
     var section = sectionName();
     var pending = loyaltyPendingCount();
     var items = [
-      ["home", "Tienda", "shop", "Mi negocio", ""],
+      ["home", "Negocio", "shop", "Mi negocio", ""],
       ["day", "Hoy", "sun", "Hoy", " center"],
       ["lead", "Liderazgo", "people", "Liderazgo", ""],
     ];
@@ -5037,7 +5037,7 @@
       return;
     }
     var r = route();
-    app.innerHTML = '<div class="shell">' + header() + view() + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
+    app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
