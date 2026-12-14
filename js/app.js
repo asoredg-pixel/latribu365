@@ -2089,6 +2089,11 @@
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
     }
+    // Iconos de transacciones (referencia): Venta / Compra / Sacar / Ingresar
+    var txMap = { bag: "tx-venta", cart: "tx-compra", withdraw: "tx-sacar", deposit: "tx-ingresar" };
+    if (txMap[name]) {
+      return '<img class="tx-mark" src="img/' + txMap[name] + '.png" width="40" height="40" alt="" decoding="async">';
+    }
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
   }
 
