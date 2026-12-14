@@ -353,6 +353,67 @@ body:has(.fire-gate) {
   height: 26px;
 }
 .invoice-gen:active { transform: scale(.98); }
+.pay-sale-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.pay-sale-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pay-sale-item.on {
+  border-color: #1c6b45;
+  background: #f3faf5;
+}
+.pay-sale-check {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 6px;
+  border: 2px solid #9ab0a4;
+  flex: 0 0 auto;
+  background: #fff;
+  position: relative;
+}
+.pay-sale-item.on .pay-sale-check {
+  border-color: #1c6b45;
+  background: #1c6b45;
+}
+.pay-sale-item.on .pay-sale-check::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 5px;
+  height: 10px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pay-sale-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pay-sale-copy b {
+  font-size: .95rem;
+  font-weight: 750;
+}
+.pay-sale-copy small {
+  color: var(--muted);
+  font-size: .8rem;
+}
 .owing-row {
   display: flex;
   align-items: center;

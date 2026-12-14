@@ -1200,50 +1200,130 @@
       + '<div class="kv"><span>Total línea</span><strong data-line-total="' + idx + '">' + money(parseMoney(line.total)) + "</strong></div>";
     return '<article class="card sale-line" data-sale-card="' + idx + '">' + head + pick + details + "</article>";
   }
-  function statementRows(clientName) {
-    var rows = db.sales.filter(function (s) {
-      return isHomeClient(clientName) ? isHomeClient(s.client) : s.client === clientName;
-    }).sort(function (a, b) {
-      return String(a.date || "").localeCompare(String(b.date || ""));
-    });
-    var list = rows.map(function (s) {
-      var prod = findProduct(s.product) || {};
-      var src = "";
-      if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
-      else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
-      return {
+  function clientMatch(a, b) {
+    if (isHomeClient(a) || isHomeClient(b)) return isHomeClient(a) && isHomeClient(b);
+    return a === b;
+  }
+  function saleKey(s) {
+    return String(s.id || ("sale|" + s.client + "|" + s.product + "|" + s.date + "|" + s.total));
+  }
+  function consumoKey(c) {
+    return String(c.id || ("consumo|" + c.product + "|" + c.date + "|" + c.qty));
+  }
+  function paymentSaleIds(p) {
+    if (!p) return [];
+    if (Array.isArray(p.saleIds)) return p.saleIds.map(String).filter(Boolean);
+    return [];
+  }
+  function clientChargeItems(clientName) {
+    var items = [];
+    (db.sales || []).forEach(function (s) {
+      if (!clientMatch(s.client, clientName)) return;
+      items.push({
+        id: saleKey(s),
+        kind: "sale",
         product: s.product,
         qty: L.num(s.qty),
         unit: L.num(s.qty) ? Math.round(L.num(s.total) / L.num(s.qty)) : 0,
         total: L.num(s.total),
         date: s.date,
-        imgSrc: src,
-      };
+      });
     });
     if (isHomeClient(clientName)) {
-      db.consumption.forEach(function (c) {
-        var prod = findProduct(c.product) || {};
-        var src = "";
-        if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
-        else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
-        list.push({
+      (db.consumption || []).forEach(function (c) {
+        items.push({
+          id: consumoKey(c),
+          kind: "consumo",
           product: c.product,
           qty: L.num(c.qty),
           unit: L.num(c.dealerUnit),
           total: Math.round(L.num(c.dealerUnit) * L.num(c.qty)),
           date: c.date,
-          imgSrc: src,
         });
       });
-      list.sort(function (a, b) { return String(a.date || "").localeCompare(String(b.date || "")); });
     }
-    var sold = 0;
-    for (var i = 0; i < list.length; i++) sold += list[i].total;
-    var paid = 0;
-    db.payments.forEach(function (p) {
-      if (isHomeClient(clientName) ? isHomeClient(p.client) : p.client === clientName) paid += L.num(p.amount);
+    items.sort(function (a, b) {
+      var d = String(a.date || "").localeCompare(String(b.date || ""));
+      if (d) return d;
+      return String(a.id).localeCompare(String(b.id));
     });
-    return { rows: list, sold: sold, paid: paid, due: Math.max(0, sold - paid) };
+    return items;
+  }
+  function allocateClientPayments(clientName) {
+    var items = clientChargeItems(clientName);
+    var paidMap = {};
+    items.forEach(function (it) { paidMap[it.id] = 0; });
+    function dueOf(id, total) {
+      return Math.max(0, L.num(total) - L.num(paidMap[id]));
+    }
+    function applyAmount(ids, amount) {
+      var rem = Math.max(0, L.num(amount));
+      if (!(rem > 0)) return;
+      var target = ids && ids.length
+        ? items.filter(function (it) { return ids.indexOf(it.id) >= 0; })
+        : items;
+      for (var i = 0; i < target.length && rem > 0; i++) {
+        var it = target[i];
+        var room = dueOf(it.id, it.total);
+        if (!(room > 0)) continue;
+        var take = Math.min(room, rem);
+        paidMap[it.id] += take;
+        rem -= take;
+      }
+    }
+    var pays = (db.payments || []).filter(function (p) {
+      return clientMatch(p.client, clientName);
+    }).slice().sort(function (a, b) {
+      var d = String(a.date || "").localeCompare(String(b.date || ""));
+      if (d) return d;
+      return String(a.id || "").localeCompare(String(b.id || ""));
+    });
+    pays.forEach(function (p) {
+      var ids = paymentSaleIds(p);
+      if (ids.length) applyAmount(ids, p.amount);
+    });
+    pays.forEach(function (p) {
+      var ids = paymentSaleIds(p);
+      if (!ids.length) applyAmount(null, p.amount);
+    });
+    return items.map(function (it) {
+      var paid = Math.min(L.num(it.total), L.num(paidMap[it.id]));
+      var due = Math.max(0, L.num(it.total) - paid);
+      var prod = findProduct(it.product) || {};
+      var src = "";
+      if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
+      else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
+      return {
+        id: it.id,
+        product: it.product,
+        qty: it.qty,
+        unit: it.unit,
+        total: it.total,
+        paid: paid,
+        due: due,
+        date: it.date,
+        imgSrc: src,
+      };
+    });
+  }
+  function openClientCharges(clientName) {
+    return allocateClientPayments(clientName).filter(function (r) { return r.due > 0.5; });
+  }
+  function statementRows(clientName) {
+    var open = openClientCharges(clientName);
+    var due = 0;
+    open.forEach(function (r) { due += r.due; });
+    var rows = open.map(function (r) {
+      return {
+        product: r.product,
+        qty: r.qty,
+        unit: r.unit,
+        total: r.due,
+        date: r.date,
+        imgSrc: r.imgSrc,
+      };
+    });
+    return { rows: rows, sold: due, paid: 0, due: due, openOnly: true };
   }
   function drawStatementImage(clientName, custom) {
     var isQuote = !!(custom && custom.kind === "quote");
@@ -1543,15 +1623,17 @@
       } else {
         g.font = "600 30px Segoe UI, system-ui, sans-serif";
         g.fillStyle = mute;
-        g.fillText("Total compra", tableX + 8, footY);
+        g.fillText(st.openOnly ? "Total por cobrar" : "Total compra", tableX + 8, footY);
         g.fillStyle = ink;
         g.fillText(money(st.sold), tableX + tableW - 8 - g.measureText(money(st.sold)).width, footY);
-        footY += 42;
-        g.fillStyle = mute;
-        g.fillText("Abonos", tableX + 8, footY);
-        g.fillStyle = ink;
-        var abonoTxt = "− " + money(st.paid);
-        g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
+        if (!st.openOnly && L.num(st.paid) > 0) {
+          footY += 42;
+          g.fillStyle = mute;
+          g.fillText("Abonos", tableX + 8, footY);
+          g.fillStyle = ink;
+          var abonoTxt = "− " + money(st.paid);
+          g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
+        }
 
         footY += 28;
         var boxW = 360;
@@ -2811,6 +2893,7 @@
     if (m.bucket === "payments") {
       var pay = (db.payments || []).filter(function (x) { return x.id === m.id; })[0];
       if (!pay) return null;
+      var payIds = paymentSaleIds(pay);
       return defaultDraft("pago", {
         editId: pay.id,
         date: pay.date,
@@ -2818,6 +2901,8 @@
         amount: String(Math.round(L.num(pay.amount))),
         method: L.cashLabel(pay.method) || "",
         note: pay.note || "",
+        payApply: payIds.length ? "products" : "total",
+        paySaleIds: payIds.slice(),
       });
     }
     if (m.bucket === "purchases") {
@@ -3741,6 +3826,8 @@
       ivaPct: "19",
       who: "Hogar",
       personalKind: "Gasto",
+      payApply: "total",
+      paySaleIds: [],
       totalTouched: false,
       ivaTouched: false,
       name: "",
@@ -3857,9 +3944,58 @@
         + "</div>";
     } else if (kind === "pago") {
       var client = snap().clients.filter(function (c) { return c.name === draft.client; })[0];
-      var hint = client ? "Saldo actual " + money(client.balance) + "." : "Elige a quién le estás recibiendo el abono o el pago.";
+      var openPays = draft.client ? openClientCharges(draft.client) : [];
+      if (draft.editId) {
+        var editPay0 = (db.payments || []).filter(function (p) { return p.id === draft.editId; })[0];
+        var editIds0 = paymentSaleIds(editPay0);
+        if (editIds0.length) {
+          allocateClientPayments(draft.client).forEach(function (r) {
+            if (editIds0.indexOf(r.id) >= 0 && !openPays.some(function (o) { return o.id === r.id; })) {
+              openPays.push(r);
+            }
+          });
+        }
+      }
+      if (!Array.isArray(draft.paySaleIds)) draft.paySaleIds = [];
+      if (!draft.payApply) draft.payApply = "total";
+      var selectedDue = 0;
+      draft.paySaleIds.forEach(function (id) {
+        var hit = openPays.filter(function (r) { return r.id === id; })[0];
+        if (hit) selectedDue += hit.due;
+      });
+      var applyBox = '<span class="field"><span>El pago aplica a</span></span>'
+        + '<div class="choices compact">'
+        + '<button type="button" class="chip ' + (draft.payApply === "total" ? "on" : "") + '" data-act="choice" data-name="payApply" data-value="total">Total de la deuda</button>'
+        + '<button type="button" class="chip ' + (draft.payApply === "products" ? "on" : "") + '" data-act="choice" data-name="payApply" data-value="products">Productos</button>'
+        + "</div>";
+      var productPick = "";
+      if (draft.payApply === "products") {
+        if (!draft.client) {
+          productPick = '<p class="help">Primero elige el cliente.</p>';
+        } else if (!openPays.length) {
+          productPick = '<p class="help">No hay productos pendientes por cobrar.</p>';
+        } else {
+          productPick = '<div class="pay-sale-list">'
+            + openPays.map(function (r) {
+              var on = draft.paySaleIds.indexOf(r.id) >= 0;
+              return '<button type="button" class="pay-sale-item' + (on ? " on" : "") + '" data-act="toggle-pay-sale" data-id="' + esc(r.id) + '">'
+                + '<span class="pay-sale-check" aria-hidden="true"></span>'
+                + '<span class="pay-sale-copy"><b>' + esc(r.product) + "</b><small>" + esc(L.formatDay(r.date)) + " · debe " + money(r.due) + "</small></span>"
+                + "</button>";
+            }).join("")
+            + "</div>"
+            + (selectedDue > 0
+              ? '<p class="help">Selección: ' + money(selectedDue) + ". Puedes pagar menos como abono sobre esos productos.</p>"
+              : '<p class="help">Marca los productos que está pagando o abonando.</p>');
+        }
+      }
+      var hint = client
+        ? ("Saldo actual " + money(client.balance) + "." + (draft.payApply === "total" ? " El abono se aplica a lo más antiguo primero." : ""))
+        : "Elige a quién le estás recibiendo el abono o el pago.";
       body = field("Fecha", "date", "text")
         + pickButton("Cliente", "client", "Elegir cliente u Hogar")
+        + applyBox
+        + productPick
         + moneyField("Monto", "amount")
         + '<span class="field"><span>A qué fuente de caja llega</span></span>' + cashSourceChoices("method")
         + field("Nota", "note", "text", "Ej. abono parcial o pago del producto")
@@ -5080,10 +5216,11 @@
       if (paid < 0) paid = 0;
       if (paid > subtotal) paid = subtotal;
       if (paid > 0 && !L.cashChannel(d.payMethod)) return fail("Elige a qué fuente de caja llega el abono.");
-      function writeSaleAbono(keepPayId) {
+      function writeSaleAbono(keepPayId, saleIds) {
         var existing = keepPayId
           ? (db.payments || []).filter(function (p) { return p.id === keepPayId; })[0]
           : null;
+        var ids = Array.isArray(saleIds) ? saleIds.slice() : [];
         if (paid > 0) {
           if (existing) {
             existing.date = d.date;
@@ -5091,6 +5228,7 @@
             existing.amount = paid;
             existing.method = L.cashLabel(d.payMethod);
             existing.note = existing.note || "Abono registrado con la venta";
+            existing.saleIds = ids;
             existing.legacy = false;
           } else {
             db.payments.push({
@@ -5100,6 +5238,7 @@
               amount: paid,
               method: L.cashLabel(d.payMethod),
               note: "Abono registrado con la venta",
+              saleIds: ids,
               by: person(),
               legacy: false,
             });
@@ -5119,8 +5258,9 @@
         dropIds[editSale.id] = true;
         var keepGroup = editSale.saleGroup || (oldGroup[0] && oldGroup[0].saleGroup) || L.uid("vg");
         db.sales = (db.sales || []).filter(function (s) { return !dropIds[s.id]; });
+        var linkedIds = [];
         lines.forEach(function (line) {
-          db.sales.push({
+          var createdEdit = {
             id: L.uid("v"),
             date: d.date,
             client: d.client,
@@ -5132,18 +5272,21 @@
             by: person(),
             saleGroup: keepGroup,
             legacy: false,
-          });
+          };
+          db.sales.push(createdEdit);
+          linkedIds.push(saleKey(createdEdit));
         });
-        writeSaleAbono(d.editPayId || "");
+        writeSaleAbono(d.editPayId || "", linkedIds);
         var dueEdit = subtotal - paid;
         afterSave("Venta ajustada. Total " + money(subtotal) + (dueEdit > 0 ? " · saldo " + money(dueEdit) + "." : " · pagada completa."));
       } else {
         var newGroup = L.uid("vg");
+        var createdIds = [];
         lines.forEach(function (line) {
           var qty = parseMoney(line.qty);
           var totalLine = parseMoney(line.total);
           var cost = L.receivedCost(db, line.product).unit;
-          db.sales.push({
+          var created = {
             id: L.uid("v"),
             date: d.date,
             client: d.client,
@@ -5155,9 +5298,11 @@
             by: person(),
             saleGroup: newGroup,
             legacy: false,
-          });
+          };
+          db.sales.push(created);
+          createdIds.push(saleKey(created));
         });
-        writeSaleAbono("");
+        writeSaleAbono("", createdIds);
         var due = subtotal - paid;
         afterSave("Venta guardada. Total " + money(subtotal) + (due > 0 ? " · saldo " + money(due) + "." : " · pagada completa."));
       }
@@ -5167,6 +5312,12 @@
       if (!(amount > 0)) return fail("Escribe el monto.");
       if (!L.cashChannel(d.method)) return fail("Elige a qué fuente de caja llega el pago.");
       ensureClient(d.client);
+      var applyMode = d.payApply === "products" ? "products" : "total";
+      var saleIdsPay = [];
+      if (applyMode === "products") {
+        saleIdsPay = (Array.isArray(d.paySaleIds) ? d.paySaleIds : []).map(String).filter(Boolean);
+        if (!saleIdsPay.length) return fail("Marca los productos que está pagando, o elige Total de la deuda.");
+      }
       if (d.editId) {
         var editPay = (db.payments || []).filter(function (p) { return p.id === d.editId; })[0];
         if (!editPay) return fail("No encuentro ese pago.");
@@ -5175,11 +5326,22 @@
         editPay.amount = amount;
         editPay.method = L.cashLabel(d.method);
         editPay.note = d.note || "";
+        editPay.saleIds = saleIdsPay.slice();
         editPay.legacy = false;
         afterSave("Pago ajustado.");
       } else {
-        db.payments.push({ id: L.uid("g"), date: d.date, client: d.client, amount: amount, method: L.cashLabel(d.method), note: d.note || "", by: person(), legacy: false });
-        afterSave("Pago guardado.");
+        db.payments.push({
+          id: L.uid("g"),
+          date: d.date,
+          client: d.client,
+          amount: amount,
+          method: L.cashLabel(d.method),
+          note: d.note || "",
+          saleIds: saleIdsPay.slice(),
+          by: person(),
+          legacy: false,
+        });
+        afterSave(applyMode === "products" ? "Pago guardado sobre los productos elegidos." : "Pago guardado.");
       }
     } else if (d.kind === "compra") {
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
@@ -5767,6 +5929,10 @@
       if (t.dataset.name === "type" && !draft.ivaTouched) {
         draft.ivaPct = "0";
       }
+      if (t.dataset.name === "payApply") {
+        if (t.dataset.value === "total") draft.paySaleIds = [];
+        else if (!Array.isArray(draft.paySaleIds)) draft.paySaleIds = [];
+      }
       if (draft.kind === "compra" && t.dataset.name === "shipApply") {
         if ((t.dataset.value === "Sí" || t.dataset.value === "si") && !parseMoney(draft.shipAmount)) {
           draft.shipAmount = defaultShipAmount();
@@ -5777,6 +5943,25 @@
       }
       if (draft.kind === "traslado" && t.dataset.name === "to" && draft.from === t.dataset.value) {
         draft.from = t.dataset.value === "Efectivo" ? "Cuenta bancaria" : "Efectivo";
+      }
+      render();
+      return;
+    }
+    if (act === "toggle-pay-sale") {
+      pullDraft();
+      var sid = String(t.dataset.id || "");
+      if (!sid) return;
+      if (!Array.isArray(draft.paySaleIds)) draft.paySaleIds = [];
+      var ix = draft.paySaleIds.indexOf(sid);
+      if (ix >= 0) draft.paySaleIds.splice(ix, 1);
+      else draft.paySaleIds.push(sid);
+      draft.payApply = "products";
+      var dueSel = 0;
+      openClientCharges(draft.client || "").forEach(function (r) {
+        if (draft.paySaleIds.indexOf(r.id) >= 0) dueSel += r.due;
+      });
+      if (dueSel > 0 && (!String(draft.amount || "").trim() || L.num(draft.amount) === 0)) {
+        draft.amount = String(Math.round(dueSel));
       }
       render();
       return;
@@ -6468,9 +6653,13 @@
     draft[which] = value;
     if (which === "product" && draft.kind === "venta") fillSaleTotal(true);
     if (which === "client" && draft.kind === "venta") fillSaleTotal(false);
-    if (which === "client" && draft.kind === "pago" && !draft.amount) {
-      var owing = snap().clients.filter(function (c) { return c.name === value; })[0];
-      if (owing && owing.balance > 0.5) draft.amount = String(Math.round(owing.balance));
+    if (which === "client" && draft.kind === "pago") {
+      draft.paySaleIds = [];
+      if (!draft.payApply) draft.payApply = "total";
+      if (!draft.amount) {
+        var owing = snap().clients.filter(function (c) { return c.name === value; })[0];
+        if (owing && owing.balance > 0.5) draft.amount = String(Math.round(owing.balance));
+      }
     }
     ui.q = "";
     back();
