@@ -1171,7 +1171,7 @@ button.loyalty-pal-card.crono.on {
 .nav button {
   border: 0;
   background: transparent;
-  color: #3a414a;
+  color: #2f343b; /* gris carbón uniforme (inactivo) */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1180,12 +1180,13 @@ button.loyalty-pal-card.crono.on {
   border-radius: 999px;
   transition: color 0.22s ease;
 }
-.nav button.on { color: #e26a2c; }
+.nav button.on { color: #f06a18; /* naranja intenso (activo) */ }
 .nav-ico {
   width: 28px;
   height: 28px;
   display: block;
   background-color: currentColor;
+  opacity: 1;
   -webkit-mask-position: center;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: contain;
@@ -1217,7 +1218,7 @@ button.loyalty-pal-card.crono.on {
   transition: background 0.22s ease;
 }
 .nav button.on .bubble {
-  background: rgba(226, 106, 44, 0.14);
+  background: rgba(240, 106, 24, 0.18);
 }
 .nav-badge {
   position: absolute;
