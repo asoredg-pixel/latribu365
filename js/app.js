@@ -4399,6 +4399,36 @@
     stopRim();
   }
 
+  // Silueta tipo logo N21 (varsity/collegiate), sin las 3 rayas. viewBox 0 0 360 150
+  var N21_LETTER_PATHS = [
+    // N — barras gruesas + diagonal (misma estructura del logo)
+    "M16 14h50v52l62-52h50v122h-50V78L66 136H16V14z",
+    // 2 — bloque con esquinas cortadas (estilo collegiate)
+    "M156 14h78l22 22v32H206l50 44v24H156v-30h60L166 72V44h50V14h-60z",
+    // 1 — bloque con banderín superior
+    "M276 14h30l26 26v96h-52V54h-20V14z"
+  ];
+
+  function n21BubbleSvg() {
+    var paths = N21_LETTER_PATHS.map(function (d) {
+      return '<path d="' + d + '"/>';
+    }).join("");
+    return '<svg class="gate-n21-img" viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+      + '<defs><linearGradient id="n21Fill" x1="50%" y1="0%" x2="50%" y2="100%">'
+      + '<stop offset="0%" stop-color="#16120e"/><stop offset="45%" stop-color="#1c1510"/><stop offset="100%" stop-color="#0a0806"/>'
+      + "</linearGradient></defs>"
+      // Extrusión negra (volumen burbuja)
+      + '<g transform="translate(5 7)" fill="#000">' + paths + "</g>"
+      // Relleno fondo + borde dorado grueso redondeado (= burbuja sobre la misma letra)
+      + '<g fill="url(#n21Fill)" stroke="#ffe7a0" stroke-width="14" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">'
+      + paths
+      + "</g>"
+      // Contorno negro interior para que se lea como el logo
+      + '<g fill="none" stroke="#0a1628" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">'
+      + paths
+      + "</g>"
+      + "</svg>";
+  }
 
   function startRim() {
     if (rimFrame) cancelAnimationFrame(rimFrame);
@@ -4437,24 +4467,19 @@
       hitCanvas.width = lw;
       hitCanvas.height = lh;
       hitCtx.clearRect(0, 0, lw, lh);
-      // Misma silueta N21 del SVG (viewBox 460x220) para colisión en el borde.
-      var sx = lw / 460;
-      var sy = lh / 220;
+      // Misma silueta N21 (viewBox 360x150) para colisión en el borde.
+      var sx = lw / 360;
+      var sy = lh / 150;
       hitCtx.save();
       hitCtx.scale(sx, sy);
       hitCtx.fillStyle = "#fff";
       hitCtx.strokeStyle = "#fff";
-      hitCtx.lineWidth = 18;
+      hitCtx.lineWidth = 16;
       hitCtx.lineJoin = "round";
       hitCtx.lineCap = "round";
-      var paths = [
-        "M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z",
-        "M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z",
-        "M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"
-      ];
       var pi;
-      for (pi = 0; pi < paths.length; pi++) {
-        var p2 = new Path2D(paths[pi]);
+      for (pi = 0; pi < N21_LETTER_PATHS.length; pi++) {
+        var p2 = new Path2D(N21_LETTER_PATHS[pi]);
         hitCtx.fill(p2);
         hitCtx.stroke(p2);
       }
@@ -4753,28 +4778,7 @@
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
-      + '<div class="gate-n21" aria-label="Network TwentyOne">'
-      + '<svg class="gate-n21-img" viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-      + '<defs><linearGradient id="n21Fill" x1="50%" y1="0%" x2="50%" y2="100%">'
-      + '<stop offset="0%" stop-color="#16120e"/><stop offset="45%" stop-color="#1c1510"/><stop offset="100%" stop-color="#0a0806"/>'
-      + "</linearGradient></defs>"
-      + '<g transform="translate(6 8)" fill="#000" opacity="0.95">'
-      + '<path d="M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z"/>'
-      + '<path d="M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z"/>'
-      + '<path d="M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"/>'
-      + "</g>"
-      + '<g fill="url(#n21Fill)" stroke="#ffe7a0" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">'
-      + '<path d="M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z"/>'
-      + '<path d="M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z"/>'
-      + '<path d="M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"/>'
-      + "</g>"
-      + '<g fill="none" stroke="#050505" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">'
-      + '<path d="M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z"/>'
-      + '<path d="M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z"/>'
-      + '<path d="M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"/>'
-      + "</g>"
-      + "</svg>"
-      + "</div>"
+      + '<div class="gate-n21" aria-label="Network TwentyOne">' + n21BubbleSvg() + "</div>"
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
