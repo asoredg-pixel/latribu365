@@ -3993,7 +3993,7 @@
         ? ("Saldo actual " + money(client.balance) + "." + (draft.payApply === "total" ? " El abono se aplica a lo más antiguo primero." : ""))
         : "Elige a quién le estás recibiendo el abono o el pago.";
       body = field("Fecha", "date", "text")
-        + pickButton("Cliente", "client", "Elegir cliente u Hogar")
+        + pickButton("Cliente", "client", "Seleccionar cliente")
         + applyBox
         + productPick
         + moneyField("Monto", "amount")
@@ -4125,20 +4125,31 @@
     var q = (ui.q || "").toLowerCase();
     var rows = "";
     if (which === "client") {
-      var names = db.clients.map(function (c) { return c.name; });
+      var onlyOwing = !!(draft && draft.kind === "pago");
+      var snapClients = snap().clients || [];
+      var names = (db.clients || []).map(function (c) { return c.name; }).filter(function (n) {
+        if (!onlyOwing) return true;
+        var owing = snapClients.filter(function (x) { return x.name === n; })[0];
+        return !!(owing && owing.balance > 0.5);
+      });
       rows = names.filter(function (n) {
         var label = clientLabel(n).toLowerCase();
         return !q || n.toLowerCase().indexOf(q) >= 0 || label.indexOf(q) >= 0;
       }).map(function (n) {
-        var extra = "";
-        var c = snap().clients.filter(function (x) { return x.name === n; })[0];
-        extra = [c && c.phone, c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día"].filter(Boolean).join(" · ");
+        var c = snapClients.filter(function (x) { return x.name === n; })[0];
+        var extra = [c && c.phone, c && c.balance > 0.5 ? "Debe " + money(c.balance) : "Al día"].filter(Boolean).join(" · ");
         return '<button type="button" class="row" data-act="pick" data-value="' + esc(n) + '"><span><span class="t">' + esc(clientLabel(n)) + '</span><span class="d">' + esc(extra) + "</span></span></button>";
       }).join("");
       if (!names.length) {
-        rows = '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
+        rows = onlyOwing
+          ? '<p class="help">Nadie debe ahora. Cuando un cliente tenga saldo, aparece aquí.</p>'
+          : '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
+      } else if (onlyOwing) {
+        rows = '<p class="help">Solo clientes que deben.</p>' + rows;
       }
-      rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
+      if (!onlyOwing) {
+        rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
+      }
     } else {
       var s = snap();
       var selling = draft && (draft.kind === "venta" || draft.kind === "consumo");
