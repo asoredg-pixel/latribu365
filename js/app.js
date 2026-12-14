@@ -4399,37 +4399,6 @@
     stopRim();
   }
 
-  // Silueta tipo logo N21 (varsity/collegiate), sin las 3 rayas. viewBox 0 0 360 150
-  var N21_LETTER_PATHS = [
-    // N — barras gruesas + diagonal a 45° (igual que el logo)
-    "M14 12h52v54l66-54h52v126h-52V76L66 138H14V12z",
-    // 2 — bloque collegiate con esquinas biseladas
-    "M154 34l24-22h58l22 22v34H208l50 46v24H154v-32h58L154 70V34z",
-    // 1 — bloque con banderín superior izquierdo
-    "M292 12h30l28 28v98h-54V52h-22V12h18z"
-  ];
-
-  function n21BubbleSvg() {
-    var paths = N21_LETTER_PATHS.map(function (d) {
-      return '<path d="' + d + '"/>';
-    }).join("");
-    return '<svg class="gate-n21-img" viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-      + '<defs><linearGradient id="n21Fill" x1="50%" y1="0%" x2="50%" y2="100%">'
-      + '<stop offset="0%" stop-color="#16120e"/><stop offset="50%" stop-color="#1a1410"/><stop offset="100%" stop-color="#0a0806"/>'
-      + "</linearGradient></defs>"
-      // Sombra / volumen
-      + '<g transform="translate(4 6)" fill="#000" opacity="0.55">' + paths + "</g>"
-      // Misma tipografía collegiate, trazo grueso redondeado = burbuja
-      + '<g fill="url(#n21Fill)" stroke="#ffe7a0" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">'
-      + paths
-      + "</g>"
-      // Contorno interior (lee como borde del logo)
-      + '<g fill="none" stroke="#0a1628" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">'
-      + paths
-      + "</g>"
-      + "</svg>";
-  }
-
   function startRim() {
     if (rimFrame) cancelAnimationFrame(rimFrame);
     rimFrame = 0;
@@ -4459,31 +4428,28 @@
       if (!logo || !parent) return;
       var pr = parent.getBoundingClientRect();
       var lr = logo.getBoundingClientRect();
-      var x = Math.max(0, Math.floor(lr.left - pr.left));
-      var y = Math.max(0, Math.floor(lr.top - pr.top));
-      var lw = Math.max(1, Math.ceil(lr.width));
-      var lh = Math.max(1, Math.ceil(lr.height));
+      var pad = 14; // incluye el anillo neón/fumante
+      var x = Math.max(0, Math.floor(lr.left - pr.left) - pad);
+      var y = Math.max(0, Math.floor(lr.top - pr.top) - pad);
+      var lw = Math.max(1, Math.ceil(lr.width) + pad * 2);
+      var lh = Math.max(1, Math.ceil(lr.height) + pad * 2);
       hitBox = { x: x, y: y, w: lw, h: lh, cx: x + lw * 0.5, cy: y + lh * 0.5 };
       hitCanvas.width = lw;
       hitCanvas.height = lh;
       hitCtx.clearRect(0, 0, lw, lh);
-      // Misma silueta N21 (viewBox 360x150) para colisión en el borde.
-      var sx = lw / 360;
-      var sy = lh / 150;
-      hitCtx.save();
-      hitCtx.scale(sx, sy);
+      // Círculo del logo: destellos explotan al tocar el borde neón.
+      var rcx = lw * 0.5;
+      var rcy = lh * 0.5;
+      var rr = Math.min(lw, lh) * 0.5 - 2;
       hitCtx.fillStyle = "#fff";
       hitCtx.strokeStyle = "#fff";
-      hitCtx.lineWidth = 16;
-      hitCtx.lineJoin = "round";
-      hitCtx.lineCap = "round";
-      var pi;
-      for (pi = 0; pi < N21_LETTER_PATHS.length; pi++) {
-        var p2 = new Path2D(N21_LETTER_PATHS[pi]);
-        hitCtx.fill(p2);
-        hitCtx.stroke(p2);
-      }
-      hitCtx.restore();
+      hitCtx.lineWidth = Math.max(14, pad + 4);
+      hitCtx.beginPath();
+      hitCtx.arc(rcx, rcy, rr, 0, Math.PI * 2);
+      hitCtx.fill();
+      hitCtx.beginPath();
+      hitCtx.arc(rcx, rcy, rr + 1, 0, Math.PI * 2);
+      hitCtx.stroke();
       hitReady = true;
     }
 
@@ -4778,7 +4744,7 @@
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
-      + '<div class="gate-n21" aria-label="Network TwentyOne">' + n21BubbleSvg() + "</div>"
+      + '<div class="gate-n21" aria-label="Network TwentyOne"><span class="gate-n21-glow" aria-hidden="true"></span><img class="gate-n21-img" src="img/n21-circle.png" alt="" width="512" height="512" decoding="async"></div>"
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
