@@ -2028,9 +2028,9 @@
     var fabMenu = ui.fabOpen
       ? '<div class="fab-menu">'
         + '<button type="button" class="fab-option" data-act="form" data-kind="venta"><span class="biz-ico sell">' + icon("bag") + "</span><b>Venta</b></button>"
+        + '<button type="button" class="fab-option" data-act="push" data-to="ingreso-pick"><span class="biz-ico in">' + icon("deposit") + "</span><b>Ingresar</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="compra"><span class="biz-ico buy">' + icon("cart") + "</span><b>Compra</b></button>"
         + '<button type="button" class="fab-option" data-act="form" data-kind="sacar"><span class="biz-ico out">' + icon("withdraw") + "</span><b>Sacar</b></button>"
-        + '<button type="button" class="fab-option" data-act="push" data-to="ingreso-pick"><span class="biz-ico in">' + icon("deposit") + "</span><b>Ingresar</b></button>"
         + "</div>"
       : "";
     return '<div class="fab-wrap">' + fabMenu + '<button type="button" class="shop-fab' + (ui.fabOpen ? " open" : "") + '" data-act="fab-toggle" aria-label="Añadir" aria-expanded="' + (ui.fabOpen ? "true" : "false") + '">' + (ui.fabOpen ? icon("x") : icon("plus")) + "</button></div>";
