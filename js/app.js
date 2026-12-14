@@ -932,6 +932,41 @@
     }
     return null;
   }
+  function parseInvoiceEmissionDate(full) {
+    var text = String(full || "");
+    // 1) Prioridad: Fecha Emisión (puede traer hora: 10/12/2026 17:19:34)
+    var em =
+      text.match(/Fecha\s*(?:de\s*)?Emisi[oó]n\s*[:\s]*(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/i) ||
+      text.match(/Fecha\s*(?:de\s*)?Emisi[oó]n[\s\S]{0,120}?(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/i);
+    if (em) {
+      var ey = Number(em[3]);
+      var emo = Number(em[2]);
+      var ed = Number(em[1]);
+      if (ey >= 2018 && emo >= 1 && emo <= 12 && ed >= 1 && ed <= 31) {
+        return ey + "-" + String(emo).padStart(2, "0") + "-" + String(ed).padStart(2, "0");
+      }
+    }
+    // 2) Otras fechas dd/mm/aaaa, ignorando contexto de resolución DIAN / autorretenedores
+    var re = /\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/g;
+    var m;
+    var best = "";
+    var bestScore = -1;
+    while ((m = re.exec(text))) {
+      var y = Number(m[3]);
+      var mo = Number(m[2]);
+      var d = Number(m[1]);
+      if (y < 2018 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+      var idx = m.index;
+      var ctx = text.slice(Math.max(0, idx - 70), Math.min(text.length, idx + m[0].length + 24));
+      if (/DIAN|Autorreten|Res\.?\s*DIAN|Resoluci[oó]n\s+\d+/i.test(ctx)) continue;
+      var score = y * 10000 + mo * 100 + d;
+      if (score > bestScore) {
+        bestScore = score;
+        best = y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+      }
+    }
+    return best;
+  }
   function parseAmwayInvoiceText(text) {
     var raw = normalizeInvoiceBlob(text);
     var rows = raw.split(/\n+/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean);
@@ -939,10 +974,11 @@
     var full = rows.join("\n");
     var doc =
       full.match(/\bN\.?\s*º?\s*(WN[A-Z0-9]{4,})\b/i) ||
-      full.match(/\b(WN[A-Z0-9]{4,})\b/i);
+      full.match(/\b(WN[A-Z0-9]{4,})\b/i) ||
+      full.match(/(?:No\.?\s*(?:de\s*)?(?:Factura|Fact\.?)|Factura(?:\s*electr[oó]nica)?)\s*[:\s#]*(\d{8,})\b/i) ||
+      full.match(/\b(10000\d{5,})\b/);
     if (doc) out.document = String(doc[1] || doc[0] || "").replace(/^N\.?\s*º?\s*/i, "").trim();
-    var dateHit = full.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
-    if (dateHit) out.date = dateHit[3] + "-" + dateHit[2] + "-" + dateHit[1];
+    out.date = parseInvoiceEmissionDate(full);
 
     // Filas Amway: # CANT 94 DESCRIPCIÓN [CÓDIGO] [IVA 19,00|0,00] UNITARIO TOTAL
     // El 94 es tarifa de impuesto, NO la cantidad.
