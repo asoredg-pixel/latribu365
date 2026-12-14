@@ -4401,12 +4401,12 @@
 
   // Silueta tipo logo N21 (varsity/collegiate), sin las 3 rayas. viewBox 0 0 360 150
   var N21_LETTER_PATHS = [
-    // N — barras gruesas + diagonal (misma estructura del logo)
-    "M16 14h50v52l62-52h50v122h-50V78L66 136H16V14z",
-    // 2 — bloque con esquinas cortadas (estilo collegiate)
-    "M156 14h78l22 22v32H206l50 44v24H156v-30h60L166 72V44h50V14h-60z",
-    // 1 — bloque con banderín superior
-    "M276 14h30l26 26v96h-52V54h-20V14z"
+    // N — barras gruesas + diagonal a 45° (igual que el logo)
+    "M14 12h52v54l66-54h52v126h-52V76L66 138H14V12z",
+    // 2 — bloque collegiate con esquinas biseladas
+    "M154 34l24-22h58l22 22v34H208l50 46v24H154v-32h58L154 70V34z",
+    // 1 — bloque con banderín superior izquierdo
+    "M292 12h30l28 28v98h-54V52h-22V12h18z"
   ];
 
   function n21BubbleSvg() {
@@ -4415,16 +4415,16 @@
     }).join("");
     return '<svg class="gate-n21-img" viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
       + '<defs><linearGradient id="n21Fill" x1="50%" y1="0%" x2="50%" y2="100%">'
-      + '<stop offset="0%" stop-color="#16120e"/><stop offset="45%" stop-color="#1c1510"/><stop offset="100%" stop-color="#0a0806"/>'
+      + '<stop offset="0%" stop-color="#16120e"/><stop offset="50%" stop-color="#1a1410"/><stop offset="100%" stop-color="#0a0806"/>'
       + "</linearGradient></defs>"
-      // Extrusión negra (volumen burbuja)
-      + '<g transform="translate(5 7)" fill="#000">' + paths + "</g>"
-      // Relleno fondo + borde dorado grueso redondeado (= burbuja sobre la misma letra)
-      + '<g fill="url(#n21Fill)" stroke="#ffe7a0" stroke-width="14" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">'
+      // Sombra / volumen
+      + '<g transform="translate(4 6)" fill="#000" opacity="0.55">' + paths + "</g>"
+      // Misma tipografía collegiate, trazo grueso redondeado = burbuja
+      + '<g fill="url(#n21Fill)" stroke="#ffe7a0" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">'
       + paths
       + "</g>"
-      // Contorno negro interior para que se lea como el logo
-      + '<g fill="none" stroke="#0a1628" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">'
+      // Contorno interior (lee como borde del logo)
+      + '<g fill="none" stroke="#0a1628" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">'
       + paths
       + "</g>"
       + "</svg>";
