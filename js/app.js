@@ -4744,7 +4744,7 @@
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
-      + '<div class="gate-n21" aria-label="Network TwentyOne"><span class="gate-n21-glow" aria-hidden="true"></span><img class="gate-n21-img" src="img/n21-circle.png" alt="" width="512" height="512" decoding="async"></div>"
+      + '<div class="gate-n21" aria-label="Network TwentyOne"><span class="gate-n21-glow" aria-hidden="true"></span><img class="gate-n21-img" src="img/n21-circle.png" alt="" width="512" height="512" decoding="async"></div>'
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
