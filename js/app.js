@@ -4896,7 +4896,13 @@
       return;
     }
     var r = route();
+    var prevScroll = document.querySelector(".shell-scroll");
+    var keepY = prevScroll ? prevScroll.scrollTop : 0;
+    var sameScreen = ui._scrollRoute === r.name;
     app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + "</div>";
+    ui._scrollRoute = r.name;
+    var nextScroll = document.querySelector(".shell-scroll");
+    if (nextScroll) nextScroll.scrollTop = sameScreen ? keepY : 0;
     var q = document.getElementById("q");
     if (q) {
       q.addEventListener("input", function () {
