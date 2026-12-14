@@ -13,7 +13,7 @@
   --red: #8f2d2d;
   --red-soft: #fdecec;
   --shadow: 0 10px 30px rgba(28, 39, 49, 0.06);
-  --nav: 74px;
+  --nav: 78px;
   --nav-safe: calc(var(--nav) + env(safe-area-inset-bottom, 0px));
   --radius: 18px;
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
@@ -1154,30 +1154,55 @@ button.loyalty-pal-card.crono.on {
   bottom: auto;
   transform: none;
   flex: 0 0 auto;
-  width: 100%;
-  background: #fffdf8;
-  border-top: 1px solid var(--line);
+  width: calc(100% - 28px);
+  max-width: 360px;
+  margin: 0 auto calc(10px + env(safe-area-inset-bottom, 0px));
+  background: #fffaf2;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(28, 39, 49, 0.12), 0 2px 8px rgba(28, 39, 49, 0.06);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  align-items: center;
+  justify-items: center;
+  padding: 6px 10px;
   z-index: 20;
 }
 .nav button {
-  border: 0; background: transparent; color: var(--muted);
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  font-size: .72rem; font-weight: 700; min-height: 54px; border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: #3a414a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  width: 100%;
+  border-radius: 999px;
+  transition: color 0.22s ease;
 }
-.nav button.on { color: #c45c24; }
-.nav svg { width: 22px; height: 22px; }
+.nav button.on { color: #e26a2c; }
+.nav svg {
+  width: 27px;
+  height: 27px;
+  transition: transform 0.22s ease;
+}
+.nav button.on svg { transform: scale(1.04); }
 .nav .bubble {
-  width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   position: relative;
+  transition: background 0.22s ease;
+}
+.nav button.on .bubble {
+  background: rgba(226, 106, 44, 0.14);
 }
 .nav-badge {
   position: absolute;
-  top: -7px;
-  right: -9px;
+  top: 2px;
+  right: 2px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -1188,11 +1213,9 @@ button.loyalty-pal-card.crono.on {
   font-weight: 800;
   line-height: 16px;
   text-align: center;
-  box-shadow: 0 0 0 2px #fffdf8;
+  box-shadow: 0 0 0 2px #fffaf2;
   pointer-events: none;
 }
-.nav button.center.on .bubble { background: #e26a2c; color: #fff; }
-.nav button.center.on { color: #e26a2c; }
 
 .btn.dark { background: #1a2332; color: #fff; display: grid; place-items: center; text-decoration: none; }
 
@@ -1339,7 +1362,7 @@ button.loyalty-pal-card.crono.on {
     overflow: hidden;
     box-shadow: 0 20px 60px rgba(28,39,49,.12);
   }
-  body:not(:has(.fire-gate)) .nav { border-radius: 0 0 28px 28px; }
+  body:not(:has(.fire-gate)) .nav { border-radius: 999px; }
   .stat-grid { grid-template-columns: 1.4fr 1fr 1fr; }
   .stat.wide { grid-column: auto; }
   .tiles { grid-template-columns: 1fr 1fr 1fr; }

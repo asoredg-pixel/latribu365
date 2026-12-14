@@ -1,7 +1,7 @@
 {
-  "name": "La Tribu 365",
-  "short_name": "Tribu 365",
-  "description": "Caja, ventas, inventario y el día de formación del negocio.",
+  "name": "Network TwentyOne (N21)",
+  "short_name": "N21",
+  "description": "Caja, ventas, inventario, educación y liderazgo del negocio.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

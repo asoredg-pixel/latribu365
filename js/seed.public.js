@@ -1,6 +1,6 @@
 var SEED = {
   settings: {
-    appName: "La Tribu 365",
+    appName: "Network TwentyOne (N21)",
     businessName: "Negocio de Charles",
     owner: "Charles",
     people: ["Charles"],

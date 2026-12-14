@@ -2079,6 +2079,12 @@
       quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
       attach: '<path d="M21.4 11.6 12.1 20.9a5.2 5.2 0 0 1-7.4-7.4l9.9-9.9a3.4 3.4 0 0 1 4.8 4.8l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.1-8.1"/>',
       trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
+      // Negocio: tienda + carrito
+      biz: '<path d="M3 9.5h11"/><path d="M4 9.5l1-4h9l1 4"/><path d="M5 9.5V19h9v-9.5"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.2 11.2h2.1l1.5 6.6h5.4l1.2-5.2H15"/><circle cx="16.2" cy="20.2" r="1"/><circle cx="19.8" cy="20.2" r="1"/>',
+      // Educación: gráfica ascendente + flecha de crecimiento
+      grow: '<path d="M4 19V10"/><path d="M9 19V7"/><path d="M14 19v-5"/><path d="M3.5 19.5h17"/><path d="M12.5 6.5 19 4.8"/><path d="M15.8 4.2 19 4.8l.2 3.2"/>',
+      // Liderazgo: diamante con destellos
+      gem: '<path d="M7 9.2 12 4.5l5 4.7-5 10.3L7 9.2z"/><path d="M7 9.2h10"/><path d="M12 4.5v4.7"/><path d="M18.2 3.2v2.2M17.1 4.3h2.2"/><path d="M4.4 5.2v1.6M3.6 6h1.6"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -2383,10 +2389,10 @@
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "history" || r.name === "register") {
       if (r.name === "day" || r.name === "lead") {
-        var hello = r.name === "day" ? "Hoy" : "Liderazgo";
-        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>La Tribu 365 ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
+        var hello = r.name === "day" ? "Educación" : "Liderazgo";
+        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>Network TwentyOne (N21) ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
       }
-      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi negocio</strong><small>' + esc(db.settings.businessName || "La Tribu 365") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi negocio</strong><small>' + esc(db.settings.businessName || "Network TwentyOne (N21)") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">' + icon("plus") + "</button>"
@@ -2434,7 +2440,7 @@
       lead: "Liderazgo",
       move: "Movimiento",
     };
-    return map[r.name] || "La Tribu 365";
+    return map[r.name] || "Network TwentyOne (N21)";
   }
 
   function sectionName() {
@@ -2447,15 +2453,16 @@
   function nav() {
     var section = sectionName();
     var pending = loyaltyPendingCount();
+    // ids internos: home / day / lead (sin cambiar rutas ni lógica)
     var items = [
-      ["home", "Negocio", "shop", "Mi negocio", ""],
-      ["day", "Hoy", "sun", "Hoy", " center"],
-      ["lead", "Liderazgo", "people", "Liderazgo", ""],
+      ["home", "biz", "Negocio"],
+      ["day", "grow", "Educación"],
+      ["lead", "gem", "Liderazgo"],
     ];
-    return '<nav class="nav">' + items.map(function (it) {
+    return '<nav class="nav" aria-label="Secciones">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
       var badge = it[0] === "home" ? countBadge(pending) : "";
-      return '<button type="button" class="' + (on + it[4]).trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[3]) + '"><span class="bubble">' + icon(it[2]) + badge + "</span>" + esc(it[1]) + "</button>";
+      return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[2]) + '"><span class="bubble">' + icon(it[1]) + badge + "</span></button>";
     }).join("") + "</nav>";
   }
 
@@ -3798,7 +3805,7 @@
     }).join("");
     var where = mode === "cloud"
       ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
-      : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre La Tribu 365 con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
+      : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre Network TwentyOne (N21) con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
     var session = "";
     return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Cuenta bancaria inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Cuenta bancaria</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc((db.personal.openingNequi || 0) + (db.personal.openingBank || 0)) + "\"></label><input type=\"hidden\" id=\"pBank\" value=\"0\"><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
   }
@@ -4781,7 +4788,7 @@
   var captchaSiteKey = "6Lc2lz0uAAAAAGzvqVYqRFzCKTbpc_7DCiSubyfs";
 
   function viewGate() {
-    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>La Tribu 365</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Confirma que eres una persona</h2><p class="help">Por ahora no hay contraseña. Marca la casilla para entrar. Así se frenan los ingresos automáticos.</p><div id="captcha"></div><p class="err">' + esc(loginError) + '</p></article></section></div>';
+    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>Network TwentyOne (N21)</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Confirma que eres una persona</h2><p class="help">Por ahora no hay contraseña. Marca la casilla para entrar. Así se frenan los ingresos automáticos.</p><div id="captcha"></div><p class="err">' + esc(loginError) + '</p></article></section></div>';
   }
 
   function passCaptcha() {
@@ -6646,7 +6653,7 @@
           toast("Copia restaurada.");
           goTab("home");
         } catch (err) {
-          toast("Ese archivo no es un respaldo de La Tribu 365.");
+          toast("Ese archivo no es un respaldo de Network TwentyOne (N21).");
         }
       };
       reader.readAsText(file);
