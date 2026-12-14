@@ -2556,7 +2556,7 @@
       + '<div class="in-pick">'
       + '<button type="button" class="in-card pay" data-act="form" data-kind="pago">'
       + '<span class="biz-ico pay">' + icon("cardpay") + "</span>"
-      + "<div><b>Registrar pago</b><small>Abono o pago de un cliente / Hogar</small></div></button>"
+      + "<div><b>Registrar pago</b><small>Abono o pago de un cliente</small></div></button>"
       + '<button type="button" class="in-card other" data-act="form" data-kind="ingresar">'
       + '<span class="biz-ico in">' + icon("deposit") + "</span>"
       + "<div><b>Otro ingreso</b><small>Dinero a la caja para invertir o comprar</small></div></button>"
