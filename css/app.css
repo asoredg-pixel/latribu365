@@ -2067,8 +2067,9 @@ button.loyalty-pal-card.crono.on {
   flex-shrink: 0;
 }
 .cash-hero {
-  background: linear-gradient(160deg, #0e3644 0%, #14586a 58%, #1d6d62 100%);
-  color: #f6f1e7;
+  background: #fffdf8;
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 20px;
   padding: 18px 16px 14px;
   margin-bottom: 12px;
@@ -2078,7 +2079,7 @@ button.loyalty-pal-card.crono.on {
   display: block;
   font-size: .86rem;
   font-weight: 700;
-  opacity: .88;
+  color: var(--muted);
 }
 .cash-hero > b {
   display: block;
@@ -2086,6 +2087,7 @@ button.loyalty-pal-card.crono.on {
   letter-spacing: -.03em;
   margin: 4px 0 12px;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 .cash-split {
   display: grid;
@@ -2095,11 +2097,11 @@ button.loyalty-pal-card.crono.on {
 }
 .wallet-card {
   appearance: none;
-  border: 1px solid rgba(255, 253, 248, .22);
-  background: rgba(255, 253, 248, .12);
+  border: 1px solid var(--line);
+  background: #fff8ef;
   border-radius: 14px;
   padding: 10px 12px;
-  color: #fff;
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
   min-height: 78px;
@@ -2112,7 +2114,7 @@ button.loyalty-pal-card.crono.on {
 .wallet-card small {
   display: block;
   font-size: .78rem;
-  opacity: .92;
+  color: var(--muted);
   font-weight: 700;
   line-height: 1.2;
 }
@@ -2121,6 +2123,7 @@ button.loyalty-pal-card.crono.on {
   margin-top: 8px;
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 .bank-mark {
   width: 32px;
@@ -2133,7 +2136,7 @@ button.loyalty-pal-card.crono.on {
   box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
 }
 .cash-edit-hint {
-  color: rgba(246, 241, 231, .78) !important;
+  color: var(--muted) !important;
   margin: 0 0 10px !important;
   font-size: .84rem;
 }
@@ -2197,9 +2200,9 @@ button.loyalty-pal-card.crono.on {
 .cash-add {
   width: 100%;
   margin-bottom: 10px;
-  background: rgba(255, 253, 248, .1) !important;
-  color: #fff !important;
-  border-color: rgba(255, 253, 248, .28) !important;
+  background: #fff !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -2213,9 +2216,9 @@ button.loyalty-pal-card.crono.on {
   margin-bottom: 0;
 }
 .cash-actions .btn {
-  background: rgba(255, 253, 248, .14);
-  color: #fff;
-  border-color: rgba(255, 253, 248, .28);
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2224,7 +2227,7 @@ button.loyalty-pal-card.crono.on {
   font-size: .86rem;
 }
 .cash-actions .btn svg { width: 18px; height: 18px; }
-.cash-hero .help { color: rgba(246, 241, 231, .78); margin: 0; }
+.cash-hero .help { color: var(--muted); margin: 0; }
 .biz-ico.in { background: #fff0d6; color: #8a5a00; }
 .chip.add-chip {
   border-style: dashed;
