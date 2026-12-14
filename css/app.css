@@ -1155,17 +1155,22 @@ button.loyalty-pal-card.crono.on {
   border-left: 3px solid transparent;
   padding-left: 10px;
 }
+/* Ingresos verde · salidas rojo · traslados neutro */
 .move-row.tone-sell { border-left-color: #1c6b45; }
-.move-row.tone-buy { border-left-color: #1d4e89; }
-.move-row.tone-in { border-left-color: #c98412; }
+.move-row.tone-buy { border-left-color: #8f2d2d; }
+.move-row.tone-in { border-left-color: #1c6b45; }
 .move-row.tone-out { border-left-color: #8f2d2d; }
-.move-row.tone-swap { border-left-color: #8a5a00; }
+.move-row.tone-swap { border-left-color: #8a9099; }
 .move-hero.tone-sell { box-shadow: inset 0 0 0 2px #cfe9d9; }
-.move-hero.tone-buy { box-shadow: inset 0 0 0 2px #d4e2f7; }
-.move-hero.tone-in { box-shadow: inset 0 0 0 2px #f3e0b8; }
+.move-hero.tone-buy { box-shadow: inset 0 0 0 2px #f3d0d0; }
+.move-hero.tone-in { box-shadow: inset 0 0 0 2px #cfe9d9; }
 .move-hero.tone-out { box-shadow: inset 0 0 0 2px #f3d0d0; }
-.amt.in.move-amt-pago,
-.move-row.tone-in .amt.in { color: #8a5a00; }
+.move-hero.tone-swap { box-shadow: inset 0 0 0 2px #e2e4e8; }
+.move-row.tone-in .amt.in,
+.move-row.tone-sell .amt.in { color: var(--green); }
+.move-row.tone-buy .amt.out,
+.move-row.tone-out .amt.out { color: var(--red); }
+.move-row.tone-swap .amt.mute { color: var(--muted); }
 
 .nav {
   position: relative;
