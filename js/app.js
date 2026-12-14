@@ -2738,19 +2738,54 @@
     if (stockVal < 0) stockVal = 0;
     var porCobrar = L.num(s.receivable);
     if (porCobrar < 0) porCobrar = 0;
-    var cobrado = L.num(s.collected);
-    if (cobrado < 0) cobrado = 0;
+    var enCuentas = L.num(s.cash);
+    if (enCuentas < 0) enCuentas = 0;
     var deudas = L.num(s.debtTotal);
     if (deudas < 0) deudas = 0;
-    return [
-      { key: "stock", label: "En stock", hint: "Comprado y aún no vendido", value: stockVal, color: "#1c6b45" },
-      { key: "cobrar", label: "Por cobrar", hint: "Vendido fiado o con saldo", value: porCobrar, color: "#1d4e89" },
-      { key: "cobrado", label: "Ya cobrado", hint: "Pagos e ingresos recibidos", value: cobrado, color: "#c98412" },
-      { key: "deuda", label: "Deudas", hint: "Lo que el negocio debe", value: deudas, color: "#8f2d2d" },
-    ];
+    // Utilidad aprox. ~33% sobre lo invertido en stock (varía con descuentos).
+    var utilAprox = stockVal > 0 ? Math.round(stockVal * 0.33) : 0;
+    var neto = stockVal + porCobrar + enCuentas - deudas;
+    return {
+      slices: [
+        {
+          key: "stock",
+          label: "En stock",
+          hint: "Valor invertido (comprado, aún no vendido)",
+          extra: utilAprox > 0 ? "Util. aprox. ~33%: " + money(utilAprox) : "",
+          value: stockVal,
+          color: "#1c6b45",
+        },
+        {
+          key: "cobrar",
+          label: "Por cobrar",
+          hint: "Vendido fiado o con saldo",
+          extra: "",
+          value: porCobrar,
+          color: "#1d4e89",
+        },
+        {
+          key: "caja",
+          label: "En cuentas",
+          hint: "Efectivo y bancos (caja)",
+          extra: "",
+          value: enCuentas,
+          color: "#c98412",
+        },
+        {
+          key: "deuda",
+          label: "Deudas",
+          hint: "Por pagar",
+          extra: "",
+          value: deudas,
+          color: "#8f2d2d",
+        },
+      ],
+      neto: neto,
+      assets: stockVal + porCobrar + enCuentas,
+    };
   }
 
-  function donutSvg(slices, size) {
+  function donutSvg(slices, size, centerValue, centerHint) {
     size = size || 220;
     var total = 0;
     slices.forEach(function (sl) { total += Math.max(0, L.num(sl.value)); });
@@ -2758,7 +2793,9 @@
     var cy = size / 2;
     var r = size * 0.38;
     var stroke = size * 0.16;
-    if (!(total > 0)) {
+    var center = centerValue != null ? L.num(centerValue) : total;
+    var centerText = money(center);
+    if (!(total > 0) && !(Math.abs(center) > 0)) {
       return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">'
         + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#e5dccb" stroke-width="' + stroke + '"/>'
         + '<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" class="donut-total">0</text>'
@@ -2770,11 +2807,11 @@
     var labels = "";
     slices.filter(function (sl) { return L.num(sl.value) > 0; }).forEach(function (sl) {
       var val = L.num(sl.value);
-      var len = (val / total) * c;
+      var len = total > 0 ? (val / total) * c : 0;
       var gap = Math.min(6, len * 0.04);
       var dash = Math.max(0, len - gap);
       arcs += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + sl.color + '" stroke-width="' + stroke + '" stroke-linecap="butt" stroke-dasharray="' + dash.toFixed(2) + " " + (c - dash).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + " " + cy + ')"/>';
-      var pctVal = Math.round(val / total * 100);
+      var pctVal = total > 0 ? Math.round(val / total * 100) : 0;
       if (pctVal >= 6) {
         var mid = -Math.PI / 2 + ((offset + len / 2) / c) * 2 * Math.PI;
         var lx = cx + Math.cos(mid) * r;
@@ -2783,38 +2820,47 @@
       }
       offset += len;
     });
-    return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" role="img" aria-label="Distribución del dinero">'
+    var hint = centerHint
+      ? '<text x="' + cx + '" y="' + (cy - 12) + '" text-anchor="middle" class="donut-hint">' + esc(centerHint) + "</text>"
+      : "";
+    var totalY = centerHint ? cy + 10 : cy + 5;
+    return '<svg class="donut" viewBox="0 0 ' + size + " " + size + '" width="' + size + '" height="' + size + '" role="img" aria-label="Dónde está el dinero">'
       + arcs
       + labels
-      + '<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" class="donut-total">' + esc(money(total)) + "</text>"
+      + hint
+      + '<text x="' + cx + '" y="' + totalY + '" text-anchor="middle" class="donut-total">' + esc(centerText) + "</text>"
       + "</svg>";
   }
 
   function viewHistoryChart() {
-    var slices = capitalSlices();
-    var total = 0;
-    slices.forEach(function (sl) { total += Math.max(0, L.num(sl.value)); });
+    var cap = capitalSlices();
+    var slices = cap.slices;
+    var pieTotal = 0;
+    slices.forEach(function (sl) { pieTotal += Math.max(0, L.num(sl.value)); });
     var goMap = {
       stock: { act: "push", to: "inventory" },
       cobrar: { act: "push", to: "caja-cobrar" },
-      cobrado: { act: "hist-mode", mode: "caja" },
+      caja: { act: "hist-mode", mode: "caja" },
       deuda: { act: "push", to: "caja-deudas" },
     };
     var legend = slices.map(function (sl) {
-      var pctVal = total > 0 ? Math.round(L.num(sl.value) / total * 100) : 0;
+      var pctVal = pieTotal > 0 ? Math.round(L.num(sl.value) / pieTotal * 100) : 0;
       var go = goMap[sl.key] || { act: "push", to: "history" };
       var attrs = go.act === "hist-mode"
         ? 'data-act="hist-mode" data-mode="' + esc(go.mode) + '"'
         : 'data-act="push" data-to="' + esc(go.to) + '"';
+      var sub = pctVal + "% · " + (sl.hint || "");
+      if (sl.extra) sub += " · " + sl.extra;
       return '<button type="button" class="cap-row" ' + attrs + '>'
         + '<span class="cap-ico" style="background:' + sl.color + '"></span>'
-        + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + pctVal + "%</small></span>"
+        + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + esc(sub) + "</small></span>"
         + "<strong>" + money(sl.value) + "</strong>"
         + "</button>";
     }).join("");
     return '<article class="card chart-card">'
-      + '<div class="donut-wrap">' + donutSvg(slices, 230) + "</div>"
+      + '<div class="donut-wrap">' + donutSvg(slices, 230, cap.neto, "Dinero neto") + "</div>"
       + '<div class="cap-list">' + legend + "</div>"
+      + '<p class="help chart-note">Reflejo: stock + por cobrar + cuentas − deudas.</p>'
       + "</article>";
   }
 

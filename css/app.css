@@ -793,6 +793,13 @@ button.field.pick {
   place-items: center;
   padding: 4px 0 2px;
 }
+.donut-hint {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #5e6c7b;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
 .donut-total {
   font-size: 15px;
   font-weight: 800;
@@ -836,9 +843,16 @@ button.field.pick {
 }
 .cap-text { flex: 1; min-width: 0; }
 .cap-text b { display: block; font-size: .95rem; }
-.cap-text small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
-.cap-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chart-note { margin: 10px 4px 0; }
+.cap-text small {
+  display: block;
+  color: var(--muted);
+  font-size: .72rem;
+  margin-top: 2px;
+  line-height: 1.25;
+  white-space: normal;
+}
+.cap-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; align-self: flex-start; padding-top: 2px; }
+.chart-note { margin: 10px 4px 0; font-size: .85rem; }
 .move-palettes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
