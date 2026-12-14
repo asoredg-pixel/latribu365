@@ -835,6 +835,12 @@ button.field.pick {
   cursor: pointer;
 }
 .cap-row:active { transform: scale(.99); opacity: .92; }
+.cap-row.cap-info {
+  cursor: default;
+  background: #f0ebe1;
+  border: 1px dashed #d4c8b0;
+}
+.cap-row.cap-info:active { transform: none; opacity: 1; }
 .cap-ico {
   width: 12px;
   height: 12px;

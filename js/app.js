@@ -2758,8 +2758,11 @@
     if (enCuentas < 0) enCuentas = 0;
     var deudas = L.num(s.debtTotal);
     if (deudas < 0) deudas = 0;
-    // Utilidad aprox. ~33% sobre lo invertido en stock (varía con descuentos).
-    var utilAprox = stockVal > 0 ? Math.round(stockVal * 0.33) : 0;
+    // Utilidad aprox. solo stock + por cobrar (no cuentas): ~33% sobre costo;
+    // en por cobrar el valor ya es de venta → utilidad ≈ monto × 0.33/1.33.
+    var utilStock = stockVal > 0 ? Math.round(stockVal * 0.33) : 0;
+    var utilCobrar = porCobrar > 0 ? Math.round(porCobrar * 0.33 / 1.33) : 0;
+    var utilAprox = utilStock + utilCobrar;
     var neto = stockVal + porCobrar + enCuentas - deudas;
     return {
       slices: [
@@ -2767,7 +2770,7 @@
           key: "stock",
           label: "En stock",
           hint: "Valor invertido (comprado, aún no vendido)",
-          extra: utilAprox > 0 ? "Util. aprox. ~33%: " + money(utilAprox) : "",
+          extra: "",
           value: stockVal,
           color: "#1c6b45",
         },
@@ -2796,6 +2799,11 @@
           color: "#8f2d2d",
         },
       ],
+      util: {
+        total: utilAprox,
+        stock: utilStock,
+        cobrar: utilCobrar,
+      },
       neto: neto,
       assets: stockVal + porCobrar + enCuentas,
     };
@@ -2866,16 +2874,21 @@
         ? 'data-act="hist-mode" data-mode="' + esc(go.mode) + '"'
         : 'data-act="push" data-to="' + esc(go.to) + '"';
       var sub = pctVal + "% · " + (sl.hint || "");
-      if (sl.extra) sub += " · " + sl.extra;
       return '<button type="button" class="cap-row" ' + attrs + '>'
         + '<span class="cap-ico" style="background:' + sl.color + '"></span>'
         + '<span class="cap-text"><b>' + esc(sl.label) + "</b><small>" + esc(sub) + "</small></span>"
         + "<strong>" + money(sl.value) + "</strong>"
         + "</button>";
     }).join("");
+    var util = cap.util || { total: 0, stock: 0, cobrar: 0 };
+    var utilRow = '<div class="cap-row cap-info" role="note">'
+      + '<span class="cap-ico" style="background:#6b5b95"></span>'
+      + '<span class="cap-text"><b>Utilidad aprox.</b><small>Estimado en stock (' + money(util.stock) + ") y por cobrar (" + money(util.cobrar) + "). No incluye cuentas · varía con descuentos.</small></span>"
+      + "<strong>" + money(util.total) + "</strong>"
+      + "</div>";
     return '<article class="card chart-card">'
       + '<div class="donut-wrap">' + donutSvg(slices, 230, cap.neto, "Dinero neto") + "</div>"
-      + '<div class="cap-list">' + legend + "</div>"
+      + '<div class="cap-list">' + legend + utilRow + "</div>"
       + '<p class="help chart-note">Reflejo: stock + por cobrar + cuentas − deudas.</p>'
       + "</article>";
   }
