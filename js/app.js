@@ -1980,25 +1980,69 @@
       + "<strong>" + money(walletBalance(name)) + "</strong>"
       + "</button>";
   }
+  function purchaseNeedAmount() {
+    if (!draft || draft.kind !== "compra") return 0;
+    if (draft.editId && !(draft.editPurchaseIds && draft.editPurchaseIds.length)) {
+      return parseMoney(draft.amount || draft.lineNoTax);
+    }
+    return buyTotals().total;
+  }
+  function purchaseWalletCredit(from) {
+    if (!draft || draft.kind !== "compra" || !draft.editId) return 0;
+    var ch = L.cashChannel(from, db) || from;
+    var credit = 0;
+    if (draft.editPurchaseIds && draft.editPurchaseIds.length) {
+      (db.purchases || []).forEach(function (p) {
+        if (draft.editPurchaseIds.indexOf(p.id) >= 0 && L.cashChannel(p.paidWith, db) === ch) {
+          credit += L.num(p.cost);
+        }
+      });
+    } else {
+      var one = (db.purchases || []).filter(function (p) { return p.id === draft.editId; })[0];
+      if (one && L.cashChannel(one.paidWith, db) === ch) credit += L.num(one.cost);
+    }
+    return credit;
+  }
   function cashShortMessage() {
-    if (!draft || (draft.kind !== "sacar" && draft.kind !== "traslado")) return "";
-    var amt = parseMoney(draft.amount);
-    if (!(amt > 0)) return "";
-    var from = L.cashChannel(draft.from, db) || L.efectivoName(db);
+    if (!draft) return "";
+    var amt = 0;
+    var from = "";
+    var verb = "sacar";
+    if (draft.kind === "sacar" || draft.kind === "traslado") {
+      amt = parseMoney(draft.amount);
+      from = L.cashChannel(draft.from, db) || L.efectivoName(db);
+      verb = "sacar";
+    } else if (draft.kind === "compra") {
+      if (!draft.paidWith) return "";
+      amt = purchaseNeedAmount();
+      from = L.cashChannel(draft.paidWith, db) || draft.paidWith;
+      verb = "pagar";
+    } else {
+      return "";
+    }
+    if (!(amt > 0) || !from) return "";
     var have = walletBalance(from);
     if (draft.editId && draft.kind === "sacar") {
       var oldOut = (db.cashMoves || []).filter(function (m) { return m.id === draft.editId; })[0];
       if (oldOut && L.cashChannel(oldOut.from, db) === from) have += L.num(oldOut.amount);
     }
+    if (draft.kind === "compra") have += purchaseWalletCredit(from);
     if (amt <= have + 0.01) return "";
+    var need = amt;
     var alt = L.walletNames(db).filter(function (n) {
-      return n !== from && walletBalance(n) >= amt - 0.01;
+      var bal = walletBalance(n);
+      if (draft.kind === "compra") bal += purchaseWalletCredit(n);
+      return n !== from && bal >= need - 0.01;
     });
     if (alt.length) {
-      return from + " no tiene " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + alt[0] + ".";
+      return from + " no alcanza para " + verb + " " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + alt[0] + ".";
     }
-    var bits = L.walletNames(db).map(function (n) { return n + ": " + money(walletBalance(n)); });
-    return "Ninguna fuente alcanza para sacar " + money(amt) + ". " + bits.join(" · ") + ".";
+    var bits = L.walletNames(db).map(function (n) {
+      var bal = walletBalance(n);
+      if (draft.kind === "compra") bal += purchaseWalletCredit(n);
+      return n + ": " + money(bal);
+    });
+    return "Ninguna fuente alcanza para " + verb + " " + money(amt) + ". " + bits.join(" · ") + ".";
   }
   function updateCashShortNote() {
     var msg = cashShortMessage();
@@ -2020,10 +2064,17 @@
     var names = L.walletNames(db);
     var extra = (opts && opts.extra) || [];
     var all = names.concat(extra.filter(function (x) { return names.indexOf(x) < 0; }));
+    var needAmt = 0;
+    if (draft && draft.kind === "compra" && fieldName === "paidWith") needAmt = purchaseNeedAmount();
     var html = '<div class="choices cash-pick">' + all.map(function (id) {
+      var bal = names.indexOf(id) >= 0 ? walletBalance(id) : 0;
+      if (draft && draft.kind === "compra" && fieldName === "paidWith" && names.indexOf(id) >= 0) {
+        bal += purchaseWalletCredit(id);
+      }
+      var shortChip = needAmt > 0 && names.indexOf(id) >= 0 && bal + 0.01 < needAmt;
       var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
       var mark = names.indexOf(id) >= 0 ? bankMark(walletBankId(id)) : "";
-      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '">' + mark + "<b>" + esc(id) + "</b>" + balBit + "</button>";
+      return '<button type="button" class="chip cash-chip ' + (selected === id ? "on" : "") + (shortChip ? " short" : "") + '" data-act="choice" data-name="' + esc(fieldName) + '" data-value="' + esc(id) + '"' + (shortChip ? ' data-cash-short="1"' : "") + '>' + mark + "<b>" + esc(id) + "</b>" + balBit + "</button>";
     }).join("")
       + '<button type="button" class="chip cash-chip add" data-act="create-base" data-kind="caja-fuente" data-cash-field="' + esc(fieldName) + '"><b>+ Otra fuente</b></button>'
       + "</div>";
@@ -4201,6 +4252,7 @@
         var editHint = draft.type === "Envío"
           ? '<p class="help">Este registro es un flete/envío de factura. Ajusta el valor si la factura dice otro monto.</p>'
           : '<p class="help">Ajusta el valor total pagado por esta línea. Entra a bodega según la cantidad.</p>';
+        var shortBuyEdit = cashShortMessage();
         body = field("Fecha", "date", "text")
           + field("No. de factura", "document", "text", "WN…")
           + pickButton("Producto", "product", "Elegir producto")
@@ -4210,11 +4262,13 @@
           + '<span class="field"><span>Tipo</span></span>' + choices("type", ["Producto", "Envío", "Kit inicio", "Regalo"])
           + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith")
           + field("Nota", "note", "text")
-          + '<div class="preview"><span class="help">Total de esta línea</span><b>' + money(editCost) + "</b></div>";
+          + '<div class="preview"><span class="help">Total de esta línea</span><b>' + money(editCost) + "</b></div>"
+          + '<p class="err" id="cash-short"' + (shortBuyEdit ? "" : " hidden") + ">" + esc(shortBuyEdit) + "</p>";
       } else {
         var linesBuy = buyLines();
         for (var bi = 0; bi < linesBuy.length; bi++) syncBuyLine(linesBuy[bi]);
         var buySum = buyTotals();
+        var shortBuy = cashShortMessage();
         var shipBlock = '<span class="field"><span>¿Cargo de envío Amway?</span></span>'
           + choices("shipApply", ["No", "Sí"])
           + (buySum.shipOn ? moneyField("Valor del envío", "shipAmount") : "");
@@ -4229,7 +4283,8 @@
           + '<div class="kv"><span>Productos</span><strong>' + money(buySum.products) + "</strong></div>"
           + (buySum.shipOn ? '<div class="kv"><span>Envío</span><strong>' + money(buySum.ship) + "</strong></div>" : "")
           + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
-          + "</div>";
+          + "</div>"
+          + '<p class="err" id="cash-short"' + (shortBuy ? "" : " hidden") + ">" + esc(shortBuy) + "</p>";
       }
     } else if (kind === "consumo") {
       var rec = draft.product ? L.receivedCost(db, draft.product) : { unit: 0 };
@@ -4305,7 +4360,7 @@
     } else if (kind === "fuente") {
       body = field("De dónde salió", "name", "text") + field("Valor", "amount", "decimal");
     }
-    var shortBlock = (kind === "sacar" || kind === "traslado") && !!cashShortMessage() && !draft.editId;
+    var shortBlock = !!cashShortMessage() && (kind === "compra" || ((kind === "sacar" || kind === "traslado") && !draft.editId));
     var saveLabel = (draft.editId || draft.editWallet || draft.editOriginId) ? "Guardar ajuste" : "Guardar";
     return '<section class="screen plain"><form id="entry">' + body + '<p class="err" id="form-error">' + esc(ui.error || "") + '</p><button class="btn primary" type="submit"' + (shortBlock ? " disabled" : "") + ">" + saveLabel + "</button></form></section>";
   }
@@ -5345,6 +5400,8 @@
       }
     } else if (d.kind === "compra") {
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
+      var shortBuySave = cashShortMessage();
+      if (shortBuySave) return fail(shortBuySave);
       var paidWith = L.cashLabel(d.paidWith);
       var editInvoice = !!(d.editId && d.editPurchaseIds && d.editPurchaseIds.length);
       if (d.editId && !editInvoice) {
@@ -5926,6 +5983,11 @@
     }
     if (act === "choice") {
       pullDraft();
+      if (draft.kind === "compra" && t.dataset.name === "paidWith" && t.dataset.cashShort === "1") {
+        var needPick = purchaseNeedAmount();
+        toast((t.dataset.value || "Esa fuente") + " no alcanza para pagar " + money(needPick) + ". Elige otra con saldo suficiente.");
+        return;
+      }
       draft[t.dataset.name] = t.dataset.value;
       if (t.dataset.name === "type" && !draft.ivaTouched) {
         draft.ivaPct = "0";
@@ -6697,7 +6759,7 @@
         var el = document.querySelector('[data-field="total"]');
         if (el && document.activeElement !== el) el.value = draft.total || "";
       }
-      if (draft.kind === "sacar" || draft.kind === "traslado") updateCashShortNote();
+      if (draft.kind === "sacar" || draft.kind === "traslado" || draft.kind === "compra") updateCashShortNote();
       var preview = document.querySelector(".preview");
       if (preview && draft.kind) {
         var hold = draft;
@@ -6771,6 +6833,7 @@
           if (buyNext) previewBuy.innerHTML = buyNext.innerHTML;
           draft = buyHold;
         }
+        updateCashShortNote();
       }
     }
     if (e.target.dataset.day && dayDraft) {

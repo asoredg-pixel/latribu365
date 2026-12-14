@@ -713,6 +713,16 @@ button.field.pick {
   margin-left: auto;
   white-space: nowrap;
 }
+.chip.cash-chip.short {
+  opacity: .55;
+  border-style: dashed;
+}
+.chip.cash-chip.short.on {
+  opacity: .85;
+  background: #8a3a3a;
+  border-color: #8a3a3a;
+  border-style: solid;
+}
 .chip {
   border: 1px solid var(--line); background: #fff; border-radius: 999px;
   padding: 8px 12px; min-height: 40px;
