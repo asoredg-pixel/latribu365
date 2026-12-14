@@ -4408,60 +4408,98 @@
     var ctx = canvas.getContext("2d");
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var particles = [];
+    var bursts = [];
     var sizedW = 0;
     var sizedH = 0;
     var viewW = 320;
     var viewH = 240;
-    var pad = 6;
 
-    function edgePoint(w, h) {
-      var m = pad;
-      var rw = Math.max(40, w - m * 2);
-      var rh = Math.max(40, h - m * 2);
-      var len = 2 * (rw + rh);
-      var d = Math.random() * len;
-      var x0 = m;
-      var y0 = m;
-      if (d < rw) return { x: x0 + d, y: y0 };
-      d -= rw;
-      if (d < rh) return { x: x0 + rw, y: y0 + d };
-      d -= rh;
-      if (d < rw) return { x: x0 + rw - d, y: y0 + rh };
-      d -= rw;
-      return { x: x0, y: y0 + rh - d };
+    function logoBox(w, h) {
+      var logo = document.querySelector(".gate-n21");
+      var parent = canvas.parentElement;
+      if (!logo || !parent) {
+        var fw = Math.min(240, w * 0.58);
+        return { x: (w - fw) * 0.5, y: h * 0.22, w: fw, h: fw, cx: w * 0.5, cy: h * 0.22 + fw * 0.5 };
+      }
+      var pr = parent.getBoundingClientRect();
+      var lr = logo.getBoundingClientRect();
+      var x = lr.left - pr.left;
+      var y = lr.top - pr.top;
+      return { x: x, y: y, w: lr.width, h: lr.height, cx: x + lr.width * 0.5, cy: y + lr.height * 0.5 };
     }
 
     function makeParticle(w, h, startPull) {
-      var edge = edgePoint(w, h);
-      var jitter = 8 + Math.random() * 18;
+      var jitter = 10 + Math.random() * 22;
       var side = Math.random();
-      if (side < 0.25) edge.y = Math.random() * jitter;
-      else if (side < 0.5) edge.y = h - Math.random() * jitter;
-      else if (side < 0.75) edge.x = Math.random() * jitter;
-      else edge.x = w - Math.random() * jitter;
+      var x0;
+      var y0;
+      if (side < 0.25) { x0 = Math.random() * w; y0 = Math.random() * jitter; }
+      else if (side < 0.5) { x0 = Math.random() * w; y0 = h - Math.random() * jitter; }
+      else if (side < 0.75) { x0 = Math.random() * jitter; y0 = Math.random() * h; }
+      else { x0 = w - Math.random() * jitter; y0 = Math.random() * h; }
       return {
-        x0: edge.x,
-        y0: edge.y,
-        pull: startPull == null ? Math.random() * 0.85 : startPull,
-        speed: 0.0035 + Math.random() * 0.0055,
-        size: 1.2 + Math.random() * 3.4,
-        bright: 0.45 + Math.random() * 0.55,
-        wobble: (Math.random() - 0.5) * 28
+        x0: x0,
+        y0: y0,
+        pull: startPull == null ? Math.random() * 0.7 : startPull,
+        speed: 0.0032 + Math.random() * 0.0052,
+        size: 1.3 + Math.random() * 3.2,
+        bright: 0.5 + Math.random() * 0.5,
+        wobble: (Math.random() - 0.5) * 26,
+        hit: false
       };
+    }
+
+    function spawnBurst(x, y, power) {
+      var n = 7 + Math.floor(Math.random() * 6);
+      var i;
+      for (i = 0; i < n; i++) {
+        var ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.45;
+        var spd = (1.2 + Math.random() * 2.6) * (power || 1);
+        bursts.push({
+          x: x,
+          y: y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 1,
+          fade: 0.045 + Math.random() * 0.03,
+          size: 1.4 + Math.random() * 2.4,
+          bright: 0.7 + Math.random() * 0.3
+        });
+      }
+      bursts.push({
+        x: x,
+        y: y,
+        vx: 0,
+        vy: 0,
+        life: 1,
+        fade: 0.08,
+        size: 10 + Math.random() * 8,
+        bright: 0.55,
+        ring: true
+      });
+    }
+
+    function hitsLogoBorder(ox, oy, box) {
+      var pad = 10;
+      var inOuter = ox >= box.x - pad && ox <= box.x + box.w + pad && oy >= box.y - pad && oy <= box.y + box.h + pad;
+      if (!inOuter) return false;
+      var inInner = ox > box.x + 10 && ox < box.x + box.w - 10 && oy > box.y + 10 && oy < box.y + box.h - 10;
+      return !inInner;
     }
 
     function seed() {
       particles = [];
-      var count = Math.min(42, Math.max(28, Math.floor((viewW + viewH) / 36)));
+      bursts = [];
+      var count = Math.min(48, Math.max(30, Math.floor((viewW + viewH) / 32)));
       var i;
       for (i = 0; i < count; i++) particles.push(makeParticle(viewW, viewH, Math.random()));
     }
 
     function tick() {
       if (!document.getElementById("rim")) { rimFrame = 0; return; }
-      var box = canvas.parentElement.getBoundingClientRect();
-      var w = Math.max(280, Math.floor(box.width));
-      var h = Math.max(220, Math.floor(box.height));
+      var parentBox = canvas.parentElement.getBoundingClientRect();
+      var w = Math.max(280, Math.floor(parentBox.width));
+      var h = Math.max(220, Math.floor(parentBox.height));
       viewW = w;
       viewH = h;
       if (sizedW !== w || sizedH !== h) {
@@ -4471,382 +4509,88 @@
         canvas.height = h;
         seed();
       }
-
-      var cx = w * 0.5;
-      var cy = h * 0.52;
+      var box = logoBox(w, h);
       var i;
-
+      var p;
+      var b;
+      var ease;
+      var drift;
+      var ox;
+      var oy;
       if (!reduce) {
         for (i = 0; i < particles.length; i++) {
-          var p = particles[i];
+          p = particles[i];
           p.pull += p.speed;
+          ease = p.pull * p.pull;
+          drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
+          ox = p.x0 + (box.cx - p.x0) * ease + drift * 0.15;
+          oy = p.y0 + (box.cy - p.y0) * ease;
+          if (!p.hit && hitsLogoBorder(ox, oy, box)) {
+            p.hit = true;
+            spawnBurst(ox, oy, 1);
+            particles[i] = makeParticle(w, h, 0);
+            continue;
+          }
           if (p.pull >= 1) particles[i] = makeParticle(w, h, 0);
         }
+        for (i = bursts.length - 1; i >= 0; i--) {
+          b = bursts[i];
+          b.life -= b.fade;
+          if (!b.ring) {
+            b.x += b.vx;
+            b.y += b.vy;
+            b.vx *= 0.94;
+            b.vy *= 0.94;
+          } else {
+            b.size += 1.8;
+          }
+          if (b.life <= 0) bursts.splice(i, 1);
+        }
       }
-
       ctx.clearRect(0, 0, w, h);
-
       for (i = 0; i < particles.length; i++) {
         p = particles[i];
-        var ease = p.pull * p.pull;
-        var drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
-        var ox = p.x0 + (cx - p.x0) * ease + drift * 0.15;
-        var oy = p.y0 + (cy - p.y0) * ease;
-        var fade = Math.pow(1 - p.pull, 1.35);
+        ease = p.pull * p.pull;
+        drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
+        ox = p.x0 + (box.cx - p.x0) * ease + drift * 0.15;
+        oy = p.y0 + (box.cy - p.y0) * ease;
+        var fade = Math.pow(1 - p.pull, 1.2);
         var alpha = p.bright * fade;
         if (alpha < 0.04) continue;
-        var radius = p.size * (0.7 + fade * 0.7);
-        ctx.fillStyle = fade > 0.55
-          ? "rgba(255, 245, 210, " + alpha + ")"
-          : "rgba(255, 195, 80, " + alpha + ")";
+        var radius = p.size * (0.75 + fade * 0.7);
+        ctx.fillStyle = fade > 0.5
+          ? ("rgba(255, 245, 210, " + alpha + ")")
+          : ("rgba(255, 195, 80, " + alpha + ")");
         ctx.beginPath();
         ctx.arc(ox, oy, radius, 0, 6.2832);
         ctx.fill();
       }
-
+      for (i = 0; i < bursts.length; i++) {
+        b = bursts[i];
+        var ba = b.bright * b.life;
+        if (ba < 0.03) continue;
+        if (b.ring) {
+          ctx.strokeStyle = "rgba(255, 230, 150, " + (ba * 0.65) + ")";
+          ctx.lineWidth = 1.5 + (1 - b.life) * 2;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.size, 0, 6.2832);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = b.life > 0.55
+            ? ("rgba(255, 250, 230, " + ba + ")")
+            : ("rgba(255, 180, 60, " + ba + ")");
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.size * (0.6 + b.life * 0.6), 0, 6.2832);
+          ctx.fill();
+        }
+      }
       if (!reduce) rimFrame = requestAnimationFrame(tick);
     }
     tick();
   }
 
   function startNet() {
-    if (netFrame) cancelAnimationFrame(netFrame);
-    netFrame = 0;
-    var canvas = document.getElementById("net");
-    if (!canvas) return;
-    var ctx = canvas.getContext("2d");
-    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var nodes = [];
-    var edges = [];
-    var pulses = [];
-    var wait = 0;
-    var yaw = 0.55;
-    var pitch = 0.32;
-    var roll = -0.18;
-    var viewW = 320;
-    var viewH = 240;
-    var sizedW = 0;
-    var sizedH = 0;
-    var MAX = 72;
-    var LINK = 0.95;
-    var formed = false;
-
-    function dist3(a, b) {
-      var dx = a.x - b.x;
-      var dy = a.y - b.y;
-      var dz = a.z - b.z;
-      return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    function hasEdge(a, b) {
-      var i;
-      for (i = 0; i < edges.length; i++) {
-        if ((edges[i].a === a && edges[i].b === b) || (edges[i].a === b && edges[i].b === a)) return true;
-      }
-      return false;
-    }
-
-    function addEdge(a, b) {
-      if (a === b || hasEdge(a, b)) return false;
-      edges.push({ a: a, b: b, flash: 1 });
-      pulses.push({ a: a, b: b, t: 0 });
-      nodes[a].flash = Math.max(nodes[a].flash, 0.85);
-      nodes[b].flash = Math.max(nodes[b].flash, 0.85);
-      return true;
-    }
-
-    // Diamante tipo brilliant: mesa hexagonal, corona corta, cintura ancha y pabellón largo a la punta.
-    function diamondEdges() {
-      var n = 6;
-      var table = [];
-      var bezel = [];
-      var girdle = [];
-      var pavilion = [];
-      var i;
-      var ang;
-      var turn = Math.PI / n;
-      for (i = 0; i < n; i++) {
-        ang = i * turn * 2 + turn;
-        table.push({ x: Math.cos(ang) * 0.36, y: -0.92, z: Math.sin(ang) * 0.36 });
-        ang = i * turn * 2;
-        bezel.push({ x: Math.cos(ang) * 0.72, y: -0.58, z: Math.sin(ang) * 0.72 });
-        ang = i * turn * 2 + turn;
-        girdle.push({ x: Math.cos(ang) * 1.08, y: -0.28, z: Math.sin(ang) * 1.08 });
-        ang = i * turn * 2;
-        pavilion.push({ x: Math.cos(ang) * 0.62, y: 0.28, z: Math.sin(ang) * 0.62 });
-      }
-      var culet = { x: 0, y: 1.28, z: 0 };
-      var crown = [];
-      var body = [];
-      var tip = [];
-      for (i = 0; i < n; i++) {
-        var j = (i + 1) % n;
-        crown.push([table[i], table[j]]);
-        crown.push([table[i], bezel[i]]);
-        crown.push([table[i], bezel[j]]);
-        crown.push([bezel[i], girdle[i]]);
-        crown.push([bezel[i], girdle[j]]);
-        crown.push([table[i], girdle[i]]);
-        body.push([girdle[i], girdle[j]]);
-        body.push([girdle[i], pavilion[i]]);
-        body.push([girdle[i], pavilion[j]]);
-        body.push([pavilion[i], pavilion[j]]);
-        tip.push([pavilion[i], culet]);
-        tip.push([girdle[i], culet]);
-      }
-      return { crown: crown, body: body, tip: tip };
-    }
-
-    var gem = diamondEdges();
-
-    function diamondPoint() {
-      var pick = Math.random();
-      var pool = pick < 0.34 ? gem.tip : (pick < 0.68 ? gem.body : gem.crown);
-      var seg = pool[Math.floor(Math.random() * pool.length)];
-      var along = Math.random();
-      var pull = Math.random() < 0.14 ? (0.08 + Math.random() * 0.16) : (Math.random() * 0.035);
-      var x = seg[0].x + (seg[1].x - seg[0].x) * along;
-      var y = seg[0].y + (seg[1].y - seg[0].y) * along;
-      var z = seg[0].z + (seg[1].z - seg[0].z) * along;
-      x *= (1 - pull);
-      z *= (1 - pull);
-      y = y * (1 - pull * 0.35);
-      return {
-        x: x + (Math.random() - 0.5) * 0.025,
-        y: y + (Math.random() - 0.5) * 0.02,
-        z: z + (Math.random() - 0.5) * 0.025,
-        flash: 1,
-        born: performance.now()
-      };
-    }
-
-    function linkNearest(idx, maxLinks) {
-      var list = [];
-      var i;
-      for (i = 0; i < nodes.length; i++) {
-        if (i === idx) continue;
-        list.push({ i: i, d: dist3(nodes[idx], nodes[i]) });
-      }
-      list.sort(function (a, b) { return a.d - b.d; });
-      var made = 0;
-      for (i = 0; i < list.length && made < maxLinks; i++) {
-        if (list[i].d > 0.12 && list[i].d < LINK && addEdge(idx, list[i].i)) made++;
-      }
-      return made;
-    }
-
-    function spawnNode() {
-      var p;
-      if (!nodes.length) p = { x: 0, y: -0.92, z: 0, flash: 1, born: performance.now() };
-      else if (nodes.length === 1) p = { x: 0, y: 1.28, z: 0, flash: 1, born: performance.now() };
-      else p = diamondPoint();
-      nodes.push(p);
-      var idx = nodes.length - 1;
-      linkNearest(idx, nodes.length < 18 ? 2 : 3);
-      return idx;
-    }
-
-    function markFormed() {
-      if (formed) return;
-      formed = true;
-      canvas.classList.add("formed");
-      var i;
-      for (i = 0; i < edges.length; i++) edges[i].flash = Math.max(edges[i].flash, 0.55);
-      for (i = 0; i < nodes.length; i++) nodes[i].flash = Math.max(nodes[i].flash, 0.45);
-    }
-
-    function fireNeuralPulse() {
-      if (!edges.length) return;
-      var e = edges[Math.floor(Math.random() * edges.length)];
-      var forward = Math.random() > 0.45;
-      pulses.push({ a: forward ? e.a : e.b, b: forward ? e.b : e.a, t: 0, glow: 0.7 + Math.random() * 0.3 });
-      nodes[e.a].flash = Math.max(nodes[e.a].flash, 0.75);
-      nodes[e.b].flash = Math.max(nodes[e.b].flash, 0.75);
-      e.flash = Math.max(e.flash, 0.7);
-    }
-
-    function project(nx, ny, nz) {
-      // Giro 3D completo (yaw / pitch / roll) mientras se arma.
-      var cy = Math.cos(yaw);
-      var sy = Math.sin(yaw);
-      var x1 = nx * cy - nz * sy;
-      var z1 = nx * sy + nz * cy;
-      var y1 = ny;
-
-      var cp = Math.cos(pitch);
-      var sp = Math.sin(pitch);
-      var y2 = y1 * cp - z1 * sp;
-      var z2 = y1 * sp + z1 * cp;
-      var x2 = x1;
-
-      var cr = Math.cos(roll);
-      var sr = Math.sin(roll);
-      var rx = x2 * cr - y2 * sr;
-      var ry = x2 * sr + y2 * cr;
-      var rz = z2;
-
-      var persp = 3.6 / (3.6 + rz);
-      // Radio del diamante ~1.3; caber con margen para que punta y mesa no se corten.
-      var scale = Math.min(viewW, viewH) * 0.32;
-      return {
-        x: viewW * 0.5 + rx * scale * persp,
-        y: viewH * 0.5 + ry * scale * persp,
-        z: rz,
-        p: persp
-      };
-    }
-
-    function tone(n) {
-      var u = (n.y + 1.1) / 2.4;
-      var r = Math.round(255);
-      var g = Math.round(185 + (1 - u) * 45);
-      var b = Math.round(70 + u * 35);
-      return [r, g, b];
-    }
-
-    spawnNode();
-    if (reduce) {
-      while (nodes.length < MAX) spawnNode();
-      var ri;
-      for (ri = 0; ri < nodes.length; ri++) linkNearest(ri, 3);
-      markFormed();
-    }
-
-    function tick() {
-      if (!document.getElementById("net")) { stopNet(); return; }
-      var box = canvas.parentElement.getBoundingClientRect();
-      var w = Math.max(280, Math.floor(box.width));
-      var h = Math.max(220, Math.floor(box.height));
-      viewW = w;
-      viewH = h;
-      if (sizedW !== w || sizedH !== h) {
-        sizedW = w;
-        sizedH = h;
-        var dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      if (!reduce) {
-        yaw += 0.0068;
-        pitch += 0.0042 + Math.sin(yaw * 0.35) * 0.0012;
-        roll += 0.0034 + Math.cos(pitch * 0.5) * 0.0009;
-      }
-      wait++;
-      if (!reduce) {
-        if (!formed) {
-          if (wait % 12 === 0 && nodes.length < MAX) spawnNode();
-          if (wait % 9 === 0 && nodes.length > 4) {
-            var a = Math.floor(Math.random() * nodes.length);
-            var b = Math.floor(Math.random() * nodes.length);
-            if (a !== b && dist3(nodes[a], nodes[b]) < LINK * 1.15) addEdge(a, b);
-          }
-          if (wait % 28 === 0 && nodes.length > 8) {
-            var c = Math.floor(Math.random() * nodes.length);
-            linkNearest(c, 2);
-          }
-          if (nodes.length >= MAX) markFormed();
-        } else {
-          // Diamante listo: pulsos tipo transmisión neuronal mientras se espera el ingreso.
-          if (wait % 7 === 0) fireNeuralPulse();
-          if (wait % 11 === 0) fireNeuralPulse();
-          if (wait % 19 === 0 && edges.length > 4) {
-            fireNeuralPulse();
-            fireNeuralPulse();
-          }
-        }
-      }
-
-      ctx.clearRect(0, 0, viewW, viewH);
-
-      var pts = [];
-      var i;
-      for (i = 0; i < nodes.length; i++) {
-        if (!reduce) {
-          if (formed) nodes[i].flash = Math.max(0.28, nodes[i].flash * 0.985);
-          else nodes[i].flash *= 0.978;
-        }
-        pts.push({ n: nodes[i], p: project(nodes[i].x, nodes[i].y, nodes[i].z), i: i });
-      }
-
-      var drawn = [];
-      for (i = 0; i < edges.length; i++) {
-        var e = edges[i];
-        if (!reduce) {
-          if (formed) e.flash = Math.max(0.42, e.flash * 0.992);
-          else e.flash *= 0.99;
-        }
-        if (!pts[e.a] || !pts[e.b]) continue;
-        drawn.push({
-          a: pts[e.a].p,
-          b: pts[e.b].p,
-          na: pts[e.a].n,
-          hot: Math.max(formed ? 0.42 : 0.14, e.flash),
-          z: (pts[e.a].p.z + pts[e.b].p.z) * 0.5
-        });
-      }
-      drawn.sort(function (a, b) { return a.z - b.z; });
-      for (i = 0; i < drawn.length; i++) {
-        var L = drawn[i];
-        var rgb = tone(L.na);
-        var depth = Math.min(L.a.p, L.b.p);
-        var alpha = (0.18 + L.hot * 0.55) * (0.35 + depth * 0.65);
-        if (formed) alpha = Math.min(0.95, alpha + 0.12);
-        ctx.save();
-        ctx.strokeStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
-        ctx.lineWidth = 0.7 + L.hot * 1.1;
-        ctx.beginPath();
-        ctx.moveTo(L.a.x, L.a.y);
-        ctx.lineTo(L.b.x, L.b.y);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (!reduce) {
-        for (i = pulses.length - 1; i >= 0; i--) {
-          var pu = pulses[i];
-          pu.t += formed ? 0.038 : 0.03;
-          if (pu.t > 1 || !pts[pu.a] || !pts[pu.b]) {
-            pulses.splice(i, 1);
-            continue;
-          }
-          var pa = pts[pu.a].p;
-          var pb = pts[pu.b].p;
-          var px = pa.x + (pb.x - pa.x) * pu.t;
-          var py = pa.y + (pb.y - pa.y) * pu.t;
-          var glow = pu.glow == null ? 0.85 : pu.glow;
-          var trail = 1 - pu.t;
-          ctx.save();
-          ctx.fillStyle = "rgba(255, 236, 180," + (glow * trail * 0.35) + ")";
-          ctx.beginPath();
-          ctx.arc(px, py, 4.5 + trail * 3.5, 0, 6.2832);
-          ctx.fill();
-          ctx.fillStyle = "rgba(255,255,255," + (glow * trail) + ")";
-          ctx.beginPath();
-          ctx.arc(px, py, 1.5 + trail * 2.2, 0, 6.2832);
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-
-      pts.sort(function (a, b) { return a.p.z - b.p.z; });
-      for (i = 0; i < pts.length; i++) {
-        var item = pts[i];
-        var rgbN = tone(item.n);
-        var hot = Math.max(formed ? 0.28 : 0.18, item.n.flash);
-        var r = (1.6 + hot * 1.3) * item.p.p;
-        var alphaN = 0.3 + item.p.p * 0.7;
-        ctx.save();
-        ctx.globalAlpha = alphaN;
-        ctx.fillStyle = hot > 0.5 ? "#ffffff" : "rgb(" + Math.min(255, rgbN[0] + 40) + "," + Math.min(255, rgbN[1] + 40) + "," + Math.min(255, rgbN[2] + 20) + ")";
-        ctx.beginPath();
-        ctx.arc(item.p.x, item.p.y, r, 0, 6.2832);
-        ctx.fill();
-        ctx.restore();
-      }
-      if (!reduce) netFrame = requestAnimationFrame(tick);
-    }
-    tick();
+    stopNet();
   }
 
   var audioCtx = null;
@@ -4946,11 +4690,12 @@
     }
     return '<div class="gate fire-gate">'
       + '<canvas id="rim" class="gate-rim" aria-hidden="true"></canvas>'
-      + '<canvas id="net" aria-hidden="true"></canvas>'
       + moteField()
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
-      + '<div class="gate-logo"><strong>La Tribu 365</strong></div>'
+      + '<div class="gate-n21" aria-label="Network TwentyOne">'
+      + '<span class="gate-n21-pad"><img src="img/n21-logo.png?v=118" alt="N21" width="220" height="220" decoding="async"></span>'
+      + "</div>"
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
       + "</div>"
@@ -5043,7 +4788,6 @@
     }
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
-      startNet();
       startRim();
       return;
     }

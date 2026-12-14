@@ -2325,17 +2325,6 @@ button.loyalty-pal-card.crono.on {
   z-index: 5;
   pointer-events: none;
 }
-#net {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  opacity: 0.62;
-}
-#net.formed {
-  opacity: 0.78;
-}
 .gate-hero {
   position: relative;
   z-index: 6;
@@ -2345,6 +2334,30 @@ button.loyalty-pal-card.crono.on {
   flex-direction: column;
   align-items: center;
   padding: 24px 12px;
+}
+.gate-n21 {
+  width: min(236px, 64vw);
+  margin: 0 0 22px;
+  padding: 12px;
+  border-radius: 32px;
+  background: linear-gradient(180deg, #ffe7a0 0%, #ffc24a 55%, #f0a020 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 230, 160, 0.35),
+    0 0 36px rgba(255, 170, 40, 0.55),
+    0 12px 28px rgba(0, 0, 0, 0.35);
+}
+.gate-n21-pad {
+  display: block;
+  background: #fff;
+  border-radius: 22px;
+  padding: 18px 20px 14px;
+  box-shadow: inset 0 0 0 1px rgba(46, 64, 105, 0.08);
+}
+.gate-n21 img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
 }
 .gate-foot {
   position: absolute;
@@ -2527,14 +2540,6 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   align-items: center;
   gap: 0;
   margin: 0 0 14px;
-}
-.gate-logo strong {
-  font-size: clamp(2.2rem, 7vw, 3rem);
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 0.95;
-  color: #ffe7a8;
-  text-shadow: 0 0 28px rgba(255, 180, 50, 0.55);
 }
 .pin-sheet {
   position: absolute;
