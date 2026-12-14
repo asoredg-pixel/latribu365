@@ -4413,19 +4413,72 @@
     var sizedH = 0;
     var viewW = 320;
     var viewH = 240;
+    var hitCanvas = document.createElement("canvas");
+    var hitCtx = hitCanvas.getContext("2d", { willReadFrequently: true });
+    var hitReady = false;
+    var hitBox = { x: 0, y: 0, w: 1, h: 1, cx: 0, cy: 0 };
 
-    function logoBox(w, h) {
-      var logo = document.querySelector(".gate-n21");
+    function logoEl() {
+      return document.querySelector(".gate-n21");
+    }
+
+    function refreshHitMask(w, h) {
+      hitReady = false;
+      var logo = logoEl();
       var parent = canvas.parentElement;
-      if (!logo || !parent) {
-        var fw = Math.min(240, w * 0.58);
-        return { x: (w - fw) * 0.5, y: h * 0.22, w: fw, h: fw, cx: w * 0.5, cy: h * 0.22 + fw * 0.5 };
-      }
+      if (!logo || !parent) return;
       var pr = parent.getBoundingClientRect();
       var lr = logo.getBoundingClientRect();
-      var x = lr.left - pr.left;
-      var y = lr.top - pr.top;
-      return { x: x, y: y, w: lr.width, h: lr.height, cx: x + lr.width * 0.5, cy: y + lr.height * 0.5 };
+      var x = Math.max(0, Math.floor(lr.left - pr.left));
+      var y = Math.max(0, Math.floor(lr.top - pr.top));
+      var lw = Math.max(1, Math.ceil(lr.width));
+      var lh = Math.max(1, Math.ceil(lr.height));
+      hitBox = { x: x, y: y, w: lw, h: lh, cx: x + lw * 0.5, cy: y + lh * 0.5 };
+      hitCanvas.width = lw;
+      hitCanvas.height = lh;
+      hitCtx.clearRect(0, 0, lw, lh);
+      // Misma silueta N21 del SVG (viewBox 460x220) para colisión en el borde.
+      var sx = lw / 460;
+      var sy = lh / 220;
+      hitCtx.save();
+      hitCtx.scale(sx, sy);
+      hitCtx.fillStyle = "#fff";
+      hitCtx.strokeStyle = "#fff";
+      hitCtx.lineWidth = 14;
+      hitCtx.lineJoin = "round";
+      hitCtx.lineCap = "round";
+      var paths = [
+        "M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z",
+        "M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z",
+        "M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"
+      ];
+      var pi;
+      for (pi = 0; pi < paths.length; pi++) {
+        var p2 = new Path2D(paths[pi]);
+        hitCtx.fill(p2);
+        hitCtx.stroke(p2);
+      }
+      hitCtx.restore();
+      hitReady = true;
+    }
+
+    function sampleHit(ox, oy) {
+      if (!hitReady) return 0;
+      var lx = Math.floor(ox - hitBox.x);
+      var ly = Math.floor(oy - hitBox.y);
+      if (lx < 1 || ly < 1 || lx >= hitBox.w - 1 || ly >= hitBox.h - 1) return 0;
+      var data = hitCtx.getImageData(lx - 1, ly - 1, 3, 3).data;
+      var solid = 0;
+      var edge = false;
+      var i;
+      for (i = 0; i < 9; i++) {
+        var a = data[i * 4 + 3];
+        if (a > 40) solid += 1;
+        else edge = true;
+      }
+      if (solid <= 0) return 0;
+      if (solid < 9 || edge) return 1;
+      return 2;
     }
 
     function makeParticle(w, h, startPull) {
@@ -4440,8 +4493,8 @@
       return {
         x0: x0,
         y0: y0,
-        pull: startPull == null ? Math.random() * 0.7 : startPull,
-        speed: 0.0032 + Math.random() * 0.0052,
+        pull: startPull == null ? Math.random() * 0.65 : startPull,
+        speed: 0.003 + Math.random() * 0.005,
         size: 1.3 + Math.random() * 3.2,
         bright: 0.5 + Math.random() * 0.5,
         wobble: (Math.random() - 0.5) * 26,
@@ -4449,21 +4502,21 @@
       };
     }
 
-    function spawnBurst(x, y, power) {
-      var n = 7 + Math.floor(Math.random() * 6);
+    function spawnBurst(x, y) {
+      var n = 8 + Math.floor(Math.random() * 6);
       var i;
       for (i = 0; i < n; i++) {
-        var ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.45;
-        var spd = (1.2 + Math.random() * 2.6) * (power || 1);
+        var ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.4;
+        var spd = 1.3 + Math.random() * 2.8;
         bursts.push({
           x: x,
           y: y,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
           life: 1,
-          fade: 0.045 + Math.random() * 0.03,
-          size: 1.4 + Math.random() * 2.4,
-          bright: 0.7 + Math.random() * 0.3
+          fade: 0.05 + Math.random() * 0.03,
+          size: 1.4 + Math.random() * 2.5,
+          bright: 0.75 + Math.random() * 0.25
         });
       }
       bursts.push({
@@ -4472,25 +4525,17 @@
         vx: 0,
         vy: 0,
         life: 1,
-        fade: 0.08,
-        size: 10 + Math.random() * 8,
+        fade: 0.085,
+        size: 9 + Math.random() * 8,
         bright: 0.55,
         ring: true
       });
     }
 
-    function hitsLogoBorder(ox, oy, box) {
-      var pad = 10;
-      var inOuter = ox >= box.x - pad && ox <= box.x + box.w + pad && oy >= box.y - pad && oy <= box.y + box.h + pad;
-      if (!inOuter) return false;
-      var inInner = ox > box.x + 10 && ox < box.x + box.w - 10 && oy > box.y + 10 && oy < box.y + box.h - 10;
-      return !inInner;
-    }
-
     function seed() {
       particles = [];
       bursts = [];
-      var count = Math.min(48, Math.max(30, Math.floor((viewW + viewH) / 32)));
+      var count = Math.min(52, Math.max(32, Math.floor((viewW + viewH) / 30)));
       var i;
       for (i = 0; i < count; i++) particles.push(makeParticle(viewW, viewH, Math.random()));
     }
@@ -4508,8 +4553,13 @@
         canvas.width = w;
         canvas.height = h;
         seed();
+        refreshHitMask(w, h);
+      } else if (!hitReady) {
+        refreshHitMask(w, h);
       }
-      var box = logoBox(w, h);
+
+      var cx = hitBox.cx || w * 0.5;
+      var cy = hitBox.cy || h * 0.32;
       var i;
       var p;
       var b;
@@ -4517,17 +4567,25 @@
       var drift;
       var ox;
       var oy;
+
       if (!reduce) {
         for (i = 0; i < particles.length; i++) {
           p = particles[i];
           p.pull += p.speed;
           ease = p.pull * p.pull;
           drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
-          ox = p.x0 + (box.cx - p.x0) * ease + drift * 0.15;
-          oy = p.y0 + (box.cy - p.y0) * ease;
-          if (!p.hit && hitsLogoBorder(ox, oy, box)) {
+          ox = p.x0 + (cx - p.x0) * ease + drift * 0.15;
+          oy = p.y0 + (cy - p.y0) * ease;
+          var hit = sampleHit(ox, oy);
+          if (!p.hit && hit === 1) {
             p.hit = true;
-            spawnBurst(ox, oy, 1);
+            spawnBurst(ox, oy);
+            particles[i] = makeParticle(w, h, 0);
+            continue;
+          }
+          if (!p.hit && hit === 2) {
+            p.hit = true;
+            spawnBurst(ox, oy);
             particles[i] = makeParticle(w, h, 0);
             continue;
           }
@@ -4547,13 +4605,15 @@
           if (b.life <= 0) bursts.splice(i, 1);
         }
       }
+
       ctx.clearRect(0, 0, w, h);
       for (i = 0; i < particles.length; i++) {
         p = particles[i];
         ease = p.pull * p.pull;
         drift = Math.sin(p.pull * 6.2 + p.wobble) * p.wobble * (1 - p.pull);
-        ox = p.x0 + (box.cx - p.x0) * ease + drift * 0.15;
-        oy = p.y0 + (box.cy - p.y0) * ease;
+        ox = p.x0 + (cx - p.x0) * ease + drift * 0.15;
+        oy = p.y0 + (cy - p.y0) * ease;
+        if (sampleHit(ox, oy) > 0) continue;
         var fade = Math.pow(1 - p.pull, 1.2);
         var alpha = p.bright * fade;
         if (alpha < 0.04) continue;
@@ -4694,7 +4754,7 @@
       + '<div class="gate-tools"><button type="button" class="country-chip' + (ui.countryOpen ? " open" : "") + '" data-act="country-menu" aria-label="' + esc(country.name) + '">' + flagMark(country.id) + chev + '</button><span class="lang-chip">' + globe + "ES" + chev + "</span>" + list + "</div>"
       + '<div class="gate-hero">'
       + '<div class="gate-n21" aria-label="Network TwentyOne">'
-      + '<span class="gate-n21-pad"><img src="img/n21-logo.png?v=118" alt="N21" width="220" height="220" decoding="async"></span>'
+      + '<img class="gate-n21-img" src="img/n21-bubble.svg?v=119" alt="N21" width="440" height="210" decoding="async">'
       + "</div>"
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'

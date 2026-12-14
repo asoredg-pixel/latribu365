@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 220" role="img" aria-label="N21">
+  <defs>
+    <linearGradient id="n21Fill" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#16120e"/>
+      <stop offset="40%" stop-color="#1c1510"/>
+      <stop offset="100%" stop-color="#0a0806"/>
+    </linearGradient>
+    <filter id="n21Depth" x="-15%" y="-15%" width="140%" height="150%">
+      <feDropShadow dx="5" dy="8" stdDeviation="0" flood-color="#000000" flood-opacity="1"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#000000" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#n21Depth)">
+    <!-- Extrusión sólida -->
+    <g transform="translate(5 7)" fill="#000">
+      <!-- N -->
+      <path d="M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z"/>
+      <!-- 2 -->
+      <path d="M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z"/>
+      <!-- 1 -->
+      <path d="M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"/>
+    </g>
+
+    <!-- Letras con relleno del fondo + borde negro grueso -->
+    <g fill="url(#n21Fill)" stroke="#050505" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">
+      <!-- N burbuja -->
+      <path d="M42 190c-18 0-30-14-30-34V48c0-20 13-34 33-32 12 1 19 11 19 24v62l52-78c6-9 16-16 29-14 17 2 26 14 26 31v119c0 19-12 31-29 29-11-1-18-11-18-24V96L82 178c-6 8-14 12-24 12z"/>
+      <!-- 2 burbuja -->
+      <path d="M205 44c0-22 17-36 40-36 26 0 43 16 45 40 1 14-4 24-14 33l-38 32c-5 4-6 7-6 12v6h66c14 0 24 10 24 23s-10 23-24 23h-90c-19 0-31-14-31-33v-14c0-19 8-33 23-45l41-34c5-4 7-8 6-14-1-8-7-14-16-14-10 0-16 7-16 16v4c0 12-9 21-21 21s-21-9-21-21v-7z"/>
+      <!-- 1 burbuja -->
+      <path d="M352 190c-15 0-27-11-27-27V68c0-15 10-25 25-27l34-5c12-2 19 7 19 18 0 12-8 19-19 20l-8 1v88c0 16-10 27-24 27z"/>
+    </g>
+  </g>
+</svg>
