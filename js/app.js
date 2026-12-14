@@ -2714,18 +2714,72 @@
   function cashLedger() {
     var rows = [];
     (db.payments || []).forEach(function (p) {
-      if (!L.paymentMovesCash(p)) return;
-      rows.push({ date: p.date, kind: "Pago", title: clientLabel(p.client), detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""), amount: p.amount, sign: "in", bucket: "payments", id: p.id });
+      if (p.method === "Ajuste") return;
+      if (!L.cashChannel(p.method, db)) return;
+      rows.push({
+        date: p.date,
+        kind: "Pago",
+        title: clientLabel(p.client),
+        detail: L.cashLabel(p.method) + (p.note ? " · " + p.note : ""),
+        amount: p.amount,
+        sign: "in",
+        bucket: "payments",
+        id: p.id,
+        legacy: !!p.legacy,
+        tone: "in",
+        group: "ingreso",
+      });
     });
+    // Compras consolidadas por factura (igual que Datos → Compra).
+    var buySeen = {};
     (db.purchases || []).forEach(function (p) {
-      if (!L.purchaseMovesCash(p)) return;
-      rows.push({ date: p.date, kind: "Compra", title: p.product, detail: L.cashLabel(p.paidWith) + (p.document ? " · " + p.document : ""), amount: L.costOfPurchase(p), sign: "out", bucket: "purchases", id: p.id });
+      var key = purchaseGroupKey(p);
+      if (buySeen[key]) return;
+      buySeen[key] = true;
+      var group = purchasesGroupedWith(p);
+      var amount = 0;
+      var legacy = false;
+      var productRows = [];
+      var shipRows = [];
+      group.forEach(function (g) {
+        amount += L.costOfPurchase(g);
+        if (g.legacy) legacy = true;
+        if (g.type === "Envío") shipRows.push(g);
+        else productRows.push(g);
+      });
+      var names = productRows.map(function (g) { return g.product + " · " + g.qty; });
+      var paid = L.cashLabel(group[0].paidWith) || "";
+      var detail;
+      if (group.length === 1) {
+        detail = (p.document || "Sin factura") + " · " + (p.product || "") + " · " + p.qty + (paid ? " · " + paid : "");
+      } else {
+        var preview = names.slice(0, 2).join(", ");
+        if (names.length > 2) preview += " +" + (names.length - 2);
+        var shipBit = shipRows.length ? " + envío" : "";
+        detail = productRows.length + " producto" + (productRows.length === 1 ? "" : "s") + shipBit
+          + (preview ? " · " + preview : "")
+          + (paid ? " · " + paid : "");
+      }
+      rows.push({
+        date: p.date,
+        kind: "Compra",
+        title: p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")),
+        detail: detail,
+        amount: amount,
+        sign: "out",
+        bucket: "purchases",
+        id: group[0].id,
+        purchaseIds: group.map(function (g) { return g.id; }),
+        legacy: legacy,
+        tone: "buy",
+        group: "compra",
+      });
     });
     (db.cashMoves || []).forEach(function (m) {
       if (m.kind === "traslado") {
-        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Movimiento interno", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id });
+        rows.push({ date: m.date, kind: "Traslado", title: L.cashLabel(m.from) + " → " + L.cashLabel(m.to), detail: m.note || "Movimiento interno", amount: m.amount, sign: "mute", bucket: "cashMoves", id: m.id, tone: "swap", group: "otros" });
       } else if (m.kind === "ingresar") {
-        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id });
+        rows.push({ date: m.date, kind: "Ingreso", title: L.cashLabel(m.to), detail: (m.origin || "Ingreso") + (m.originDetail ? " · " + m.originDetail : "") + (m.note ? " · " + m.note : ""), amount: m.amount, sign: "in", bucket: "cashMoves", id: m.id, tone: "in", group: "ingreso" });
       } else {
         rows.push({
           date: m.date,
@@ -2736,6 +2790,8 @@
           sign: "out",
           bucket: "cashMoves",
           id: m.id,
+          tone: "out",
+          group: "sacada",
         });
       }
     });
