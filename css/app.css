@@ -1181,12 +1181,32 @@ button.loyalty-pal-card.crono.on {
   transition: color 0.22s ease;
 }
 .nav button.on { color: #e26a2c; }
-.nav svg {
-  width: 27px;
-  height: 27px;
-  transition: transform 0.22s ease;
+.nav-ico {
+  width: 28px;
+  height: 28px;
+  display: block;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  transition: transform 0.22s ease, background-color 0.22s ease;
 }
-.nav button.on svg { transform: scale(1.04); }
+.nav-ico-biz {
+  -webkit-mask-image: url("../img/nav-biz.png");
+  mask-image: url("../img/nav-biz.png");
+}
+.nav-ico-edu {
+  -webkit-mask-image: url("../img/nav-edu.png");
+  mask-image: url("../img/nav-edu.png");
+}
+.nav-ico-lead {
+  -webkit-mask-image: url("../img/nav-lead.png");
+  mask-image: url("../img/nav-lead.png");
+}
+.nav button.on .nav-ico { transform: scale(1.04); }
 .nav .bubble {
   width: 46px;
   height: 46px;

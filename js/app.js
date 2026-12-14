@@ -2454,15 +2454,16 @@
     var section = sectionName();
     var pending = loyaltyPendingCount();
     // ids internos: home / day / lead (sin cambiar rutas ni lógica)
+    // Iconos raster de la referencia, como máscara monocroma (currentColor).
     var items = [
       ["home", "biz", "Negocio"],
-      ["day", "grow", "Educación"],
-      ["lead", "gem", "Liderazgo"],
+      ["day", "edu", "Educación"],
+      ["lead", "lead", "Liderazgo"],
     ];
     return '<nav class="nav" aria-label="Secciones">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
       var badge = it[0] === "home" ? countBadge(pending) : "";
-      return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[2]) + '"><span class="bubble">' + icon(it[1]) + badge + "</span></button>";
+      return '<button type="button" class="' + on.trim() + '" data-act="tab" data-to="' + it[0] + '" aria-label="' + esc(it[2]) + '"><span class="bubble"><span class="nav-ico nav-ico-' + it[1] + '" aria-hidden="true"></span>' + badge + "</span></button>";
     }).join("") + "</nav>";
   }
 
