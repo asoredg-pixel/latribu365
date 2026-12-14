@@ -2079,17 +2079,17 @@
       quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
       attach: '<path d="M21.4 11.6 12.1 20.9a5.2 5.2 0 0 1-7.4-7.4l9.9-9.9a3.4 3.4 0 0 1 4.8 4.8l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.1-8.1"/>',
       trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
-      // Negocio: tienda + carrito
-      biz: '<path d="M3 9.5h11"/><path d="M4 9.5l1-4h9l1 4"/><path d="M5 9.5V19h9v-9.5"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.2 11.2h2.1l1.5 6.6h5.4l1.2-5.2H15"/><circle cx="16.2" cy="20.2" r="1"/><circle cx="19.8" cy="20.2" r="1"/>',
-      // Educación: gráfica ascendente + flecha de crecimiento
-      grow: '<path d="M4 19V10"/><path d="M9 19V7"/><path d="M14 19v-5"/><path d="M3.5 19.5h17"/><path d="M12.5 6.5 19 4.8"/><path d="M15.8 4.2 19 4.8l.2 3.2"/>',
-      // Liderazgo: diamante con destellos
-      gem: '<path d="M7 9.2 12 4.5l5 4.7-5 10.3L7 9.2z"/><path d="M7 9.2h10"/><path d="M12 4.5v4.7"/><path d="M18.2 3.2v2.2M17.1 4.3h2.2"/><path d="M4.4 5.2v1.6M3.6 6h1.6"/>',
+      // Negocio: tienda con toldo + carrito
+      biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
+      // Educación: hemisferio cerebral + birrete académico
+      grow: '<path d="M12 4.6c-3.4-.2-7.2 1.4-7.5 5.5-.3 3.4 1.5 6.4 3.9 8.1 1.4 1 3.3 1.4 3.6.2V4.6z"/><path d="M6.4 8.4c1.5-.5 3 .2 3.8 1.3M5.6 11.8c1.7.3 3.2-.3 4.4.9M6.8 15.2c1.3.7 2.8 1 4.2.4"/><path d="M12 9.1l6.4-2.6 2.9 3.3-6.4 2.6z"/><path d="M15 11.6v3.5c0 1.4.5 2.3 1.8 2.7"/><path d="M19.4 10.4v6.4"/><path d="M18.5 16.9c.45.7 1.5.7 1.95 0"/>',
+      // Liderazgo: equipo + flecha curva + diamante
+      gem: '<circle cx="6.6" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M4 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><circle cx="12" cy="13.2" r="1.85" fill="currentColor" stroke="none"/><path d="M8.7 20.2c.45-2.2 2-3.35 3.3-3.35s2.85 1.15 3.3 3.35" fill="currentColor" stroke="none"/><circle cx="17.4" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M14.8 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><path d="M5.8 12.2c1.2-3.6 5.2-5.6 9.2-4.2"/><path d="M13.2 6.4l1.9 1.5.1-2.5"/><path d="M17.5 3.5l2.05 1.55-2.05 3.7-2.05-3.7 2.05-1.55z"/><path d="M17.5 3.5v1.55"/><path d="M20.6 2.4v1.5M19.85 3.15h1.5"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
     }
-    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + "</svg>";
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
   }
 
   function repurchaseKey(a) {
