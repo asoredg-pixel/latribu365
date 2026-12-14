@@ -377,7 +377,7 @@
         id: L.uid("c"),
         name: L.HOUSE,
         shortName: "Hogar",
-        number: "",
+        email: "",
         address: "",
         phone: "",
         promise: "",
@@ -3018,7 +3018,7 @@
     var list = (s.clients || []).filter(function (c) {
       if (!(L.num(c.balance) > 0.5)) return false;
       if (!q) return true;
-      var blob = (c.name + " " + (c.phone || "") + " " + (c.number || "") + " " + (c.address || "")).toLowerCase();
+      var blob = (c.name + " " + (c.phone || "") + " " + (c.email || "") + " " + (c.address || "")).toLowerCase();
       return blob.indexOf(q) >= 0;
     }).sort(function (a, b) { return L.num(b.balance) - L.num(a.balance); });
     var rows = list.map(function (c) {
@@ -3287,20 +3287,21 @@
     var q = (ui.q || "").toLowerCase();
     var list = s.clients.filter(function (c) {
       if (!q) return true;
-      var blob = (c.name + " " + (c.phone || "") + " " + (c.number || "") + " " + (c.address || "")).toLowerCase();
+      var blob = (c.name + " " + (c.phone || "") + " " + (c.email || "") + " " + (c.address || "")).toLowerCase();
       return blob.indexOf(q) >= 0;
     });
     var rows = list.map(function (c) {
       var bits = [];
       if (c.phone) bits.push(c.phone);
+      if (c.email) bits.push(c.email);
       if (c.address) bits.push(c.address);
       var due = c.balance > 0.5;
       return '<button type="button" class="row person" data-act="client" data-name="' + esc(c.name) + '"><span><span class="t">' + esc(c.name) + '</span>' + (bits.length ? '<span class="d">' + esc(bits.join(" · ")) + "</span>" : "") + '</span><span class="amt ' + (due ? "out" : "in") + '">' + (due ? money(c.balance) : "Al día") + "</span></button>";
     }).join("");
     if (!s.clients.length) {
-      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el número, la dirección y el celular. Al vender, eliges a la persona de esta lista.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
+      return '<section class="screen"><article class="hero-card"><p class="kicker">Base de clientes</p><h2>Todavía no hay clientes</h2><p class="help">Guarda el nombre, el correo, la dirección y el celular. Al vender, eliges a la persona de esta lista.</p></article><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
     }
-    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o número"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
+    return '<section class="screen"><label class="field"><span>Buscar cliente</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre, celular o correo"></label><section class="card list-card">' + (rows || '<p class="help">Nada con esa búsqueda.</p>') + '</section><button class="btn primary" data-act="form" data-kind="cliente">Agregar cliente</button></section>';
   }
 
   function resetClientMoves() {
@@ -3376,7 +3377,7 @@
     var datos = '<details class="fold card" data-fold="datos"' + (open.datos ? " open" : "") + '><summary>Datos del cliente</summary><div class="fold-body">'
       + contactPickButton("edit")
       + '<label class="field"><span>Nombre</span><input class="input" id="clientName" value="' + esc(name) + '"></label>'
-      + '<label class="field"><span>Número</span><input class="input" id="clientNumber" value="' + esc((raw && raw.number) || "") + '" placeholder="Cédula o código"></label>'
+      + '<label class="field"><span>Correo</span><input class="input" id="clientEmail" type="email" inputmode="email" autocomplete="email" value="' + esc((raw && raw.email) || "") + '" placeholder="correo@ejemplo.com"></label>'
       + '<label class="field"><span>Dirección</span><input class="input" id="clientAddress" value="' + esc((raw && raw.address) || "") + '"></label>'
       + '<label class="field"><span>Celular</span><input class="input" id="clientPhone" inputmode="tel" value="' + esc((raw && raw.phone) || "") + '" placeholder="300 000 0000"></label>'
       + '<label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label>'
@@ -3837,7 +3838,7 @@
       minStock: "1",
       durationDays: "",
       photo: "",
-      number: "",
+      email: "",
       address: "",
       phone: "",
       code: "",
@@ -3908,7 +3909,7 @@
   }
 
   function field(label, name, mode, placeholder) {
-    var type = name === "date" ? "date" : "text";
+    var type = name === "date" ? "date" : (mode === "email" ? "email" : "text");
     var extra = type === "date" ? "" : ' inputmode="' + esc(mode || "text") + '"';
     return '<label class="field"><span>' + esc(label) + '</span><input class="input" data-field="' + esc(name) + '" type="' + type + '"' + extra + ' value="' + esc(draft[name] ?? "") + '" placeholder="' + esc(placeholder || "") + '"></label>';
   }
@@ -3923,10 +3924,10 @@
       body = contactPickButton("draft")
         + '<p class="help">Puedes elegir un contacto del celular para llenar nombre, celular y dirección.</p>'
         + field("Nombre", "name", "text", "Nombre y apellido")
-        + field("Número", "number", "text", "Cédula o código")
+        + field("Correo", "email", "email", "correo@ejemplo.com")
         + field("Dirección", "address", "text", "Barrio, calle o referencia")
         + field("Celular", "phone", "tel", "300 000 0000")
-        + '<p class="help">Estos datos se usan al vender. El número es la cédula o un código, y el celular es para escribirle.</p>';
+        + '<p class="help">Estos datos se usan al vender. El celular es para escribirle y el correo para enviarle información.</p>';
     } else if (kind === "venta") {
       var lines = saleLines();
       for (var li = 0; li < lines.length; li++) syncSaleLine(lines[li], li);
@@ -4143,7 +4144,7 @@
       if (!names.length) {
         rows = onlyOwing
           ? '<p class="help">Nadie debe ahora. Cuando un cliente tenga saldo, aparece aquí.</p>'
-          : '<p class="help">Todavía no hay clientes. Crea el primero con nombre, número, dirección y celular.</p>';
+          : '<p class="help">Todavía no hay clientes. Crea el primero con nombre, correo, dirección y celular.</p>';
       } else if (onlyOwing) {
         rows = '<p class="help">Solo clientes que deben.</p>' + rows;
       }
@@ -4988,7 +4989,7 @@
         id: L.uid("c"),
         name: cname,
         shortName: cname.split(" ")[0],
-        number: String(d.number || "").trim(),
+        email: String(d.email || "").trim(),
         address: String(d.address || "").trim(),
         phone: String(d.phone || "").trim(),
         promise: "",
@@ -6290,7 +6291,9 @@
         client.name = nextClient;
         route().client = nextClient;
       }
-      client.number = document.getElementById("clientNumber").value.trim();
+      var emailEl = document.getElementById("clientEmail");
+      client.email = emailEl ? emailEl.value.trim() : "";
+      delete client.number;
       client.address = document.getElementById("clientAddress").value.trim();
       client.phone = document.getElementById("clientPhone").value.trim();
       client.shortName = document.getElementById("shortName").value.trim() || nextClient;
