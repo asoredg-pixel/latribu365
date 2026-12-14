@@ -2215,6 +2215,9 @@ button.loyalty-pal-card.crono.on {
   gap: 8px;
   margin-bottom: 0;
 }
+.cash-actions-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
 .cash-actions .btn {
   background: #fff;
   color: var(--ink);

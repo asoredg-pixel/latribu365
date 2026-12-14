@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false } };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false } };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -2450,6 +2450,7 @@
       history: "Balance",
       "caja-cobrar": "Por cobrar",
       "caja-deudas": "Deudas",
+      "caja-movimientos": "Movimientos de caja",
       settings: "Ajustes",
       product: r.product || "Producto",
       day: "Educación",
@@ -2738,7 +2739,11 @@
         });
       }
     });
-    rows.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+    rows.sort(function (a, b) {
+      var byDate = String(b.date || "").localeCompare(String(a.date || ""));
+      if (byDate) return byDate;
+      return String(b.id || "").localeCompare(String(a.id || ""));
+    });
     return rows;
   }
 
@@ -3080,19 +3085,31 @@
     return '<article class="cash-hero">'
       + '<span>Caja del negocio</span><b>' + money(s.cash) + "</b>"
       + '<div class="cash-split">' + walletCards + "</div>"
-      + '<p class="help cash-edit-hint">Toca una fuente para cambiar nombre, saldo inicial o banco.</p>'
       + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
-      + '<div class="cash-actions">'
-      + '<button type="button" class="btn ghost" data-act="push" data-to="ingreso-pick">' + icon("deposit") + " Ingresar</button>"
+      + '<div class="cash-actions cash-actions-2">'
+      + '<button type="button" class="btn ghost" data-act="push" data-to="caja-movimientos">' + icon("coin") + " Movimientos</button>"
       + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado">' + icon("swap") + " Trasladar</button>"
-      + '<button type="button" class="btn ghost" data-act="form" data-kind="sacar">' + icon("withdraw") + " Sacar</button>"
       + "</div>"
       + "</article>"
       + '<div class="cash-jumps">'
       + '<button type="button" class="cash-jump" data-act="push" data-to="caja-cobrar"><span><b>Por cobrar</b><small>' + esc(cobrarHint) + '</small></span><strong class="amt out">' + money(s.receivable) + "</strong></button>"
       + '<button type="button" class="cash-jump" data-act="push" data-to="caja-deudas"><span><b>Deudas</b><small>' + esc(deudaHint) + '</small></span><strong class="amt">' + money(s.debtTotal) + "</strong></button>"
-      + "</div>"
-      + viewHistoryList();
+      + "</div>";
+  }
+
+  function viewCajaMovimientos() {
+    var limit = Math.max(30, L.num(ui.cashMovesLimit) || 30);
+    var all = cashLedger();
+    var shown = all.slice(0, limit);
+    var rows = shown.map(rowHtml).join("");
+    var more = all.length > shown.length
+      ? '<button type="button" class="btn ghost" data-act="cash-moves-more">Más</button>'
+      : "";
+    return '<section class="screen plain">'
+      + '<article class="hero-card"><p class="kicker">Caja</p><h2>Movimientos</h2><p class="help">Entradas y salidas de dinero (pagos, compras, ingresos, sacadas y traslados). Toca uno para verlo o ajustarlo.</p></article>'
+      + '<section class="card list-card">' + (rows || '<p class="help">Todavía no hay movimientos de caja.</p>') + "</section>"
+      + more
+      + "</section>";
   }
 
   function viewCajaCobrar() {
@@ -4284,7 +4301,8 @@
 
   function viewMove() {
     var r = route();
-    var m = movements().filter(function (x) { return x.bucket === r.bucket && x.id === r.id; })[0];
+    var m = movements().filter(function (x) { return x.bucket === r.bucket && x.id === r.id; })[0]
+      || cashLedger().filter(function (x) { return x.bucket === r.bucket && x.id === r.id; })[0];
     if (!m) return '<section class="screen plain"><p>Ese registro ya no está.</p></section>';
     var tone = m.tone || moveTone(m.kind, m.bucket);
     var canAdjust = !!draftFromMove(m);
@@ -4359,6 +4377,7 @@
     }
     if (r.name === "caja-cobrar") return viewCajaCobrar();
     if (r.name === "caja-deudas") return viewCajaDeudas();
+    if (r.name === "caja-movimientos") return viewCajaMovimientos();
     if (r.name === "inventory") return viewInventory();
     if (r.name === "catalog") return viewCatalog();
     if (r.name === "product") return viewProduct();
@@ -5643,6 +5662,7 @@
         ui.histMode = "caja";
         pushTo = "history";
       }
+      if (pushTo === "caja-movimientos") ui.cashMovesLimit = 30;
       push({ name: pushTo });
       return;
     }
@@ -5955,8 +5975,14 @@
       render();
       return;
     }
+    if (act === "cash-moves-more") {
+      ui.cashMovesLimit = (L.num(ui.cashMovesLimit) || 30) + 30;
+      render();
+      return;
+    }
     if (act === "adjust-move") {
-      var moveRow = movements().filter(function (x) { return x.bucket === t.dataset.bucket && x.id === t.dataset.id; })[0];
+      var moveRow = movements().filter(function (x) { return x.bucket === t.dataset.bucket && x.id === t.dataset.id; })[0]
+        || cashLedger().filter(function (x) { return x.bucket === t.dataset.bucket && x.id === t.dataset.id; })[0];
       var adj = draftFromMove(moveRow);
       if (!adj) { toast("Este movimiento no se puede ajustar."); return; }
       draft = adj;
