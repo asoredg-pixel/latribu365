@@ -88,6 +88,17 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  // Búsqueda flexible: sin tildes ni puntos/espacios (L.C.O. ≈ lco, Vitamina ≈ vitamina).
+  function foldSearch(s) {
+    var t = String(s || "").toLowerCase();
+    try { t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
+    return t.replace(/[^a-z0-9]+/g, "");
+  }
+  function textMatch(haystack, needle) {
+    var q = foldSearch(needle);
+    if (!q) return true;
+    return foldSearch(haystack).indexOf(q) >= 0;
+  }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function person() { return (db.settings && db.settings.owner) || "Charles"; }
   function snap() { return L.snapshot(db, L.todayISO()); }
@@ -3124,11 +3135,12 @@
 
   function viewInventory() {
     var s = snap();
-    var q = (ui.q || "").toLowerCase();
+    var q = ui.q || "";
     var items = s.items.filter(function (it) {
       if (it.status === "Sin compras") return false;
-      if (!q) return true;
-      return it.name.toLowerCase().indexOf(q) >= 0 || (it.category || "").toLowerCase().indexOf(q) >= 0;
+      if (!foldSearch(q)) return true;
+      var prod = findProduct(it.name) || {};
+      return textMatch(it.name + " " + (it.category || "") + " " + (prod.code || "") + " " + (prod.item || ""), q);
     });
     items.sort(function (a, b) {
       var d = L.num(b.soldQty) - L.num(a.soldQty);
@@ -3304,11 +3316,11 @@
   }
 
   function viewCatalog() {
-    var q = (ui.q || "").toLowerCase();
+    var q = ui.q || "";
     var search = (ui.catalogSearch || q) ? '<label class="field"><span>Buscar producto</span><input class="search" id="q" value="' + esc(ui.q || "") + '" placeholder="Nombre o código"></label>' : "";
     if (ui.catalogSearch || q) {
       var found = db.products.filter(function (p) {
-        return (p.name + " " + (p.code || "") + " " + (p.item || "")).toLowerCase().indexOf(q) >= 0;
+        return textMatch(p.name + " " + (p.code || "") + " " + (p.item || "") + " " + (p.line || ""), q);
       });
       return '<section class="screen">' + search + '<section class="card list-card">' + (productRows(found) || '<p class="help">Nada con esa búsqueda.</p>') + "</section></section>";
     }
@@ -4221,8 +4233,8 @@
           if (!(left > 0)) return false;
         }
         var prod = findProduct(it.name) || {};
-        var blob = (it.name + " " + (prod.code || "") + " " + (it.category || "")).toLowerCase();
-        return !q || blob.indexOf(q) >= 0;
+        var blob = it.name + " " + (prod.code || "") + " " + (it.category || "") + " " + (prod.item || "");
+        return !q || textMatch(blob, q);
       });
       rows = list.map(function (it) {
         var prod = findProduct(it.name) || {};
@@ -4628,15 +4640,9 @@
           ox = p.x0 + (cx - p.x0) * ease + drift * 0.15;
           oy = p.y0 + (cy - p.y0) * ease;
           var hit = sampleHit(ox, oy);
-          if (!p.hit && hit === 1) {
+          // Al tocar el borde solo desaparece la bolita (sin explosión).
+          if (!p.hit && hit > 0) {
             p.hit = true;
-            spawnBurst(ox, oy);
-            particles[i] = makeParticle(w, h, 0);
-            continue;
-          }
-          if (!p.hit && hit === 2) {
-            p.hit = true;
-            spawnBurst(ox, oy);
             particles[i] = makeParticle(w, h, 0);
             continue;
           }
