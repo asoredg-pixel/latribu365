@@ -565,7 +565,13 @@
   }
 
   function isCheckinDone(c) {
-    return !!(c && c.read && c.goalDone && String(c.goal || "").trim());
+    if (!c) return false;
+    // Devocional empresarial: cita + pasaje + audio.
+    if (c.quoteSeen != null || c.passageDone != null || c.audioDone != null) {
+      return !!(c.quoteSeen && c.passageDone && c.audioDone);
+    }
+    // Legacy: lectura + meta.
+    return !!(c.read && c.goalDone && String(c.goal || "").trim());
   }
 
   function streakCount(checkins, today) {
