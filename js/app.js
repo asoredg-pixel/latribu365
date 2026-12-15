@@ -4162,19 +4162,18 @@
 
   function eduOverlayHtml() {
     if (ui.eduOverlay !== "quote") return "";
-    var plan = eduDayPlan(L.todayISO());
-    var q = plan.quote || {};
+    var card = ui.eduQuoteCard || {};
+    var imgBit = card.dataUrl
+      ? '<img class="edu-quote-img" src="' + esc(card.dataUrl) + '" alt="Cita del día">'
+      : '<div class="edu-quote-loading"><span>Preparando la imagen…</span></div>';
     return '<div class="edu-overlay" role="dialog" aria-label="Cita diaria">'
-      + '<div class="edu-overlay-bg" aria-hidden="true"></div>'
-      + '<div class="edu-overlay-inner">'
-      + '<p class="edu-overlay-brand">N21</p>'
-      + '<p class="edu-overlay-quote">' + esc(q.line || "") + "</p>"
-      + '<p class="edu-overlay-author">' + esc(q.author || "") + "</p>"
-      + (q.book ? '<p class="edu-overlay-book">' + esc(q.book) + "</p>" : "")
+      + '<div class="edu-overlay-stage">' + imgBit + "</div>"
+      + '<div class="edu-overlay-actions">'
       + '<button type="button" class="btn dark edu-overlay-share" data-act="edu-quote-share">COMPARTE LA CITA</button>'
       + '<button type="button" class="edu-overlay-done" data-act="edu-quote-close">TOCA AQUÍ PARA COMPLETAR</button>'
+      + "</div>"
       + '<button type="button" class="edu-overlay-x" data-act="edu-quote-close" aria-label="Cerrar">' + icon("x") + "</button>"
-      + "</div></div>";
+      + "</div>";
   }
 
   function eduReaderHtml() {
@@ -4222,53 +4221,187 @@
       + "</div></div>";
   }
 
-  function shareEduQuoteCard() {
-    var plan = eduDayPlan(L.todayISO());
-    var q = plan.quote || {};
-    var canvas = document.createElement("canvas");
-    canvas.width = 1080;
-    canvas.height = 1350;
-    var ctx = canvas.getContext("2d");
-    var g = ctx.createLinearGradient(0, 0, 1080, 1350);
-    g.addColorStop(0, "#1a2332");
-    g.addColorStop(1, "#3d2a1a");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1080, 1350);
-    ctx.fillStyle = "#ffd54a";
-    ctx.font = "700 42px Segoe UI, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("N21", 540, 160);
-    ctx.fillStyle = "#fff";
-    ctx.font = "600 46px Segoe UI, sans-serif";
-    var words = String(q.line || "").split(/\s+/);
+  function loadEduImage(src) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error("img")); };
+      img.src = src;
+    });
+  }
+
+  function eduQuoteBgName(plan) {
+    var line = String((plan.quote && plan.quote.line) || "").toLowerCase();
+    try { line = line.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
+    if (/luna|estrella|cielo|suen|destino|fe\b/.test(line)) return "moon";
+    if (/cima|montana|camino|lider|causa|equipo|gente/.test(line)) return "summit";
+    if (/negocio|exito|decisi|valiente|dinero|riqueza|libertad|oportunidad/.test(line)) return "sunrise";
+    if (/habito|disciplina|constancia|meta|hoy|accion|empieza/.test(line)) return "desk";
+    if (/escuch|confianza|amigo|persona|leccion|pierd/.test(line)) return "calm";
+    var names = ["moon", "summit", "sunrise", "desk", "calm"];
+    return names[L.lessonIndex(plan.date || L.todayISO(), names.length)];
+  }
+
+  function wrapCanvasLines(ctx, text, maxWidth) {
+    var words = String(text || "").split(/\s+/).filter(Boolean);
     var lines = [];
     var line = "";
     words.forEach(function (w) {
       var test = line ? line + " " + w : w;
-      if (ctx.measureText(test).width > 860) { lines.push(line); line = w; }
-      else line = test;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
     });
     if (line) lines.push(line);
-    var y = 520 - (lines.length * 28);
-    lines.forEach(function (ln, i) { ctx.fillText(ln, 540, y + i * 64); });
-    ctx.fillStyle = "#ffd54a";
-    ctx.font = "700 28px Segoe UI, sans-serif";
-    ctx.fillText(String(q.author || "").toUpperCase(), 540, y + lines.length * 64 + 80);
-    if (q.book) {
-      ctx.fillStyle = "rgba(255,255,255,.7)";
-      ctx.font = "500 24px Segoe UI, sans-serif";
-      ctx.fillText(q.book, 540, y + lines.length * 64 + 130);
+    return lines;
+  }
+
+  function buildEduQuoteCard(plan) {
+    plan = plan || eduDayPlan(L.todayISO());
+    var q = plan.quote || {};
+    var bgName = eduQuoteBgName(plan);
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName;
+    var W = 1080;
+    var H = 1350;
+    return Promise.all([
+      loadEduImage("img/quotes/" + bgName + ".jpg"),
+      loadEduImage("img/n21-circle.png"),
+    ]).then(function (pair) {
+      var bg = pair[0];
+      var logo = pair[1];
+      var canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      var ctx = canvas.getContext("2d");
+      // Cover-fit background
+      var scale = Math.max(W / bg.width, H / bg.height);
+      var dw = bg.width * scale;
+      var dh = bg.height * scale;
+      ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      // Soft vignette for readable text
+      var veil = ctx.createLinearGradient(0, 0, 0, H);
+      veil.addColorStop(0, "rgba(10,14,24,0.55)");
+      veil.addColorStop(0.35, "rgba(10,14,24,0.28)");
+      veil.addColorStop(0.55, "rgba(10,14,24,0.42)");
+      veil.addColorStop(1, "rgba(10,14,24,0.72)");
+      ctx.fillStyle = veil;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      var quote = String(q.line || "").trim();
+      var fontSize = quote.length > 110 ? 52 : (quote.length > 70 ? 60 : 68);
+      ctx.font = "700 " + fontSize + "px Georgia, 'Times New Roman', serif";
+      var maxW = 860;
+      var lines = wrapCanvasLines(ctx, quote, maxW);
+      while (lines.length > 7 && fontSize > 44) {
+        fontSize -= 4;
+        ctx.font = "700 " + fontSize + "px Georgia, 'Times New Roman', serif";
+        lines = wrapCanvasLines(ctx, quote, maxW);
+      }
+      var lineH = fontSize * 1.28;
+      var blockH = lines.length * lineH;
+      var startY = H * 0.38 - blockH / 2;
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 2;
+      lines.forEach(function (ln, i) {
+        ctx.fillText(ln, W / 2, startY + i * lineH + lineH / 2);
+      });
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      var author = String(q.author || "").trim().toUpperCase();
+      if (author) {
+        ctx.font = "700 30px 'Segoe UI', Helvetica, sans-serif";
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.fillText(author, W / 2, startY + blockH + 56);
+      }
+
+      // N21 logo watermark (bottom-right)
+      var mark = 128;
+      ctx.globalAlpha = 0.58;
+      ctx.drawImage(logo, W - mark - 48, H - mark - 48, mark, mark);
+      ctx.globalAlpha = 1;
+
+      var dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (blob) {
+          resolve({
+            key: key,
+            dataUrl: dataUrl,
+            blob: blob,
+            client: q.author || "Cita",
+            text: (q.line || "") + (q.author ? "\n— " + q.author : ""),
+          });
+        }, "image/jpeg", 0.92);
+      });
+    }).catch(function () {
+      // Fallback sin foto
+      var canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      var ctx = canvas.getContext("2d");
+      var g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, "#0b1a33");
+      g.addColorStop(1, "#1a2332");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.font = "700 58px Georgia, serif";
+      var lines = wrapCanvasLines(ctx, q.line || "", 860);
+      var y = 520;
+      lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, y + i * 72); });
+      ctx.font = "700 28px Segoe UI, sans-serif";
+      ctx.fillText(String(q.author || "").toUpperCase(), W / 2, y + lines.length * 72 + 60);
+      var dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (blob) {
+          resolve({ key: key, dataUrl: dataUrl, blob: blob, client: q.author || "Cita", text: q.line || "" });
+        }, "image/jpeg", 0.9);
+      });
+    });
+  }
+
+  function ensureEduQuoteImage(force) {
+    var plan = eduDayPlan(L.todayISO());
+    var bgName = eduQuoteBgName(plan);
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName;
+    if (!force && ui.eduQuoteCard && ui.eduQuoteCard.key === key && ui.eduQuoteCard.dataUrl) {
+      return Promise.resolve(ui.eduQuoteCard);
     }
-    canvas.toBlob(function (blob) {
+    ui.eduQuoteCard = { key: key, loading: true, dataUrl: "", blob: null };
+    return buildEduQuoteCard(plan).then(function (card) {
+      ui.eduQuoteCard = card;
+      return card;
+    });
+  }
+
+  function shareEduQuoteCard() {
+    ensureEduQuoteImage().then(function (card) {
+      var fileName = "cita-n21-" + L.todayISO() + ".jpg";
+      var file = null;
+      try {
+        if (card.blob) file = new File([card.blob], fileName, { type: "image/jpeg" });
+      } catch (e) {}
+      if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ title: "Cita del día", text: card.text || "", files: [file] }).catch(function () {});
+        return;
+      }
       statementPreview = {
         kind: "edu-quote",
-        client: q.author || "Cita",
-        text: (q.line || "") + (q.author ? "\n— " + q.author : ""),
-        dataUrl: canvas.toDataURL("image/png"),
-        blob: blob,
+        client: card.client || "Cita",
+        text: card.text || "",
+        dataUrl: card.dataUrl,
+        blob: card.blob,
       };
       render();
-    }, "image/png");
+    });
   }
 
   function viewAdmin() {
@@ -5510,6 +5643,17 @@
       });
     }
     scheduleLoyaltyNotifications();
+    if (ui.eduOverlay === "quote") {
+      ensureEduQuoteImage().then(function (card) {
+        if (ui.eduOverlay !== "quote") return;
+        var img = document.querySelector(".edu-quote-img");
+        if (img && card && card.dataUrl) {
+          img.src = card.dataUrl;
+        } else if (card && card.dataUrl) {
+          render();
+        }
+      });
+    }
   }
 
   function pullDraft() {
@@ -6857,7 +7001,8 @@
       var aS = document.createElement("a");
       aS.href = statementPreview.dataUrl;
       var dlPrefix = statementPreview.kind === "edu-quote" ? "cita-" : (statementPreview.kind === "quote" ? "cotizacion-" : "estado-cuenta-");
-      aS.download = dlPrefix + String(statementPreview.client || "n21").replace(/\s+/g, "-").toLowerCase() + ".png";
+      var dlExt = statementPreview.kind === "edu-quote" ? ".jpg" : ".png";
+      aS.download = dlPrefix + String(statementPreview.client || "n21").replace(/\s+/g, "-").toLowerCase() + dlExt;
       aS.click();
       return;
     }
@@ -6873,8 +7018,16 @@
       var fileS = null;
       var sharePrefix = statementPreview.kind === "edu-quote" ? "cita-" : (statementPreview.kind === "quote" ? "cotizacion-" : "estado-cuenta-");
       var shareTitle = statementPreview.kind === "edu-quote" ? "Cita del día" : (statementPreview.kind === "quote" ? "Cotización" : "Estado de cuenta");
+      var shareExt = statementPreview.kind === "edu-quote" ? ".jpg" : ".png";
+      var shareType = statementPreview.kind === "edu-quote" ? "image/jpeg" : "image/png";
       try {
-        if (statementPreview.blob) fileS = new File([statementPreview.blob], sharePrefix + statementPreview.client.replace(/\s+/g, "-").toLowerCase() + ".png", { type: "image/png" });
+        if (statementPreview.blob) {
+          fileS = new File(
+            [statementPreview.blob],
+            sharePrefix + String(statementPreview.client || "n21").replace(/\s+/g, "-").toLowerCase() + shareExt,
+            { type: shareType }
+          );
+        }
       } catch (e) {}
       if (fileS && navigator.share && navigator.canShare && navigator.canShare({ files: [fileS] })) {
         navigator.share({ title: shareTitle, text: statementPreview.text, files: [fileS] }).catch(function () {});
