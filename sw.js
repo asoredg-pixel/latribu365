@@ -1,4 +1,4 @@
-var CACHE = "latribu365-v147";
+var CACHE = "latribu365-v148";
 var FILES = ["./", "./index.html", "./css/app.css", "./js/app.js", "./js/logic.js", "./js/edu-seed.js", "./js/catalog.js", "./js/market.js", "./js/seed.js", "./js/content.js", "./js/firebase-init.js", "./manifest.webmanifest", "./favicon.png", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./img/whatsapp.png", "./img/n21-logo.png", "./img/n21-circle.png", "./img/nav-biz.png", "./img/nav-edu.png", "./img/nav-lead.png", "./img/tx-venta.png", "./img/tx-compra.png", "./img/tx-sacar.png", "./img/tx-ingresar.png", "./img/invoice-icon.png", "./img/quote-icon.png", "./img/n21-mark.png", "./img/quotes/moon.jpg", "./img/quotes/summit.jpg", "./img/quotes/sunrise.jpg", "./img/quotes/desk.jpg", "./img/quotes/calm.jpg", "./img/banks/nequi.png", "./img/banks/bancolombia.png", "./img/banks/daviplata.png", "./img/banks/davivienda.png", "./img/banks/bbva.png", "./img/banks/efectivo.png", "./img/banks/otro.png"];
 
 self.addEventListener("install", function (event) {

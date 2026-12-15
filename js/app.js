@@ -200,7 +200,7 @@
   function eduSlidesFromText(text) {
     var raw = String(text || "").trim();
     if (!raw) return ["Sin texto."];
-    var CHUNK = 340;
+    var CHUNK = 420;
     var paras = raw.split(/\n+/).map(function (p) { return p.trim(); }).filter(Boolean);
     var slides = [];
     var buf = "";
