@@ -3080,14 +3080,16 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 }
 .edu-reader-end-space { height: 72px; }
 .edu-reader-actions {
-  position: absolute; left: 0; right: 0; bottom: 0;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
   display: flex; justify-content: center; align-items: center; gap: 18px;
   padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(180deg, transparent, rgba(246,241,232,.95) 40%);
-  pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(246,241,232,.97) 35%);
 }
-.edu-reader-actions .edu-fab { pointer-events: auto; }
 .edu-fab-check { background: #1c6b45; color: #fff; }
+.edu-fab-share {
+  background: #1a2332;
+  color: #fff;
+}
 .edu-reader { position: fixed; }
 
 .edu-audio-modal {

@@ -275,8 +275,9 @@
       page: page,
       pageIndex: pageIndex,
       pageLabel: page
-        ? ((book.title || "Libro") + " · día " + (pageIndex + 1) + (pages.length ? "/" + pages.length : ""))
-        : (book.title ? (book.title + " · sin lectura hoy") : "Aún no hay libro programado"),
+        ? ("Lectura del día · " + (pageIndex + 1) + (pages.length ? "/" + pages.length : ""))
+        : "Sin lectura del día",
+      pageChapter: page && page.title ? page.title : "",
       audioUrl: sch.audioUrl || "",
       audioLabel: sch.audioLabel || "Devocional",
       bookTitle: book.title || "",
@@ -4257,7 +4258,7 @@
     }
     var passCard = '<article class="edu-card">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico">' + icon("book") + "</span><b>Pasaje</b>" + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico">' + icon("book") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
     if (ui.eduExpand === "audio" || !prog.audioDone) {
@@ -4311,30 +4312,27 @@
     var segs = "";
     for (var i = 0; i < segCount; i++) segs += "<i></i>";
     var slidesHtml = slides.map(function (s, si) {
-      return '<article class="edu-slide" data-slide="' + si + '">'
-        + (si === 0 && page.title ? '<p class="edu-slide-title">' + esc(page.title) + "</p>" : "")
-        + '<p class="edu-reader-text">' + (si === 0 ? '<span class="edu-verse-n">' + (idx + 1) + "</span> " : "") + esc(s) + "</p>"
-        + "</article>";
+      return '<article class="edu-slide" data-slide="' + si + '"><p class="edu-reader-text">' + esc(s) + "</p></article>";
     }).join("");
-    return '<div class="edu-reader" role="dialog" aria-label="Pasaje">'
+    var chapter = plan.pageChapter || (page.title || "");
+    return '<div class="edu-reader" role="dialog" aria-label="Lectura del día">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.pageLabel) + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-passage-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
       + '<div class="edu-reader-segs" aria-hidden="true">' + segs + "</div>"
       + '<div class="edu-reader-body" id="edu-reader-scroll">'
-      + '<p class="edu-reader-ref">' + esc((book.title || "Libro") + (book.author ? " · " + book.author : "")) + "</p>"
+      + '<p class="edu-reader-ref">' + esc(book.title || "Libro") + (book.author ? " — " + esc(book.author) : "") + "</p>"
+      + (chapter ? '<p class="edu-slide-title">' + esc(chapter) + "</p>" : "")
       + slidesHtml
-      + '<p class="edu-reader-foot">LECTURA DEL DÍA</p>'
       + '<div class="edu-reader-end-space" aria-hidden="true"></div>'
       + "</div>"
-      + '<div class="edu-reader-actions" id="edu-reader-actions" hidden>'
+      + '<div class="edu-reader-actions" id="edu-reader-actions">'
       + '<button type="button" class="edu-fab edu-fab-check" data-act="edu-passage-done" aria-label="Marcar como leído">' + icon("check") + "</button>"
-      + '<button type="button" class="edu-fab" data-act="edu-passage-share" aria-label="Compartir">' + icon("share") + "</button>"
+      + '<button type="button" class="edu-fab edu-fab-share" data-act="edu-passage-share" aria-label="Compartir">' + icon("share") + "</button>"
       + "</div></div>";
   }
 
   function bindEduReaderScroll() {
     var body = document.getElementById("edu-reader-scroll");
-    var actions = document.getElementById("edu-reader-actions");
     if (!body) return;
     function update() {
       var segs = document.querySelectorAll(".edu-reader-segs i");
@@ -4342,12 +4340,8 @@
       var p = body.scrollTop / max;
       var n = segs.length || 1;
       var filled = p >= 0.97 ? n : Math.max(0, Math.min(n, Math.floor(p * n + 0.001) + (body.scrollTop > 4 ? 1 : 0)));
-      if (body.scrollHeight <= body.clientHeight + 24) {
-        filled = n;
-        p = 1;
-      }
+      if (body.scrollHeight <= body.clientHeight + 24) filled = n;
       for (var i = 0; i < segs.length; i++) segs[i].classList.toggle("on", i < filled);
-      if (actions) actions.hidden = p < 0.9;
     }
     body.onscroll = update;
     update();
@@ -4639,8 +4633,8 @@
         + '<textarea class="input" id="ab-paste" rows="8" placeholder="Pega aquí el libro o la guía. Separa días con una línea en blanco, o pega todo y elige cuántos días."></textarea></label>'
         + '<label class="field"><span>Días a generar</span><input class="input" id="ab-days" inputmode="numeric" value="30"></label>'
         + '<button type="button" class="btn dark" data-act="admin-book-paste">Generar lecturas desde el texto</button>'
-        + '<button type="button" class="btn ghost" data-act="admin-book-seed">Restaurar guía inicial (30 días)</button>'
-        + '<p class="help">No hace falta PDF: con copiar y pegar basta. Textos más largos generan más rayitas al leer.</p></article>'
+        + '<button type="button" class="btn ghost" data-act="admin-book-seed">Restaurar libro inicial (30 días)</button>'
+        + '<p class="help">Pega el texto del libro. Se parte en días; al leer, textos largos muestran más rayitas.</p></article>'
         + '<p class="help">' + (book.pages.length ? (book.pages.length + " días listos · " + esc(book.title || "")) : "Aún no hay lecturas.") + "</p>"
         + pageRows;
     } else if (ui.adminTab === "audios") {
@@ -4686,7 +4680,7 @@
         + '<p class="edu-date">' + esc(eduShortDate(day)) + "</p>"
         + '<h2 class="day-title" style="font-size:1.3rem">' + esc(preview.theme) + "</h2>"
         + '<p class="help"><strong>Cita:</strong> ' + esc(preview.quote.line || "") + "</p>"
-        + '<p class="help"><strong>Pasaje:</strong> ' + esc(preview.pageLabel) + "</p>"
+        + '<p class="help"><strong>Lectura:</strong> ' + esc(preview.pageLabel) + "</p>"
         + '<p class="help"><strong>Audio:</strong> ' + esc(preview.audioUrl || "—") + "</p></article>";
     }
     return '<section class="screen flat edu-admin">' + tabs + body + "</section>";
@@ -6737,7 +6731,7 @@
       seedEduBookIfNeeded(true);
       db.edu.book.startDate = ((document.getElementById("ab-start") || {}).value || "").trim() || L.todayISO();
       persist();
-      toast("Guía de 30 días restaurada.");
+      toast("Libro de 30 días restaurado.");
       render();
       return;
     }
