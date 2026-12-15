@@ -1200,6 +1200,42 @@
     }
     return best;
   }
+  // Kits premio / gratis → productos sueltos a $0 para stock real.
+  function freeKitParts(productName) {
+    var n = foldSearch(productName || "");
+    if (!n) return null;
+    if (n.indexOf("kitglister") >= 0 || (n.indexOf("glister") >= 0 && n.indexOf("loc") >= 0 && n.indexOf("complex") >= 0)) {
+      return [
+        "Pasta de Dientes Multiacción 200 g",
+        "L.O.C. Concentrado Multiusos",
+        "B Complex Dual Release",
+      ];
+    }
+    return null;
+  }
+  function expandFreeKitLines(lines) {
+    var out = [];
+    (lines || []).forEach(function (row) {
+      var amt = parseMoney(row.amount);
+      var parts = freeKitParts(row.product);
+      var looksFree = !(amt > 0) || /premio|gratis|regalo/i.test(String(row.product || ""));
+      if (parts && looksFree) {
+        var q = String(row.qty || "1");
+        parts.forEach(function (name) {
+          out.push({
+            product: name,
+            qty: q,
+            amount: "0",
+            code: row.code || "",
+            iva: 0,
+          });
+        });
+      } else {
+        out.push(row);
+      }
+    });
+    return out;
+  }
   function parseAmwayInvoiceText(text) {
     var raw = normalizeInvoiceBlob(text);
     var rows = raw.split(/\n+/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean);
@@ -1273,6 +1309,7 @@
         }
       }
     }
+    out.lines = expandFreeKitLines(out.lines);
     return out;
   }
   function applyInvoiceScan(parsed, fileName) {
@@ -1286,10 +1323,11 @@
       draft.date = parsed.date;
     }
     if (parsed.lines && parsed.lines.length) {
-      draft.buyLines = parsed.lines.map(function (row) {
+      var expanded = expandFreeKitLines(parsed.lines);
+      draft.buyLines = expanded.map(function (row) {
         return createBuyLine({ product: row.product, qty: row.qty || "1", amount: row.amount || "" });
       });
-      filled += parsed.lines.length;
+      filled += expanded.length;
     }
     if (parsed.shipApply && parsed.shipAmount > 0) {
       draft.shipApply = "Sí";
@@ -2223,6 +2261,23 @@
     }
     return buyTotals().total;
   }
+  function purchaseOldTotal() {
+    if (!draft || draft.kind !== "compra" || !draft.editId) return 0;
+    if (draft.editPurchaseIds && draft.editPurchaseIds.length) {
+      return (db.purchases || []).reduce(function (s, p) {
+        return draft.editPurchaseIds.indexOf(p.id) >= 0 ? s + L.num(p.cost) : s;
+      }, 0);
+    }
+    var one = (db.purchases || []).filter(function (p) { return p.id === draft.editId; })[0];
+    return one ? L.num(one.cost) : 0;
+  }
+  // En ajuste solo se exige caja por el incremento respecto a lo ya registrado.
+  function purchaseCashExtra() {
+    var need = purchaseNeedAmount();
+    if (!(need > 0)) return 0;
+    if (!draft.editId) return need;
+    return Math.max(0, need - purchaseOldTotal());
+  }
   function purchaseWalletCredit(from) {
     if (!draft || draft.kind !== "compra" || !draft.editId) return 0;
     var ch = L.cashChannel(from, db) || from;
@@ -2250,7 +2305,7 @@
       verb = "sacar";
     } else if (draft.kind === "compra") {
       if (!draft.paidWith) return "";
-      amt = purchaseNeedAmount();
+      amt = purchaseCashExtra();
       from = L.cashChannel(draft.paidWith, db) || draft.paidWith;
       verb = "pagar";
     } else {
@@ -2262,23 +2317,16 @@
       var oldOut = (db.cashMoves || []).filter(function (m) { return m.id === draft.editId; })[0];
       if (oldOut && L.cashChannel(oldOut.from, db) === from) have += L.num(oldOut.amount);
     }
-    if (draft.kind === "compra") have += purchaseWalletCredit(from);
     if (amt <= have + 0.01) return "";
     var need = amt;
     var alt = L.walletNames(db).filter(function (n) {
-      var bal = walletBalance(n);
-      if (draft.kind === "compra") bal += purchaseWalletCredit(n);
-      return n !== from && bal >= need - 0.01;
+      return n !== from && walletBalance(n) >= need - 0.01;
     });
     if (alt.length) {
-      return from + " no alcanza para " + verb + " " + money(amt) + ". Solo hay " + money(have) + ". Selecciona " + alt[0] + ".";
+      return from + " no alcanza para " + verb + " " + money(amt) + " adicionales. Solo hay " + money(have) + ". Selecciona " + alt[0] + ".";
     }
-    var bits = L.walletNames(db).map(function (n) {
-      var bal = walletBalance(n);
-      if (draft.kind === "compra") bal += purchaseWalletCredit(n);
-      return n + ": " + money(bal);
-    });
-    return "Ninguna fuente alcanza para " + verb + " " + money(amt) + ". " + bits.join(" · ") + ".";
+    var bits = L.walletNames(db).map(function (n) { return n + ": " + money(walletBalance(n)); });
+    return "Ninguna fuente alcanza para " + verb + " " + money(amt) + " adicionales. " + bits.join(" · ") + ".";
   }
   function updateCashShortNote() {
     var msg = cashShortMessage();
@@ -2301,12 +2349,9 @@
     var extra = (opts && opts.extra) || [];
     var all = names.concat(extra.filter(function (x) { return names.indexOf(x) < 0; }));
     var needAmt = 0;
-    if (draft && draft.kind === "compra" && fieldName === "paidWith") needAmt = purchaseNeedAmount();
+    if (draft && draft.kind === "compra" && fieldName === "paidWith") needAmt = purchaseCashExtra();
     var html = '<div class="choices cash-pick">' + all.map(function (id) {
       var bal = names.indexOf(id) >= 0 ? walletBalance(id) : 0;
-      if (draft && draft.kind === "compra" && fieldName === "paidWith" && names.indexOf(id) >= 0) {
-        bal += purchaseWalletCredit(id);
-      }
       var shortChip = needAmt > 0 && names.indexOf(id) >= 0 && bal + 0.01 < needAmt;
       var balBit = names.indexOf(id) >= 0 ? "<small>" + money(walletBalance(id)) + "</small>" : "<small>No mueve caja</small>";
       var mark = names.indexOf(id) >= 0 ? bankMark(walletBankId(id)) : "";
@@ -3431,11 +3476,19 @@
         type: "Producto",
         shipApply: shipLine ? "Sí" : "No",
         shipAmount: shipLine ? String(Math.round(L.costOfPurchase(shipLine))) : defaultShipAmount(),
-        buyLines: (prodLines.length ? prodLines : buyGroup.filter(function (g) { return g.type !== "Envío"; })).map(function (g) {
+        buyLines: expandFreeKitLines(
+          (prodLines.length ? prodLines : buyGroup.filter(function (g) { return g.type !== "Envío"; })).map(function (g) {
+            return {
+              product: g.product,
+              qty: String(g.qty),
+              amount: String(Math.round(L.costOfPurchase(g))),
+            };
+          })
+        ).map(function (row) {
           return createBuyLine({
-            product: g.product,
-            qty: String(g.qty),
-            amount: String(Math.round(L.costOfPurchase(g))),
+            product: row.product,
+            qty: row.qty || "1",
+            amount: row.amount || "0",
           });
         }),
       });
@@ -6927,8 +6980,8 @@
     if (act === "choice") {
       pullDraft();
       if (draft.kind === "compra" && t.dataset.name === "paidWith" && t.dataset.cashShort === "1") {
-        var needPick = purchaseNeedAmount();
-        toast((t.dataset.value || "Esa fuente") + " no alcanza para pagar " + money(needPick) + ". Elige otra con saldo suficiente.");
+        var needPick = purchaseCashExtra();
+        toast((t.dataset.value || "Esa fuente") + " no alcanza para pagar " + money(needPick) + " adicionales. Elige otra con saldo suficiente.");
         return;
       }
       draft[t.dataset.name] = t.dataset.value;
