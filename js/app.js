@@ -4169,8 +4169,8 @@
     return '<div class="edu-overlay" role="dialog" aria-label="Cita diaria">'
       + '<div class="edu-overlay-stage">' + imgBit + "</div>"
       + '<div class="edu-overlay-actions">'
-      + '<button type="button" class="btn dark edu-overlay-share" data-act="edu-quote-share">COMPARTE LA CITA</button>'
-      + '<button type="button" class="edu-overlay-done" data-act="edu-quote-close">TOCA AQUÍ PARA COMPLETAR</button>'
+      + '<button type="button" class="edu-fab" data-act="edu-quote-close" aria-label="Completado">' + icon("check") + "</button>"
+      + '<button type="button" class="edu-fab" data-act="edu-quote-share" aria-label="Compartir">' + icon("share") + "</button>"
       + "</div>"
       + '<button type="button" class="edu-overlay-x" data-act="edu-quote-close" aria-label="Cerrar">' + icon("x") + "</button>"
       + "</div>";
@@ -4259,19 +4259,52 @@
     return lines;
   }
 
+  function n21WhiteWatermark(logoImg) {
+    var c = document.createElement("canvas");
+    var w = logoImg.naturalWidth || logoImg.width || 256;
+    var h = logoImg.naturalHeight || logoImg.height || 256;
+    c.width = w;
+    c.height = h;
+    var x = c.getContext("2d");
+    x.drawImage(logoImg, 0, 0, w, h);
+    var data = x.getImageData(0, 0, w, h);
+    var d = data.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var r = d[i];
+      var g = d[i + 1];
+      var b = d[i + 2];
+      var a = d[i + 3];
+      var lum = (r + g + b) / 3;
+      if (a < 8 || lum < 28) {
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+        d[i + 3] = 0;
+      } else {
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+        d[i + 3] = Math.min(255, Math.round((lum / 255) * a));
+      }
+    }
+    x.putImageData(data, 0, 0);
+    return c;
+  }
+
   function buildEduQuoteCard(plan) {
     plan = plan || eduDayPlan(L.todayISO());
     var q = plan.quote || {};
     var bgName = eduQuoteBgName(plan);
-    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName;
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
     var W = 1080;
     var H = 1350;
     return Promise.all([
       loadEduImage("img/quotes/" + bgName + ".jpg"),
-      loadEduImage("img/n21-circle.png"),
+      loadEduImage("img/n21-mark.png"),
     ]).then(function (pair) {
       var bg = pair[0];
       var logo = pair[1];
+      var markCanvas = n21WhiteWatermark(logo);
       var canvas = document.createElement("canvas");
       canvas.width = W;
       canvas.height = H;
@@ -4322,10 +4355,10 @@
         ctx.fillText(author, W / 2, startY + blockH + 56);
       }
 
-      // N21 logo watermark (bottom-right)
-      var mark = 128;
-      ctx.globalAlpha = 0.58;
-      ctx.drawImage(logo, W - mark - 48, H - mark - 48, mark, mark);
+      // Marca de agua N21 blanca semitransparente
+      var mark = 150;
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(markCanvas, W - mark - 40, H - mark - 40, mark, mark);
       ctx.globalAlpha = 1;
 
       var dataUrl = canvas.toDataURL("image/jpeg", 0.92);
@@ -4371,7 +4404,7 @@
   function ensureEduQuoteImage(force) {
     var plan = eduDayPlan(L.todayISO());
     var bgName = eduQuoteBgName(plan);
-    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName;
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
     if (!force && ui.eduQuoteCard && ui.eduQuoteCard.key === key && ui.eduQuoteCard.dataUrl) {
       return Promise.resolve(ui.eduQuoteCard);
     }
