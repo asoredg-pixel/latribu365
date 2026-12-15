@@ -2491,11 +2491,20 @@
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "home" || r.name === "history" || r.name === "register") {
-      if (r.name === "day" || r.name === "lead") {
-        var hello = r.name === "day" ? "Educación" : "Liderazgo";
-        return '<header class="today-top"><div class="toprow"><div class="brand"><div class="mark" aria-hidden="true">' + icon("bolt") + '</div><div><strong>' + esc(hello) + '</strong><small>Network TwentyOne (N21) ' + flagMark(currentCountry().id) + "</small></div></div>" + gear + "</div></header>";
+      var flag = flagMark(currentCountry().id);
+      var left = burger;
+      var title = "Mi negocio";
+      var sub = esc(db.settings.businessName || "Network TwentyOne (N21)") + " " + flag;
+      if (r.name === "day") {
+        left = '<span class="icon-btn head-mark" aria-hidden="true"><span class="nav-ico nav-ico-edu"></span></span>';
+        title = "Educación";
+        sub = "Network TwentyOne (N21) " + flag;
+      } else if (r.name === "lead") {
+        left = '<span class="icon-btn head-mark" aria-hidden="true"><span class="nav-ico nav-ico-lead"></span></span>';
+        title = "Liderazgo";
+        sub = "Network TwentyOne (N21) " + flag;
       }
-      return '<header class="shop-top"><div class="toprow">' + burger + '<div class="shop-title"><strong>Mi negocio</strong><small>' + esc(db.settings.businessName || "Network TwentyOne (N21)") + " " + flagMark(currentCountry().id) + "</small></div>" + gear + "</div></header>";
+      return '<header class="shop-top"><div class="toprow">' + left + '<div class="shop-title"><strong>' + title + '</strong><small>' + sub + "</small></div>" + gear + "</div></header>";
     }
     var tools = r.name === "catalog"
       ? '<button type="button" class="icon-btn" data-act="catalog-search" aria-label="Buscar producto">' + icon("search") + '</button><button type="button" class="plus-btn" data-act="form" data-kind="producto" aria-label="Agregar producto">' + icon("plus") + "</button>"

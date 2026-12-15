@@ -1515,6 +1515,14 @@ button.loyalty-pal-card.crono.on {
 .shop-top .shop-title { flex: 1; min-width: 0; text-align: left; }
 .shop-top strong { display: block; font-size: 1.2rem; }
 .shop-top small { display: block; opacity: .75; font-size: .82rem; }
+.shop-top .head-mark {
+  pointer-events: none;
+  flex: 0 0 auto;
+}
+.shop-top .head-mark .nav-ico {
+  width: 22px;
+  height: 22px;
+}
 .shop-top .who {
   background: rgba(255,255,255,.72);
   color: #1a2332;
