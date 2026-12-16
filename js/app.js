@@ -4333,14 +4333,18 @@
       + '<span class="edu-ico audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
     return '<section class="screen flat edu-day">'
+      + '<div class="edu-top">'
       + '<div class="week">' + week + "</div>"
       + '<div class="daybar" aria-label="Avance del día"><i style="width:' + fill + '%"></i></div>'
       + '<p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p>"
+      + "</div>"
+      + '<header class="edu-hero">'
       + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + "</p>"
-      + '<h2 class="day-title edu-day-title">' + esc(plan.theme) + "</h2>"
-      + '<p class="edu-section-label">Del día</p>'
-      + quoteCard + passCard + audioCard
-      + '<button type="button" class="text-link" data-act="edu" data-to="eventos">Eventos de la línea</button>'
+      + '<h2 class="edu-day-title">' + esc(plan.theme) + "</h2>"
+      + '<p class="edu-section-label">Tus 3 pasos de hoy</p>'
+      + "</header>"
+      + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
+      + '<button type="button" class="text-link edu-events" data-act="edu" data-to="eventos">Eventos de la línea</button>'
       + "</section>";
   }
 
