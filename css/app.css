@@ -1455,6 +1455,14 @@ button.loyalty-pal-card.crono.on {
 .wday b { font-size: .82rem; }
 .wday i { width: 18px; height: 18px; border-radius: 50%; background: #efe4d4; display: block; }
 .wday svg { width: 16px; height: 16px; color: #e26a2c; }
+.wday-fire {
+  display: block;
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  font-size: 14px;
+  text-align: center;
+}
 .wday.on { color: #c45c24; }
 .wday.today b {
   background: #e26a2c; color: #fff;

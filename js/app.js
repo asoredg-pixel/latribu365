@@ -4345,7 +4345,7 @@
       var on = L.isCheckinDone(db.checkins[d]);
       var selected = d === dayDraft.date ? " selected" : "";
       var isToday = d === today ? " is-today" : "";
-      return '<button type="button" class="wday' + (on ? " on" : "") + selected + isToday + '" data-act="edu-pick-day" data-date="' + esc(d) + '" aria-label="' + esc(eduShortDate(d)) + '"><b>' + weekLetter(d) + "</b>" + (on ? icon("bolt") : "<i></i>") + "</button>";
+      return '<button type="button" class="wday' + (on ? " on" : "") + selected + isToday + '" data-act="edu-pick-day" data-date="' + esc(d) + '" aria-label="' + esc(eduShortDate(d)) + '"><b>' + weekLetter(d) + "</b>" + (on ? '<span class="wday-fire" aria-hidden="true">🔥</span>' : "<i></i>") + "</button>";
     }).join("");
     var steps = (prog.quoteSeen ? 1 : 0) + (prog.passageDone ? 1 : 0) + (prog.audioDone ? 1 : 0);
     var fill = Math.round(steps / 3 * 100);
@@ -5449,7 +5449,7 @@
     var week = days.map(function (d) {
       var row = db.checkins[d] && db.checkins[d].lead;
       var on = row && row.wrote && row.recognized && row.next;
-      return '<span class="wday' + (on ? " on" : "") + (d === today ? " today" : "") + '"><b>' + weekLetter(d) + "</b>" + (on ? icon("bolt") : "<i></i>") + "</span>";
+      return '<span class="wday' + (on ? " on" : "") + (d === today ? " today" : "") + '"><b>' + weekLetter(d) + "</b>" + (on ? '<span class="wday-fire" aria-hidden="true">🔥</span>' : "<i></i>") + "</span>";
     }).join("");
     function step(key, title, text) {
       var on = lead[key] ? " on" : "";
