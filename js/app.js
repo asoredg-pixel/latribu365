@@ -2527,8 +2527,8 @@
       play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
       headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
-      // Trazos abiertos (mismo peso visual que bookOpen / headphones)
-      quoteMarks: '<path d="M8 10V8a3 3 0 0 1 3-3"/><path d="M8 10v6"/><path d="M16 10V8a3 3 0 0 1 3-3"/><path d="M16 10v6"/>',
+      // Comillas tipográficas (mismo peso de trazo que Lectura / Audio)
+      quoteMarks: '<path d="M9 18c2.2-2 3.2-4 3.2-6.2A3.2 3.2 0 1 0 9 14.8"/><path d="M17.5 18c2.2-2 3.2-4 3.2-6.2A3.2 3.2 0 1 0 17.5 14.8"/>',
       bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
