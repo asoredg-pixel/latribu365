@@ -335,8 +335,9 @@
           .replace(/^\/embed\//i, "/");
         var kind = path.match(/^\/(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/i);
         if (!kind) return "";
+        // Sin autoplay: Spotify solo reproduce con toque real sobre el embed.
         return "https://open.spotify.com/embed/" + kind[1].toLowerCase() + "/" + kind[2]
-          + "?utm_source=generator&theme=0&autoplay=1";
+          + "?utm_source=generator&theme=0";
       }
       if (host.indexOf("youtube.com") >= 0 || host === "youtu.be" || host.indexOf("music.youtube.com") >= 0) {
         var id = "";
@@ -2485,7 +2486,7 @@
       play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
       headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
-      quoteMarks: '<path d="M8.2 17.5h-3l1.7-5.2H4.6V7.2h5.4v5.1L8.2 17.5zm9.2 0h-3l1.7-5.2h-2.3V7.2H19v5.1l-1.6 5.2z" fill="currentColor" stroke="none"/>',
+      quoteMarks: '<path d="M8 8.2c0-1.7 1.1-3.2 3.2-3.2"/><path d="M11.2 5v2.1c-1 0-1.7.7-1.7 1.7H12v6.2H8V8.2z"/><path d="M15.2 8.2c0-1.7 1.1-3.2 3.2-3.2"/><path d="M18.4 5v2.1c-1 0-1.7.7-1.7 1.7H19v6.2h-4V8.2z"/>',
       bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
@@ -4425,6 +4426,43 @@
     update();
   }
 
+  function paintEduAudioPlaying(on) {
+    ui.eduAudioPlaying = !!on;
+    var player = document.querySelector(".edu-audio-player");
+    var hint = document.querySelector(".edu-audio-hint");
+    var btn = document.querySelector(".edu-audio-toggle");
+    var frame = document.getElementById("edu-audio-frame");
+    if (player) player.classList.toggle("on", !!on);
+    if (player) player.classList.toggle("spotify-live", !!on);
+    if (hint) hint.textContent = on ? "Reproduciendo…" : "Toca reproducir";
+    if (btn) {
+      btn.setAttribute("aria-label", on ? "Parar" : "Reproducir");
+      btn.innerHTML = (on ? icon("pause") : icon("play")) + "<span>" + (on ? "Parar" : "Reproducir") + "</span>";
+      if (on) btn.setAttribute("data-act", "edu-audio-toggle");
+      else btn.removeAttribute("data-act");
+    }
+    if (frame) {
+      frame.classList.toggle("on", !!on);
+      frame.style.pointerEvents = on ? "none" : "auto";
+    }
+  }
+
+  function bindEduSpotifyHit() {
+    var frame = document.getElementById("edu-audio-frame");
+    var player = document.querySelector(".edu-audio-player.spotify");
+    if (!player || !frame) return;
+    // Clic dentro del iframe cross-origin no burbujea: detectamos focus del embed.
+    if (!ui._spotifyBlurBound) {
+      ui._spotifyBlurBound = true;
+      window.addEventListener("blur", function () {
+        if (!ui.eduAudio || ui.eduAudioPlaying) return;
+        if (document.activeElement === document.getElementById("edu-audio-frame")) {
+          paintEduAudioPlaying(true);
+        }
+      });
+    }
+  }
+
   function eduAudioHtml() {
     if (!ui.eduAudio) return "";
     var plan = eduDayPlan(L.todayISO());
@@ -4433,7 +4471,7 @@
     var fileUrl = audioIsDirectFile(plan.audioUrl) ? direct : "";
     var spotify = !fileUrl && isSpotifyAudioUrl(plan.audioUrl);
     var embedBase = fileUrl ? "" : audioEmbedUrl(plan.audioUrl);
-    var embed = (!fileUrl && playing && embedBase) ? embedBase : "";
+    var embed = (!fileUrl && !spotify && playing && embedBase) ? embedBase : "";
     var canPlay = !!(fileUrl || embedBase || direct);
     var playLabel = playing ? "Parar" : "Reproducir";
     var playIco = playing ? icon("pause") : icon("play");
@@ -4441,29 +4479,34 @@
     if (fileUrl) {
       ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
         + (playing ? " autoplay" : "") + ' preload="none" playsinline></audio>';
-    } else if (spotify) {
-      // Spotify exige un iframe con tamaño real; lo cubrimos con la UI de la app.
+    } else if (spotify && embedBase) {
+      // Spotify: iframe precargado a tamaño real, tap directo = play; UI opaca encima.
       ghost = '<iframe id="edu-audio-frame" class="edu-audio-engine' + (playing ? " on" : "") + '"'
-        + (playing && embedBase ? ' src="' + esc(embedBase) + '"' : "")
+        + ' src="' + esc(embedBase) + '"'
         + ' allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"'
         + ' loading="eager" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
     } else if (embed) {
       ghost = '<iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
         + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
     }
+    var toggleBit = canPlay
+      ? (spotify
+        ? '<button type="button" class="edu-audio-toggle"'
+          + (playing ? ' data-act="edu-audio-toggle"' : "")
+          + ' aria-label="' + playLabel + '">' + playIco + "<span>" + playLabel + "</span></button>"
+        : '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
+          + playIco + "<span>" + playLabel + "</span></button>")
+      : '<p class="help">No hay audio disponible.</p>';
     return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + '">'
+      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + (playing && spotify ? " spotify-live" : "") + '">'
       + ghost
       + '<div class="edu-audio-cover">'
       + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
-      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
-      + (canPlay
-        ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
-          + playIco + "<span>" + playLabel + "</span></button>"
-        : '<p class="help">No hay audio disponible.</p>')
+      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : (spotify ? "Toca reproducir" : "Listo para escuchar")) + "</p>"
+      + toggleBit
       + "</div></div>"
       + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
@@ -5950,6 +5993,7 @@
           try { audEl.pause(); audEl.currentTime = 0; } catch (eAud) {}
         }
       }
+      bindEduSpotifyHit();
     }
   }
 
@@ -6711,6 +6755,19 @@
       var planToggle = eduDayPlan(L.todayISO());
       var rawAud = planToggle.audioUrl;
       if (!safeUrl(rawAud)) { toast("No hay audio para hoy."); return; }
+      if (isSpotifyAudioUrl(rawAud)) {
+        // Parar Spotify sin romper el gesto: vaciar src y repintar.
+        if (ui.eduAudioPlaying) {
+          var stopSp = document.getElementById("edu-audio-frame");
+          if (stopSp) {
+            stopSp.removeAttribute("src");
+            stopSp.dataset.boundHit = "";
+          }
+          ui.eduAudioPlaying = false;
+          render();
+        }
+        return;
+      }
       if (ui.eduAudioPlaying) {
         ui.eduAudioPlaying = false;
         var stopFrame = document.getElementById("edu-audio-frame");
@@ -6721,12 +6778,6 @@
       var embedNow = audioEmbedUrl(rawAud);
       if (audioIsDirectFile(rawAud) || embedNow) {
         ui.eduAudioPlaying = true;
-        // Inyectar src en el mismo gesto del clic (Spotify/YouTube lo necesitan).
-        var liveFrame = document.getElementById("edu-audio-frame");
-        if (liveFrame && embedNow) {
-          liveFrame.src = embedNow;
-          liveFrame.classList.add("on");
-        }
         render();
         return;
       }

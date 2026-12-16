@@ -3261,6 +3261,18 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   z-index: 2;
   padding: 26px 18px 22px;
   pointer-events: auto;
+  /* Capa opaca: nunca se ve el banner de Spotify/YouTube */
+  background:
+    radial-gradient(120% 90% at 10% 0%, rgba(26, 106, 120, .18), transparent 55%),
+    linear-gradient(160deg, #0f3d4c 0%, #163846 55%, #1a6a78 100%);
+  border-radius: 18px;
+  min-height: 168px;
+  box-sizing: border-box;
+}
+.edu-audio-player.on .edu-audio-cover {
+  background:
+    radial-gradient(120% 90% at 90% 10%, rgba(184, 106, 18, .22), transparent 50%),
+    linear-gradient(160deg, #0c3340 0%, #14505c 50%, #1c6b45 100%);
 }
 .edu-audio-engine {
   position: absolute;
@@ -3268,13 +3280,54 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   width: 100%;
   height: 100%;
   border: 0;
-  opacity: 0.02;
+  opacity: 0;
   z-index: 1;
   pointer-events: none;
   background: #111;
 }
-.edu-audio-engine.on {
-  opacity: 0.04;
+/* Spotify: zona de toque alineada al play del embed (abajo), UI opaca encima */
+.edu-audio-player.spotify {
+  min-height: 176px;
+}
+.edu-audio-player.spotify .edu-audio-cover {
+  min-height: 176px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.edu-audio-player.spotify:not(.spotify-live) .edu-audio-engine {
+  z-index: 4;
+  pointer-events: auto;
+  opacity: 0;
+  /* Cubrir sobre todo la franja del control play de Spotify */
+  inset: auto 0 0 0;
+  height: 72px;
+}
+.edu-audio-player.spotify:not(.spotify-live) .edu-audio-cover {
+  pointer-events: none;
+  z-index: 3;
+}
+.edu-audio-player.spotify:not(.spotify-live) .edu-audio-toggle {
+  pointer-events: none;
+  margin-top: auto;
+}
+.edu-audio-player.spotify.spotify-live .edu-audio-engine {
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  inset: 0;
+  height: 100%;
+}
+.edu-audio-player.spotify.spotify-live .edu-audio-cover {
+  pointer-events: none;
+  z-index: 3;
+}
+.edu-audio-player.spotify.spotify-live .edu-audio-toggle {
+  pointer-events: auto;
+  position: relative;
+  z-index: 5;
+  margin-top: auto;
 }
 .edu-audio-hint {
   margin: 0 0 16px;
