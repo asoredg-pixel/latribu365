@@ -313,22 +313,37 @@
     if (!u) return false;
     return /\.(mp3|m4a|aac|ogg|wav|opus)(\?|#|$)/i.test(u);
   }
+  function isSpotifyAudioUrl(raw) {
+    var u = safeUrl(raw);
+    if (!u) return false;
+    try {
+      var host = new URL(u).hostname.replace(/^www\./, "");
+      return host.indexOf("spotify.com") >= 0 || host === "spotify.link";
+    } catch (e) {
+      return false;
+    }
+  }
   function audioEmbedUrl(raw) {
     var u = safeUrl(raw);
     if (!u) return "";
     try {
       var url = new URL(u);
       var host = url.hostname.replace(/^www\./, "");
-      if (host.indexOf("spotify.com") >= 0) {
-        var path = url.pathname.replace(/^\/intl-[a-z]{2}\//, "/");
-        return "https://open.spotify.com/embed" + path + "?utm_source=generator&theme=0";
+      if (host.indexOf("spotify.com") >= 0 || host === "spotify.link") {
+        var path = url.pathname
+          .replace(/^\/intl-[a-z]{2}\//i, "/")
+          .replace(/^\/embed\//i, "/");
+        var kind = path.match(/^\/(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/i);
+        if (!kind) return "";
+        return "https://open.spotify.com/embed/" + kind[1].toLowerCase() + "/" + kind[2]
+          + "?utm_source=generator&theme=0&autoplay=1";
       }
       if (host.indexOf("youtube.com") >= 0 || host === "youtu.be" || host.indexOf("music.youtube.com") >= 0) {
         var id = "";
         if (host === "youtu.be") id = url.pathname.replace(/^\//, "").split("/")[0];
         else if (url.searchParams.get("v")) id = url.searchParams.get("v");
         else {
-          var m = url.pathname.match(/\/(?:embed|shorts|v)\/([^/?#]+)/);
+          var m = url.pathname.match(/\/(?:embed|shorts|v|watch)\/([^/?#]+)/);
           if (m) id = m[1];
         }
         if (id) {
@@ -2470,6 +2485,8 @@
       play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
       headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
+      quoteMarks: '<path d="M8.2 17.5h-3l1.7-5.2H4.6V7.2h5.4v5.1L8.2 17.5zm9.2 0h-3l1.7-5.2h-2.3V7.2H19v5.1l-1.6 5.2z" fill="currentColor" stroke="none"/>',
+      bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
       // Educación: hemisferio cerebral + birrete académico
@@ -4293,18 +4310,16 @@
     }).join("");
     var steps = (prog.quoteSeen ? 1 : 0) + (prog.passageDone ? 1 : 0) + (prog.audioDone ? 1 : 0);
     var fill = Math.round(steps / 3 * 100);
-    if (ui.edu === "eventos") {
-      return '<section class="screen flat"><button type="button" class="text-link" data-act="edu" data-to="hoy">Volver a hoy</button><article class="hero-card"><p class="kicker">Más adelante</p><h2>Eventos</h2><p class="help">Aquí se van a publicar los eventos del grupo. La compra de entradas queda para otra fase.</p></article></section>';
-    }
+    if (ui.edu === "eventos") ui.edu = "hoy";
     var quoteOpen = ui.eduExpand === "quote";
     var passOpen = ui.eduExpand === "passage";
     var audioOpen = ui.eduExpand === "audio";
     var quoteCard = '<article class="edu-card' + (quoteOpen ? " open" : "") + (prog.quoteSeen ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="quote">'
-      + '<span class="edu-ico quote">' + icon("bolt") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
+      + '<span class="edu-ico quote">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
       + "</button>"
       + (quoteOpen
-        ? '<div class="edu-card-body"><p class="edu-meta">La cita de hoy es de <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
+        ? '<div class="edu-card-body"><p class="edu-meta">Hoy: <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
           + '<button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
         : "")
       + "</article>";
@@ -4313,19 +4328,19 @@
       passBody = '<div class="edu-card-body"><p class="edu-ref">' + esc(plan.pageLabel) + "</p>"
         + (plan.page
           ? '<button type="button" class="btn edu-action" data-act="edu-passage-open">Leer</button>'
-          : '<p class="help">El administrador aún no programó la lectura de hoy.</p>')
+          : '<p class="help">Sin lectura programada.</p>')
         + "</div>";
     }
     var passCard = '<article class="edu-card' + (passOpen ? " open" : "") + (prog.passageDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico passage">' + icon("book") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico passage">' + icon("bookOpen") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
     if (audioOpen) {
       audioBody = '<div class="edu-card-body">'
         + (safeUrl(plan.audioUrl)
           ? '<p class="edu-meta">' + esc(plan.audioLabel) + '</p><button type="button" class="btn edu-action" data-act="edu-audio-open">Escuchar</button>'
-          : '<p class="help">Sin audio programado para hoy.</p>')
+          : '<p class="help">Sin audio programado.</p>')
         + "</div>";
     }
     var audioCard = '<article class="edu-card' + (audioOpen ? " open" : "") + (prog.audioDone ? " done-able" : "") + '">'
@@ -4344,7 +4359,6 @@
       + '<p class="edu-section-label">Tus 3 pasos de hoy</p>'
       + "</header>"
       + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
-      + '<button type="button" class="text-link edu-events" data-act="edu" data-to="eventos">Eventos de la línea</button>'
       + "</section>";
   }
 
@@ -4417,6 +4431,7 @@
     var playing = !!ui.eduAudioPlaying;
     var direct = safeUrl(plan.audioUrl);
     var fileUrl = audioIsDirectFile(plan.audioUrl) ? direct : "";
+    var spotify = !fileUrl && isSpotifyAudioUrl(plan.audioUrl);
     var embedBase = fileUrl ? "" : audioEmbedUrl(plan.audioUrl);
     var embed = (!fileUrl && playing && embedBase) ? embedBase : "";
     var canPlay = !!(fileUrl || embedBase || direct);
@@ -4426,23 +4441,30 @@
     if (fileUrl) {
       ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
         + (playing ? " autoplay" : "") + ' preload="none" playsinline></audio>';
+    } else if (spotify) {
+      // Spotify exige un iframe con tamaño real; lo cubrimos con la UI de la app.
+      ghost = '<iframe id="edu-audio-frame" class="edu-audio-engine' + (playing ? " on" : "") + '"'
+        + (playing && embedBase ? ' src="' + esc(embedBase) + '"' : "")
+        + ' allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"'
+        + ' loading="eager" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
     } else if (embed) {
-      ghost = '<iframe class="edu-audio-ghost" src="' + esc(embed)
+      ghost = '<iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
         + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
     }
     return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + '<div class="edu-audio-player' + (playing ? " on" : "") + '">'
+      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + '">'
+      + ghost
+      + '<div class="edu-audio-cover">'
       + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
       + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
       + (canPlay
         ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
           + playIco + "<span>" + playLabel + "</span></button>"
         : '<p class="help">No hay audio disponible.</p>')
-      + ghost
-      + "</div>"
+      + "</div></div>"
       + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
   }
@@ -6691,15 +6713,23 @@
       if (!safeUrl(rawAud)) { toast("No hay audio para hoy."); return; }
       if (ui.eduAudioPlaying) {
         ui.eduAudioPlaying = false;
+        var stopFrame = document.getElementById("edu-audio-frame");
+        if (stopFrame) stopFrame.removeAttribute("src");
         render();
         return;
       }
-      if (audioIsDirectFile(rawAud) || audioEmbedUrl(rawAud)) {
+      var embedNow = audioEmbedUrl(rawAud);
+      if (audioIsDirectFile(rawAud) || embedNow) {
         ui.eduAudioPlaying = true;
+        // Inyectar src en el mismo gesto del clic (Spotify/YouTube lo necesitan).
+        var liveFrame = document.getElementById("edu-audio-frame");
+        if (liveFrame && embedNow) {
+          liveFrame.src = embedNow;
+          liveFrame.classList.add("on");
+        }
         render();
         return;
       }
-      // Enlace externo sin embed: abrir en otra pestaña sin mostrar marca.
       try { window.open(safeUrl(rawAud), "_blank", "noopener"); } catch (eOpen) {}
       toast("Audio abierto.");
       return;
