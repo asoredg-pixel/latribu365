@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "quote", eduReader: false, eduAudio: false, eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1 };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1 };
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -279,7 +279,7 @@
         : "Sin lectura del día",
       pageChapter: page && page.title ? page.title : "",
       audioUrl: sch.audioUrl || "",
-      audioLabel: sch.audioLabel || "Devocional",
+      audioLabel: sch.audioLabel || "Audio del día",
       bookTitle: book.title || "",
       bookAuthor: book.author || "",
     };
@@ -308,6 +308,11 @@
     }
     persist();
   }
+  function audioIsDirectFile(raw) {
+    var u = safeUrl(raw);
+    if (!u) return false;
+    return /\.(mp3|m4a|aac|ogg|wav|opus)(\?|#|$)/i.test(u);
+  }
   function audioEmbedUrl(raw) {
     var u = safeUrl(raw);
     if (!u) return "";
@@ -316,7 +321,7 @@
       var host = url.hostname.replace(/^www\./, "");
       if (host.indexOf("spotify.com") >= 0) {
         var path = url.pathname.replace(/^\/intl-[a-z]{2}\//, "/");
-        return "https://open.spotify.com/embed" + path + (url.search || "");
+        return "https://open.spotify.com/embed" + path + "?utm_source=generator&theme=0";
       }
       if (host.indexOf("youtube.com") >= 0 || host === "youtu.be" || host.indexOf("music.youtube.com") >= 0) {
         var id = "";
@@ -326,7 +331,10 @@
           var m = url.pathname.match(/\/(?:embed|shorts|v)\/([^/?#]+)/);
           if (m) id = m[1];
         }
-        if (id) return "https://www.youtube.com/embed/" + encodeURIComponent(id) + "?autoplay=1";
+        if (id) {
+          return "https://www.youtube.com/embed/" + encodeURIComponent(id)
+            + "?autoplay=1&controls=0&modestbranding=1&rel=0&playsinline=1&enablejsapi=1";
+        }
       }
     } catch (e) {}
     return "";
@@ -2459,6 +2467,9 @@
       quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M10 11h6M10 15h6M10 19h4"/>',
       attach: '<path d="M21.4 11.6 12.1 20.9a5.2 5.2 0 0 1-7.4-7.4l9.9-9.9a3.4 3.4 0 0 1 4.8 4.8l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.1-8.1"/>',
       trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
+      play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
+      pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
+      headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
       // Educación: hemisferio cerebral + birrete académico
@@ -4285,53 +4296,49 @@
     if (ui.edu === "eventos") {
       return '<section class="screen flat"><button type="button" class="text-link" data-act="edu" data-to="hoy">Volver a hoy</button><article class="hero-card"><p class="kicker">Más adelante</p><h2>Eventos</h2><p class="help">Aquí se van a publicar los eventos del grupo. La compra de entradas queda para otra fase.</p></article></section>';
     }
-    var quoteOpen = ui.eduOverlay === "quote" && ui.eduExpand === "quote";
+    var quoteOpen = ui.eduExpand === "quote";
     var passOpen = ui.eduExpand === "passage";
     var audioOpen = ui.eduExpand === "audio";
-    var quoteCard = '<article class="edu-card' + (quoteOpen || prog.quoteSeen ? " done-able" : "") + '">'
+    var quoteCard = '<article class="edu-card' + (quoteOpen ? " open" : "") + (prog.quoteSeen ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="quote">'
-      + '<span class="edu-ico">' + icon("bolt") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
+      + '<span class="edu-ico quote">' + icon("bolt") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
       + "</button>"
-      + (ui.eduExpand === "quote" || !prog.quoteSeen
-        ? '<div class="edu-card-body"><p class="edu-meta">La cita de hoy es de: <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
-          + '<button type="button" class="btn dark edu-action" data-act="edu-quote-open">LEER</button></div>'
+      + (quoteOpen
+        ? '<div class="edu-card-body"><p class="edu-meta">La cita de hoy es de <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
+          + '<button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
         : "")
       + "</article>";
     var passBody = "";
-    if (ui.eduExpand === "passage" || passOpen) {
+    if (passOpen) {
       passBody = '<div class="edu-card-body"><p class="edu-ref">' + esc(plan.pageLabel) + "</p>"
         + (plan.page
-          ? '<div class="edu-actions-row"><button type="button" class="btn dark edu-action" data-act="edu-passage-open">LEER</button></div>'
+          ? '<button type="button" class="btn edu-action" data-act="edu-passage-open">Leer</button>'
           : '<p class="help">El administrador aún no programó la lectura de hoy.</p>')
         + "</div>";
-    } else if (!prog.passageDone) {
-      passBody = '<div class="edu-card-body"><p class="edu-ref">' + esc(plan.pageLabel) + "</p>"
-        + (plan.page ? '<button type="button" class="btn dark edu-action" data-act="edu-passage-open">LEER</button>' : '<p class="help">Sin página programada.</p>')
-        + "</div>";
     }
-    var passCard = '<article class="edu-card">'
+    var passCard = '<article class="edu-card' + (passOpen ? " open" : "") + (prog.passageDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico">' + icon("book") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico passage">' + icon("book") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
-    if (ui.eduExpand === "audio" || !prog.audioDone) {
+    if (audioOpen) {
       audioBody = '<div class="edu-card-body">'
         + (safeUrl(plan.audioUrl)
-          ? '<p class="edu-meta">' + esc(plan.audioLabel) + '</p><button type="button" class="btn dark edu-action" data-act="edu-audio-open">REPRODUCIR</button>'
+          ? '<p class="edu-meta">' + esc(plan.audioLabel) + '</p><button type="button" class="btn edu-action" data-act="edu-audio-open">Escuchar</button>'
           : '<p class="help">Sin audio programado para hoy.</p>')
         + "</div>";
     }
-    var audioCard = '<article class="edu-card">'
+    var audioCard = '<article class="edu-card' + (audioOpen ? " open" : "") + (prog.audioDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="audio">'
-      + '<span class="edu-ico">' + icon("chat") + "</span><b>Devocional</b>" + eduCheckHtml(prog.audioDone)
+      + '<span class="edu-ico audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
     return '<section class="screen flat edu-day">'
       + '<div class="week">' + week + "</div>"
       + '<div class="daybar" aria-label="Avance del día"><i style="width:' + fill + '%"></i></div>'
       + '<p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p>"
       + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + "</p>"
-      + '<h2 class="day-title">' + esc(plan.theme) + "</h2>"
-      + '<p class="edu-section-label">DEVOCIONAL</p>'
+      + '<h2 class="day-title edu-day-title">' + esc(plan.theme) + "</h2>"
+      + '<p class="edu-section-label">Del día</p>'
       + quoteCard + passCard + audioCard
       + '<button type="button" class="text-link" data-act="edu" data-to="eventos">Eventos de la línea</button>'
       + "</section>";
@@ -4403,18 +4410,36 @@
   function eduAudioHtml() {
     if (!ui.eduAudio) return "";
     var plan = eduDayPlan(L.todayISO());
-    var embed = audioEmbedUrl(plan.audioUrl);
+    var playing = !!ui.eduAudioPlaying;
     var direct = safeUrl(plan.audioUrl);
-    return '<div class="edu-audio-modal" role="dialog" aria-label="Devocional">'
+    var fileUrl = audioIsDirectFile(plan.audioUrl) ? direct : "";
+    var embedBase = fileUrl ? "" : audioEmbedUrl(plan.audioUrl);
+    var embed = (!fileUrl && playing && embedBase) ? embedBase : "";
+    var canPlay = !!(fileUrl || embedBase || direct);
+    var playLabel = playing ? "Parar" : "Reproducir";
+    var playIco = playing ? icon("pause") : icon("play");
+    var ghost = "";
+    if (fileUrl) {
+      ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
+        + (playing ? " autoplay" : "") + ' preload="none" playsinline></audio>';
+    } else if (embed) {
+      ghost = '<iframe class="edu-audio-ghost" src="' + esc(embed)
+        + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
+    }
+    return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
-      + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Devocional") + '</strong>'
+      + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + (embed
-        ? '<iframe class="edu-audio-frame" src="' + esc(embed) + '" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Audio"></iframe>'
-        : (direct
-          ? '<p class="help">Se abre el enlace en otra pestaña.</p><a class="btn dark" href="' + esc(direct) + '" target="_blank" rel="noopener" data-act="edu-audio-mark">Abrir audio</a>'
-          : '<p class="help">No hay enlace de audio.</p>'))
-      + '<button type="button" class="btn primary" data-act="edu-audio-done" style="margin-top:12px">Marcar como escuchado</button>'
+      + '<div class="edu-audio-player' + (playing ? " on" : "") + '">'
+      + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
+      + (canPlay
+        ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
+          + playIco + "<span>" + playLabel + "</span></button>"
+        : '<p class="help">No hay audio disponible.</p>')
+      + ghost
+      + "</div>"
+      + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
   }
 
@@ -4726,7 +4751,7 @@
         + '<label class="field"><span>Cita</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
         + '<label class="field"><span>Página del libro</span><select class="input" id="ad-page">' + pOpts + "</select></label>"
         + '<label class="field"><span>Audio (Spotify / YouTube Music)</span><input class="input" id="ad-audio" value="' + esc(sch.audioUrl || "") + '" placeholder="https://"></label>'
-        + '<label class="field"><span>Etiqueta del audio</span><input class="input" id="ad-audio-label" value="' + esc(sch.audioLabel || "") + '" placeholder="Devocional"></label>'
+        + '<label class="field"><span>Etiqueta del audio</span><input class="input" id="ad-audio-label" value="' + esc(sch.audioLabel || "") + '" placeholder="Audio del día"></label>'
         + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar día</button>'
         + '<button type="button" class="btn ghost" data-act="admin-day-clear">Quitar programación</button></article>'
         + '<article class="card"><h3>Vista previa (como lo ve el usuario)</h3>'
@@ -5889,6 +5914,17 @@
       });
     }
     if (ui.eduReader) bindEduReaderScroll();
+    if (ui.eduAudio) {
+      var audEl = document.getElementById("edu-audio-el");
+      if (audEl) {
+        if (ui.eduAudioPlaying) {
+          var p = audEl.play();
+          if (p && p.catch) p.catch(function () {});
+        } else {
+          try { audEl.pause(); audEl.currentTime = 0; } catch (eAud) {}
+        }
+      }
+    }
   }
 
   function pullDraft() {
@@ -6578,7 +6614,8 @@
     }
     if (act === "edu") { ui.edu = t.dataset.to; render(); return; }
     if (act === "edu-expand") {
-      ui.eduExpand = t.dataset.which || "quote";
+      var which = t.dataset.which || "";
+      ui.eduExpand = ui.eduExpand === which ? "" : which;
       render();
       return;
     }
@@ -6589,6 +6626,7 @@
     }
     if (act === "edu-quote-close") {
       ui.eduOverlay = null;
+      ui.eduExpand = "";
       setEduFlag("quoteSeen", true);
       if (dayDraft) dayDraft.quoteSeen = true;
       toast("Cita marcada como vista.");
@@ -6639,13 +6677,32 @@
       var planAud = eduDayPlan(L.todayISO());
       if (!safeUrl(planAud.audioUrl)) { toast("No hay audio para hoy."); return; }
       ui.eduAudio = true;
-      setEduFlag("audioDone", true);
-      if (dayDraft) dayDraft.audioDone = true;
+      ui.eduAudioPlaying = false;
       render();
+      return;
+    }
+    if (act === "edu-audio-toggle") {
+      var planToggle = eduDayPlan(L.todayISO());
+      var rawAud = planToggle.audioUrl;
+      if (!safeUrl(rawAud)) { toast("No hay audio para hoy."); return; }
+      if (ui.eduAudioPlaying) {
+        ui.eduAudioPlaying = false;
+        render();
+        return;
+      }
+      if (audioIsDirectFile(rawAud) || audioEmbedUrl(rawAud)) {
+        ui.eduAudioPlaying = true;
+        render();
+        return;
+      }
+      // Enlace externo sin embed: abrir en otra pestaña sin mostrar marca.
+      try { window.open(safeUrl(rawAud), "_blank", "noopener"); } catch (eOpen) {}
+      toast("Audio abierto.");
       return;
     }
     if (act === "edu-audio-close") {
       ui.eduAudio = false;
+      ui.eduAudioPlaying = false;
       render();
       return;
     }
@@ -6654,6 +6711,7 @@
       if (dayDraft) dayDraft.audioDone = true;
       if (act === "edu-audio-done") {
         ui.eduAudio = false;
+        ui.eduAudioPlaying = false;
         toast("Audio marcado.");
         render();
       }

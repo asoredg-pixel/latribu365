@@ -2951,42 +2951,86 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 }
 .nav-svg svg { width: 24px; height: 24px; }
 .edu-day .edu-date {
-  margin: 14px 0 0; font-size: .78rem; letter-spacing: .08em;
-  font-weight: 750; color: var(--muted); text-transform: uppercase;
+  margin: 14px 0 0; font-size: .72rem; letter-spacing: .16em;
+  font-weight: 700; color: var(--teal-2); text-transform: uppercase;
+  font-family: "Syne", "Segoe UI", sans-serif;
+}
+.edu-day-title {
+  font-family: "Syne", "Segoe UI", sans-serif;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--teal);
+  margin: 4px 0 14px;
 }
 .edu-section-label {
-  margin: 8px 0 10px; font-size: .72rem; letter-spacing: .12em;
-  font-weight: 800; color: var(--muted);
+  margin: 4px 0 12px; font-size: .68rem; letter-spacing: .18em;
+  font-weight: 800; color: var(--teal-2); text-transform: uppercase;
+  font-family: "Syne", "Segoe UI", sans-serif;
+}
+.edu-day .daybar i { background: linear-gradient(90deg, var(--teal), var(--teal-2)); }
+.edu-day .wday.on { color: var(--teal-2); }
+.edu-day .wday svg { color: var(--teal-2); }
+.edu-day .wday.today b {
+  color: #fff;
+  background: var(--teal);
+  box-shadow: 0 6px 14px rgba(15, 61, 76, 0.25);
 }
 .edu-card {
-  background: #f7efe3;
-  border-radius: 18px;
+  background: #fff;
+  border: 1px solid rgba(15, 61, 76, 0.08);
+  border-radius: 16px;
   margin: 0 0 10px;
   overflow: hidden;
+  box-shadow: 0 8px 22px rgba(15, 61, 76, 0.05);
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.edu-card.open {
+  border-color: rgba(26, 106, 120, 0.28);
+  box-shadow: 0 12px 28px rgba(15, 61, 76, 0.1);
 }
 .edu-card-head {
   width: 100%; border: 0; background: transparent;
   display: flex; align-items: center; gap: 12px;
-  padding: 16px 14px; text-align: left; font-weight: 750;
+  padding: 15px 14px; text-align: left; font-weight: 700;
   color: var(--ink);
+  font-family: "Syne", "Segoe UI", sans-serif;
 }
-.edu-card-head b { flex: 1; font-size: 1.02rem; }
+.edu-card-head b { flex: 1; font-size: 1.05rem; letter-spacing: -0.02em; }
 .edu-ico {
-  width: 36px; height: 36px; border-radius: 12px;
-  background: rgba(255,255,255,.7); display: grid; place-items: center;
-  color: #1a2332;
+  width: 38px; height: 38px; border-radius: 12px;
+  background: rgba(15, 61, 76, 0.08); display: grid; place-items: center;
+  color: var(--teal);
 }
+.edu-ico.quote { background: rgba(184, 106, 18, 0.12); color: var(--gold); }
+.edu-ico.passage { background: rgba(26, 106, 120, 0.12); color: var(--teal-2); }
+.edu-ico.audio { background: rgba(28, 107, 69, 0.12); color: var(--green); }
 .edu-check {
   width: 26px; height: 26px; border-radius: 50%;
-  border: 2px solid #d5c8b4; display: grid; place-items: center;
+  border: 2px solid rgba(15, 61, 76, 0.18); display: grid; place-items: center;
   font-size: .85rem; font-weight: 800; color: transparent;
 }
 .edu-check.on {
-  background: #1c6b45; border-color: #1c6b45; color: #fff;
+  background: var(--green); border-color: var(--green); color: #fff;
 }
-.edu-card-body { padding: 0 14px 16px; }
-.edu-meta, .edu-ref { margin: 0 0 12px; color: var(--muted); font-weight: 650; }
-.edu-action { width: 100%; min-height: 48px; border-radius: 14px; font-weight: 800; letter-spacing: .04em; }
+.edu-card-body {
+  padding: 0 14px 16px;
+  animation: eduExpandIn .22s ease;
+}
+@keyframes eduExpandIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.edu-meta, .edu-ref {
+  margin: 0 0 12px; color: var(--muted); font-weight: 650;
+  font-size: .92rem;
+}
+.edu-action {
+  width: 100%; min-height: 48px; border-radius: 12px;
+  font-weight: 750; letter-spacing: .02em;
+  background: var(--teal); color: #fff; border: 0;
+  font-family: "Syne", "Segoe UI", sans-serif;
+}
+.edu-action:active { filter: brightness(1.06); }
 .edu-actions-row { display: grid; grid-template-columns: 1fr; gap: 8px; }
 
 .edu-overlay {
@@ -3093,19 +3137,103 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .edu-reader { position: fixed; }
 
 .edu-audio-modal {
-  background: rgba(26,35,50,.45);
+  background: rgba(10, 28, 36, .55);
   place-items: end center; display: grid; padding: 16px;
 }
 .edu-audio-card {
   width: min(520px, 100%);
-  background: #fffdf8;
+  background: #fff;
   border-radius: 22px;
-  padding: 14px;
-  box-shadow: var(--shadow);
+  padding: 14px 14px 16px;
+  box-shadow: 0 18px 40px rgba(10, 28, 36, .28);
 }
-.edu-audio-frame {
-  width: 100%; height: 220px; border: 0; border-radius: 14px; margin-top: 8px;
-  background: #111;
+.edu-audio-player {
+  position: relative;
+  margin: 8px 0 14px;
+  padding: 28px 18px 22px;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 90% at 10% 0%, rgba(26, 106, 120, .18), transparent 55%),
+    linear-gradient(160deg, #0f3d4c 0%, #163846 55%, #1a6a78 100%);
+  color: #fff;
+  text-align: center;
+  overflow: hidden;
+}
+.edu-audio-player.on {
+  background:
+    radial-gradient(120% 90% at 90% 10%, rgba(184, 106, 18, .22), transparent 50%),
+    linear-gradient(160deg, #0c3340 0%, #14505c 50%, #1c6b45 100%);
+}
+.edu-audio-hint {
+  margin: 0 0 16px;
+  font-family: "Syne", "Segoe UI", sans-serif;
+  font-weight: 650;
+  letter-spacing: .04em;
+  opacity: .9;
+}
+.edu-audio-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 168px;
+  min-height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--teal);
+  font-family: "Syne", "Segoe UI", sans-serif;
+  font-weight: 750;
+  font-size: 1rem;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .22);
+}
+.edu-audio-toggle svg { width: 20px; height: 20px; }
+.edu-audio-player.on .edu-audio-toggle {
+  background: #fff;
+  color: var(--green);
+}
+.edu-audio-wave {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 5px;
+  height: 28px;
+  margin-bottom: 12px;
+}
+.edu-audio-wave i {
+  width: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .55);
+  height: 10px;
+}
+.edu-audio-wave i:nth-child(1) { height: 12px; }
+.edu-audio-wave i:nth-child(2) { height: 20px; }
+.edu-audio-wave i:nth-child(3) { height: 28px; }
+.edu-audio-wave i:nth-child(4) { height: 16px; }
+.edu-audio-wave i:nth-child(5) { height: 22px; }
+.edu-audio-player.on .edu-audio-wave i {
+  animation: eduWave 1s ease-in-out infinite;
+}
+.edu-audio-player.on .edu-audio-wave i:nth-child(2) { animation-delay: .1s; }
+.edu-audio-player.on .edu-audio-wave i:nth-child(3) { animation-delay: .2s; }
+.edu-audio-player.on .edu-audio-wave i:nth-child(4) { animation-delay: .05s; }
+.edu-audio-player.on .edu-audio-wave i:nth-child(5) { animation-delay: .15s; }
+@keyframes eduWave {
+  0%, 100% { transform: scaleY(.55); opacity: .65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+/* Motor de audio oculto: Spotify/YouTube suenan sin mostrar su UI */
+.edu-audio-ghost {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  left: -9999px !important;
 }
 
 .edu-admin .shop-tabs { margin: 8px 0 14px; }
