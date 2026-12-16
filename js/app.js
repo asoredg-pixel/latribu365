@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1 };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1, adminEventId: "", adminEventImage: "" };
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -118,6 +118,7 @@
     db.edu = db.edu || {};
     if (!Array.isArray(db.edu.quotes)) db.edu.quotes = [];
     db.edu.schedule = db.edu.schedule || {};
+    if (!Array.isArray(db.edu.events)) db.edu.events = [];
     if (!db.edu.book || typeof db.edu.book !== "object") {
       db.edu.book = { id: "", title: "", author: "", pages: [], startDate: L.todayISO() };
     }
@@ -125,6 +126,33 @@
     if (!db.edu.book.startDate) db.edu.book.startDate = L.todayISO();
     seedEduBookIfNeeded();
     maybeAdvanceEduBook();
+  }
+  function eduEventTypes() {
+    return ["Junta de negocio", "Seminario", "Convención"];
+  }
+  function eduEventsSorted() {
+    ensureEdu();
+    var today = L.todayISO();
+    var list = (db.edu.events || []).slice();
+    var upcoming = [];
+    var past = [];
+    list.forEach(function (e) {
+      if (String(e.date || "") >= today) upcoming.push(e);
+      else past.push(e);
+    });
+    upcoming.sort(function (a, b) {
+      return String(a.date || "").localeCompare(String(b.date || ""))
+        || String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    past.sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""))
+        || String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    return upcoming.concat(past);
+  }
+  function eduEventById(id) {
+    ensureEdu();
+    return (db.edu.events || []).filter(function (e) { return e.id === id; })[0] || null;
   }
 
   function seedEduBookIfNeeded(force) {
@@ -3750,14 +3778,16 @@
       videoUrl: videoEl ? videoEl.value : "",
     };
   }
-  function squeezePhoto(file) {
+  function squeezePhoto(file, opts) {
+    opts = opts || {};
+    var max = opts.max || 480;
+    var maxChars = opts.maxChars || 80000;
     return new Promise(function (resolve, reject) {
       var reader = new FileReader();
       reader.onerror = function () { reject(new Error("lectura")); };
       reader.onload = function () {
         var img = new Image();
         img.onload = function () {
-          var max = 480;
           var scale = Math.min(max / img.width, max / img.height, 1);
           var w = Math.max(1, Math.round(img.width * scale));
           var h = Math.max(1, Math.round(img.height * scale));
@@ -3768,9 +3798,9 @@
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
-          var q = 0.72;
+          var q = 0.78;
           var url = canvas.toDataURL("image/jpeg", q);
-          while (url.length > 80000 && q > 0.42) {
+          while (url.length > maxChars && q > 0.4) {
             q -= 0.08;
             url = canvas.toDataURL("image/jpeg", q);
           }
@@ -4387,6 +4417,25 @@
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="audio">'
       + '<span class="edu-ico ico-audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
+    var events = eduEventsSorted();
+    var todayIso = L.todayISO();
+    var eventPals = events.map(function (ev) {
+      var past = String(ev.date || "") < todayIso;
+      var thumb = ev.image
+        ? '<img class="edu-event-thumb" src="' + esc(ev.image) + '" alt="">'
+        : '<span class="edu-event-thumb empty">' + icon("calendar") + "</span>";
+      return '<button type="button" class="edu-event-pal' + (past ? " past" : "") + '" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
+        + thumb
+        + '<span class="edu-event-copy"><b>' + esc(ev.title || ev.type || "Evento") + "</b>"
+        + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
+        + "</button>";
+    }).join("");
+    var eventsBlock = '<section class="edu-events">'
+      + '<p class="edu-section-label">Seminarios, juntas y convenciones</p>'
+      + (eventPals
+        ? '<div class="edu-event-pals">' + eventPals + "</div>"
+        : '<p class="help edu-events-empty">Pronto verás aquí las próximas reuniones.</p>')
+      + "</section>";
     return '<section class="screen flat edu-day">'
       + '<div class="edu-top">'
       + '<div class="week">' + week + "</div>"
@@ -4399,6 +4448,7 @@
       + '<p class="edu-section-label">' + (isTodayView ? "Tus 3 pasos de hoy" : "Pasos de ese día") + "</p>"
       + "</header>"
       + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
+      + eventsBlock
       + "</section>";
   }
 
@@ -4547,6 +4597,39 @@
         eduSpotifyCtrl = ctrl;
       });
     });
+  }
+
+  function eduEventHtml() {
+    if (!ui.eduEventId) return "";
+    var ev = eduEventById(ui.eduEventId);
+    if (!ev) return "";
+    var zoomOk = safeUrl(ev.zoomUrl);
+    var otherOk = safeUrl(ev.otherUrl);
+    var img = ev.image
+      ? '<img class="edu-event-hero" src="' + esc(ev.image) + '" alt="' + esc(ev.title || "Evento") + '">'
+      : '<div class="edu-event-hero empty">' + icon("calendar") + "</div>";
+    var links = "";
+    if (zoomOk) {
+      links += '<a class="btn primary edu-event-link" href="' + esc(zoomOk) + '" target="_blank" rel="noopener">Entrar por Zoom</a>';
+      if (ev.zoomCode) {
+        links += '<div class="edu-event-code"><span>Código de acceso</span><strong>' + esc(ev.zoomCode) + "</strong>"
+          + '<button type="button" class="text-link" data-act="edu-event-copy-code" data-code="' + esc(ev.zoomCode) + '">Copiar</button></div>';
+      }
+    }
+    if (otherOk) {
+      links += '<a class="btn ghost edu-event-link" href="' + esc(otherOk) + '" target="_blank" rel="noopener">Otro enlace de ingreso</a>';
+    }
+    if (!links) links = '<p class="help">Sin enlaces de ingreso. Asiste de forma presencial en el lugar indicado.</p>';
+    return '<div class="edu-audio-modal edu-event-modal" role="dialog" aria-label="Evento">'
+      + '<div class="edu-audio-card edu-event-card">'
+      + '<div class="row-between"><strong>' + esc(ev.type || "Evento") + "</strong>"
+      + '<button type="button" class="icon-btn" data-act="edu-event-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
+      + img
+      + '<h3 class="edu-event-title">' + esc(ev.title || "Evento") + "</h3>"
+      + '<p class="edu-event-meta">' + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</p>"
+      + (ev.note ? '<p class="help">' + esc(ev.note) + "</p>" : "")
+      + '<div class="edu-event-links">' + links + "</div>"
+      + "</div></div>";
   }
 
   function eduAudioHtml() {
@@ -4813,11 +4896,12 @@
       return '<section class="screen flat"><article class="hero-card"><h2>Admin</h2><p class="help">Solo el administrador puede entrar aquí.</p></article></section>';
     }
     ensureEdu();
-    var tabs = '<div class="shop-tabs" style="grid-template-columns:repeat(4,1fr)">'
+    var tabs = '<div class="shop-tabs" style="grid-template-columns:repeat(5,minmax(0,1fr))">'
       + '<button type="button" class="' + (ui.adminTab === "mes" ? "on" : "") + '" data-act="admin-tab" data-to="mes">Mes</button>'
       + '<button type="button" class="' + (ui.adminTab === "frases" ? "on" : "") + '" data-act="admin-tab" data-to="frases">Frases</button>'
       + '<button type="button" class="' + (ui.adminTab === "libro" ? "on" : "") + '" data-act="admin-tab" data-to="libro">Libro</button>'
       + '<button type="button" class="' + (ui.adminTab === "audios" ? "on" : "") + '" data-act="admin-tab" data-to="audios">Audios</button>'
+      + '<button type="button" class="' + (ui.adminTab === "eventos" ? "on" : "") + '" data-act="admin-tab" data-to="eventos">Eventos</button>'
       + "</div>";
     var body = "";
     if (ui.adminTab === "frases") {
@@ -4873,6 +4957,40 @@
           + '<p class="help">' + (asch.audioUrl ? esc(asch.audioLabel || "Audio") + " · " + esc(asch.audioUrl) : "Sin audio") + "</p>"
           + '<button type="button" class="text-link" data-act="admin-day" data-day="' + esc(ad) + '">Editar día</button></article>';
       }
+    } else if (ui.adminTab === "eventos") {
+      var editEv = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
+      var imgPreview = ui.adminEventImage || (editEv && editEv.image) || "";
+      var typeOpts = eduEventTypes().map(function (tp) {
+        var sel = editEv && editEv.type === tp ? " selected" : "";
+        return '<option value="' + esc(tp) + '"' + sel + ">" + esc(tp) + "</option>";
+      }).join("");
+      var eventRows = eduEventsSorted().map(function (ev) {
+        return '<article class="card edu-admin-row"><div class="row-between"><strong>' + esc(ev.title || ev.type || "Evento") + "</strong>"
+          + '<span class="help">' + esc(eduShortDate(ev.date || "")) + "</span></div>"
+          + '<p class="help">' + esc(ev.type || "") + (ev.place ? " · " + esc(ev.place) : "") + "</p>"
+          + '<div class="edu-admin-event-acts">'
+          + '<button type="button" class="text-link" data-act="admin-event-edit" data-id="' + esc(ev.id) + '">Editar</button>'
+          + '<button type="button" class="text-link" data-act="admin-event-del" data-id="' + esc(ev.id) + '">Quitar</button>'
+          + "</div></article>";
+      }).join("") || '<p class="help">Aún no hay eventos. Carga el primero.</p>';
+      body = '<article class="card"><h3>' + (editEv ? "Editar evento" : "Nuevo evento") + "</h3>"
+        + '<label class="field"><span>Tipo</span><select class="input" id="ae-type">' + typeOpts + "</select></label>"
+        + '<label class="field"><span>Título</span><input class="input" id="ae-title" value="' + esc(editEv ? (editEv.title || "") : "") + '" placeholder="Ej. Junta de líderes"></label>'
+        + '<label class="field"><span>Fecha</span><input class="input" id="ae-date" type="date" value="' + esc(editEv ? (editEv.date || "") : "") + '"></label>'
+        + '<label class="field"><span>Lugar</span><input class="input" id="ae-place" value="' + esc(editEv ? (editEv.place || "") : "") + '" placeholder="Salón, ciudad o dirección"></label>'
+        + '<label class="field"><span>Enlace Zoom</span><input class="input" id="ae-zoom" value="' + esc(editEv ? (editEv.zoomUrl || "") : "") + '" placeholder="https://zoom.us/..."></label>'
+        + '<label class="field"><span>Código de acceso Zoom</span><input class="input" id="ae-zoom-code" value="' + esc(editEv ? (editEv.zoomCode || "") : "") + '" placeholder="123456"></label>'
+        + '<label class="field"><span>Otro enlace (opcional)</span><input class="input" id="ae-other" value="' + esc(editEv ? (editEv.otherUrl || "") : "") + '" placeholder="https://"></label>'
+        + '<label class="field"><span>Nota</span><textarea class="input" id="ae-note" rows="2" placeholder="Indicaciones para asistir">' + esc(editEv ? (editEv.note || "") : "") + "</textarea></label>"
+        + '<div class="edu-admin-event-photo">'
+        + (imgPreview ? '<img src="' + esc(imgPreview) + '" alt="Flyer del evento">' : '<p class="help">Sin imagen todavía</p>')
+        + '<label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-event-photo="pick" hidden></label>'
+        + (imgPreview ? '<button type="button" class="text-link" data-act="admin-event-photo-clear">Quitar imagen</button>' : "")
+        + "</div>"
+        + '<button type="button" class="btn primary" data-act="admin-event-save">' + (editEv ? "Guardar cambios" : "Publicar evento") + "</button>"
+        + (editEv ? '<button type="button" class="btn ghost" data-act="admin-event-cancel">Cancelar edición</button>' : "")
+        + "</article>"
+        + '<h3 class="shop-label">Eventos (' + (db.edu.events || []).length + ")</h3>" + eventRows;
     } else {
       // mes + editor de día
       var day = ui.adminDay || L.addDays(L.todayISO(), 1);
@@ -5447,18 +5565,11 @@
     var today = L.todayISO();
     var lead = (db.checkins[today] && db.checkins[today].lead) || {};
     var streak = leadStreak(today);
-    var days = L.recentDays(today, 7);
-    var week = days.map(function (d) {
-      var row = db.checkins[d] && db.checkins[d].lead;
-      var on = row && row.wrote && row.recognized && row.next;
-      return '<span class="wday' + (on ? " on" : "") + (d === today ? " today" : "") + '"><b>' + weekLetter(d) + "</b>" + (on ? '<span class="wday-fire" aria-hidden="true">🔥</span>' : "<i></i>") + "</span>";
-    }).join("");
     function step(key, title, text) {
       var on = lead[key] ? " on" : "";
       return '<button type="button" class="lead-step' + on + '" data-act="lead-check" data-key="' + key + '"><span class="mark">' + (lead[key] ? "✓" : "") + '</span><span><b>' + title + '</b><small>' + text + '</small></span></button>';
     }
-    var parts = (lead.wrote ? 1 : 0) + (lead.recognized ? 1 : 0) + (lead.next ? 1 : 0);
-    return '<section class="screen flat"><div class="week">' + week + '</div><div class="daybar" aria-label="Avance de liderazgo"><i style="width:' + Math.round(parts / 3 * 100) + '%"></i></div><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Tres pasos de hoy") + '</p><h2 class="day-title">Liderazgo</h2><article class="g-card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">La comunidad del grupo, con avances de cada persona, queda para más adelante. Hoy solo marcas tu práctica.</p></article><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + "</div></section>";
+    return '<section class="screen flat lead-day"><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Tres pasos de hoy") + '</p><h2 class="day-title">Liderazgo</h2><article class="g-card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">La comunidad del grupo, con avances de cada persona, queda para más adelante. Hoy solo marcas tu práctica.</p></article><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + "</div></section>";
   }
 
   function view() {
@@ -6041,7 +6152,7 @@
     var prevScroll = document.querySelector(".shell-scroll");
     var keepY = prevScroll ? prevScroll.scrollTop : 0;
     var sameScreen = ui._scrollRoute === r.name;
-    app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + eduOverlayHtml() + eduReaderHtml() + eduAudioHtml() + "</div>";
+    app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + eduOverlayHtml() + eduReaderHtml() + eduAudioHtml() + eduEventHtml() + "</div>";
     ui._scrollRoute = r.name;
     var nextScroll = document.querySelector(".shell-scroll");
     if (nextScroll) nextScroll.scrollTop = sameScreen ? keepY : 0;
@@ -6820,6 +6931,7 @@
       ui.eduReader = false;
       ui.eduAudio = false;
       ui.eduAudioPlaying = false;
+      ui.eduEventId = "";
       loadDayDraft();
       render();
       return;
@@ -6951,9 +7063,122 @@
       }
       return;
     }
+    if (act === "edu-event-open") {
+      var openId = t.dataset.id || "";
+      if (!eduEventById(openId)) { toast("Ese evento ya no está."); return; }
+      ui.eduEventId = openId;
+      render();
+      return;
+    }
+    if (act === "edu-event-close") {
+      ui.eduEventId = "";
+      render();
+      return;
+    }
+    if (act === "edu-event-copy-code") {
+      var code = t.dataset.code || "";
+      if (!code) return;
+      try {
+        navigator.clipboard.writeText(code);
+        toast("Código copiado.");
+      } catch (eCode) {
+        toast(code);
+      }
+      return;
+    }
     if (act === "admin-tab") {
       if (!isAdmin()) return;
       ui.adminTab = t.dataset.to || "mes";
+      if (ui.adminTab !== "eventos") {
+        ui.adminEventId = "";
+        ui.adminEventImage = "";
+      }
+      render();
+      return;
+    }
+    if (act === "admin-event-edit") {
+      if (!isAdmin()) return;
+      var editId = t.dataset.id || "";
+      var found = eduEventById(editId);
+      if (!found) { toast("Evento no encontrado."); return; }
+      ui.adminTab = "eventos";
+      ui.adminEventId = editId;
+      ui.adminEventImage = found.image || "";
+      render();
+      return;
+    }
+    if (act === "admin-event-cancel") {
+      if (!isAdmin()) return;
+      ui.adminEventId = "";
+      ui.adminEventImage = "";
+      render();
+      return;
+    }
+    if (act === "admin-event-photo-clear") {
+      if (!isAdmin()) return;
+      ui.adminEventImage = "";
+      render();
+      return;
+    }
+    if (act === "admin-event-del") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var delId = t.dataset.id || "";
+      db.edu.events = (db.edu.events || []).filter(function (e) { return e.id !== delId; });
+      if (ui.adminEventId === delId) {
+        ui.adminEventId = "";
+        ui.adminEventImage = "";
+      }
+      persist();
+      toast("Evento quitado.");
+      render();
+      return;
+    }
+    if (act === "admin-event-save") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var aeType = ((document.getElementById("ae-type") || {}).value || "").trim() || "Junta de negocio";
+      var aeTitle = ((document.getElementById("ae-title") || {}).value || "").trim();
+      var aeDate = ((document.getElementById("ae-date") || {}).value || "").trim();
+      var aePlace = ((document.getElementById("ae-place") || {}).value || "").trim();
+      var aeZoom = ((document.getElementById("ae-zoom") || {}).value || "").trim();
+      var aeZoomCode = ((document.getElementById("ae-zoom-code") || {}).value || "").trim();
+      var aeOther = ((document.getElementById("ae-other") || {}).value || "").trim();
+      var aeNote = ((document.getElementById("ae-note") || {}).value || "").trim();
+      if (!aeTitle) { toast("Escribe el título del evento."); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(aeDate)) { toast("Elige la fecha del evento."); return; }
+      if (aeZoom && !safeUrl(aeZoom)) { toast("Revisa el enlace de Zoom."); return; }
+      if (aeOther && !safeUrl(aeOther)) { toast("Revisa el otro enlace."); return; }
+      var aeImage = ui.adminEventImage || "";
+      var existing = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
+      if (existing) {
+        existing.type = aeType;
+        existing.title = aeTitle;
+        existing.date = aeDate;
+        existing.place = aePlace;
+        existing.zoomUrl = aeZoom;
+        existing.zoomCode = aeZoomCode;
+        existing.otherUrl = aeOther;
+        existing.note = aeNote;
+        existing.image = aeImage;
+      } else {
+        db.edu.events.push({
+          id: L.uid("ev"),
+          type: aeType,
+          title: aeTitle,
+          date: aeDate,
+          place: aePlace,
+          zoomUrl: aeZoom,
+          zoomCode: aeZoomCode,
+          otherUrl: aeOther,
+          note: aeNote,
+          image: aeImage,
+        });
+      }
+      ui.adminEventId = "";
+      ui.adminEventImage = "";
+      persist();
+      toast(existing ? "Evento actualizado." : "Evento publicado.");
       render();
       return;
     }
@@ -8196,6 +8421,18 @@
         render();
       }).catch(function () {
         toast("No pude leer esa foto. Prueba con otra imagen.");
+      });
+      return;
+    }
+    if (e.target.dataset.eventPhoto === "pick" && e.target.files && e.target.files[0]) {
+      var eventPic = e.target.files[0];
+      e.target.value = "";
+      squeezePhoto(eventPic, { max: 900, maxChars: 180000 }).then(function (url) {
+        ui.adminEventImage = url;
+        ui.adminTab = "eventos";
+        render();
+      }).catch(function () {
+        toast("No pude leer esa imagen. Prueba con otra.");
       });
       return;
     }
