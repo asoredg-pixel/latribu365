@@ -2527,7 +2527,8 @@
       play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
       headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
-      quoteMarks: '<path d="M9.2 8.5c0-1.6 1-3 2.8-3"/><path d="M12 5.5v2c-.8 0-1.4.6-1.4 1.4V16H8.2V8.5c0-.2 0-.3.1-.5"/><path d="M16.2 8.5c0-1.6 1-3 2.8-3"/><path d="M19 5.5v2c-.8 0-1.4.6-1.4 1.4V16h-2.4V8.5c0-.2 0-.3.1-.5"/>',
+      // Trazos abiertos (mismo peso visual que bookOpen / headphones)
+      quoteMarks: '<path d="M8 10V8a3 3 0 0 1 3-3"/><path d="M8 10v6"/><path d="M16 10V8a3 3 0 0 1 3-3"/><path d="M16 10v6"/>',
       bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
@@ -2829,6 +2830,7 @@
       ["inventory", "Stock", "shelves", "push"],
       ["catalog", "Productos", "box", "push"],
       ["agenda", "Fidelización", "chat", "push"],
+      ["cotizar", "Cotizar", "quote", "push"],
       ["settings", "Ajustes", "gear", "push"],
     ];
     var links = items.map(function (it) {
@@ -2891,7 +2893,10 @@
         return labels[r.kind] || "Registrar";
       })(),
       "ingreso-pick": "Ingresar",
-      picker: "Elegir",
+      picker: (function () {
+        if (route().which === "client" && draft && draft.kind === "cotizar") return "Cotizar · Cliente";
+        return "Elegir";
+      })(),
       catalog: ui.catalogItem || ui.catalogLine || "Productos",
       clients: "Clientes",
       client: r.client || "Cliente",
@@ -4005,14 +4010,6 @@
       + '<label class="field"><span>Nombre corto para los mensajes</span><input class="input" id="shortName" value="' + esc((raw && raw.shortName) || c.shortName) + '"></label>'
       + '<button class="btn ghost" data-act="save-client">Guardar datos</button>'
       + "</div></details>";
-    var cobroBtn = L.num(c.balance) > 0
-      ? '<button type="button" class="invoice-gen" data-act="share-statement" data-client="' + esc(name) + '" aria-label="Generar cobro">'
-        + '<img src="img/invoice-icon.png?v=95" width="44" height="44" alt="" decoding="async">'
-        + "<span>Generar Cobro</span></button>"
-      : "";
-    var cotizarBtn = '<button type="button" class="invoice-gen" data-act="quote-start" data-client="' + esc(name) + '" aria-label="Cotizar">'
-      + '<img src="img/quote-icon.png?v=100" width="44" height="44" alt="" decoding="async">'
-      + "<span>Cotizar</span></button>";
     var movimientos = '<details class="fold card" data-fold="ventas"' + (open.ventas ? " open" : "") + '><summary>Ventas / Pagos</summary><div class="fold-body">'
       + (rangeOn ? '<p class="help">Mostrando del ' + esc(L.formatDay(moves.from || "")) + " al " + esc(L.formatDay(moves.to || "")) + ".</p>" : "")
       + dateTools
@@ -4021,14 +4018,8 @@
       + "<h3>Pagos</h3>" + paysHtml + paysMore
       + '<div class="kv client-balance-foot"><span>Saldo pendiente</span><strong class="' + (L.num(c.balance) > 0.5 ? "out" : "") + '">' + money(c.balance) + "</strong></div>"
       + "</div></details>";
-    var cobrar = '<details class="fold card" data-fold="cobrar"' + (open.cobrar ? " open" : "") + '><summary>Cobrar / Cotizar</summary><div class="fold-body">'
-      + '<div class="invoice-actions">' + cobroBtn + cotizarBtn + "</div>"
-      + (L.num(c.balance) > 0
-        ? '<p class="help">Generar Cobro arma la imagen del saldo pendiente. Cotizar arma una propuesta de productos sin registrar venta.</p>'
-        : '<p class="help">Cotizar arma una propuesta de productos con precio al público, sin registrar venta.</p>')
-      + "</div></details>";
     return '<section class="screen plain"><article class="hero-card"><p class="kicker">' + esc(c.priority) + "</p><h2>" + money(c.balance) + '</h2><p class="help">Vendido ' + money(c.sold) + " · Pagado " + money(c.paid) + "</p></article>"
-      + datos + movimientos + cobrar + removeClient + "</section>";
+      + datos + movimientos + removeClient + "</section>";
   }
 
   function viewQuote() {
@@ -5330,6 +5321,7 @@
     var rows = "";
     if (which === "client") {
       var onlyOwing = !!(draft && draft.kind === "pago");
+      var forQuote = !!(draft && draft.kind === "cotizar");
       var snapClients = snap().clients || [];
       var names = (db.clients || []).map(function (c) { return c.name; }).filter(function (n) {
         if (!onlyOwing) return true;
@@ -5350,6 +5342,8 @@
           : '<p class="help">Todavía no hay clientes. Crea el primero con nombre, correo, dirección y celular.</p>';
       } else if (onlyOwing) {
         rows = '<p class="help">Solo clientes que deben.</p>' + rows;
+      } else if (forQuote) {
+        rows = '<p class="help">Elige el cliente de la cotización.</p>' + rows;
       }
       if (!onlyOwing) {
         rows += '<button type="button" class="btn ghost" data-act="create-base" data-kind="cliente">Crear cliente</button>';
@@ -6766,6 +6760,12 @@
           render();
           return;
         }
+        if (to === "cotizar") {
+          ui.fabOpen = false;
+          draft = { kind: "cotizar", client: "", saleLines: [createSaleLine()] };
+          push({ name: "picker", which: "client" });
+          return;
+        }
         push({ name: to });
       }
       return;
@@ -8026,6 +8026,12 @@
         var owing = snap().clients.filter(function (c) { return c.name === value; })[0];
         if (owing && owing.balance > 0.5) draft.amount = String(Math.round(owing.balance));
       }
+    }
+    if (which === "client" && draft.kind === "cotizar") {
+      ui.q = "";
+      if (route().name === "picker") stack.pop();
+      push({ name: "quote", client: value });
+      return;
     }
     ui.q = "";
     back();
