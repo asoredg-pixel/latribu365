@@ -9,6 +9,12 @@
   var resume = null;
   var dayDraft = null;
   var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1 };
+  var eduSpotifyApi = null;
+  var eduSpotifyCtrl = null;
+  var eduSpotifyUri = "";
+  var eduAudioCtx = null;
+  var eduAnalyser = null;
+  var eduWaveRaf = 0;
   var loyaltyNotifyTimers = [];
   var portalPassed = false;
   var typeTimer = 0;
@@ -297,8 +303,11 @@
       audioDone: !!c.audioDone,
     };
   }
+  function eduViewDate() {
+    return (dayDraft && dayDraft.date) || L.todayISO();
+  }
   function setEduFlag(flag, value) {
-    var c = eduCheckin(L.todayISO());
+    var c = eduCheckin(eduViewDate());
     c[flag] = !!value;
     // Compatibilidad con racha legacy
     if (c.quoteSeen && c.passageDone && c.audioDone) {
@@ -307,6 +316,38 @@
       if (!String(c.goal || "").trim()) c.goal = "Devocional empresarial";
     }
     persist();
+  }
+  function spotifyUriFromUrl(raw) {
+    var u = safeUrl(raw);
+    if (!u) return "";
+    try {
+      var url = new URL(u);
+      var path = url.pathname.replace(/^\/intl-[a-z]{2}\//i, "/").replace(/^\/embed\//i, "/");
+      var kind = path.match(/^\/(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/i);
+      if (!kind) return "";
+      return "spotify:" + kind[1].toLowerCase() + ":" + kind[2];
+    } catch (e) {
+      return "";
+    }
+  }
+  function ensureSpotifyApi(cb) {
+    if (eduSpotifyApi) {
+      if (cb) cb(eduSpotifyApi);
+      return;
+    }
+    var prev = window.onSpotifyIframeApiReady;
+    window.onSpotifyIframeApiReady = function (API) {
+      eduSpotifyApi = API;
+      if (typeof prev === "function") try { prev(API); } catch (ePrev) {}
+      if (cb) cb(API);
+    };
+    if (!document.getElementById("spotify-iframe-api")) {
+      var s = document.createElement("script");
+      s.id = "spotify-iframe-api";
+      s.src = "https://open.spotify.com/embed/iframe-api/v1";
+      s.async = true;
+      document.head.appendChild(s);
+    }
   }
   function audioIsDirectFile(raw) {
     var u = safeUrl(raw);
@@ -2486,7 +2527,7 @@
       play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
       pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
       headphones: '<path d="M4 13v3.5A2.5 2.5 0 0 0 6.5 19H9v-5H5.5A1.5 1.5 0 0 1 4 12.5V13z"/><path d="M20 13v3.5A2.5 2.5 0 0 1 17.5 19H15v-5h3.5A1.5 1.5 0 0 0 20 12.5V13z"/><path d="M4 13a8 8 0 0 1 16 0"/>',
-      quoteMarks: '<path d="M8 8.2c0-1.7 1.1-3.2 3.2-3.2"/><path d="M11.2 5v2.1c-1 0-1.7.7-1.7 1.7H12v6.2H8V8.2z"/><path d="M15.2 8.2c0-1.7 1.1-3.2 3.2-3.2"/><path d="M18.4 5v2.1c-1 0-1.7.7-1.7 1.7H19v6.2h-4V8.2z"/>',
+      quoteMarks: '<path d="M9.2 8.5c0-1.6 1-3 2.8-3"/><path d="M12 5.5v2c-.8 0-1.4.6-1.4 1.4V16H8.2V8.5c0-.2 0-.3.1-.5"/><path d="M16.2 8.5c0-1.6 1-3 2.8-3"/><path d="M19 5.5v2c-.8 0-1.4.6-1.4 1.4V16h-2.4V8.5c0-.2 0-.3.1-.5"/>',
       bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
@@ -4264,16 +4305,19 @@
     return '<section class="screen plain">' + chips + '<section class="loyalty-list">' + list + "</section></section>";
   }
 
-  function loadDayDraft() {
+  function loadDayDraft(opts) {
+    var forceToday = !!(opts && opts.forceToday);
     var t = L.todayISO();
-    var prog = eduProgress(t);
+    var date = forceToday || !dayDraft || !dayDraft.date ? t : dayDraft.date;
+    if (date > t) date = t;
+    var prog = eduProgress(date);
     dayDraft = {
-      date: t,
+      date: date,
       quoteSeen: prog.quoteSeen,
       passageDone: prog.passageDone,
       audioDone: prog.audioDone,
     };
-    if (!prog.quoteSeen && ui.eduAutoQuote !== t) {
+    if (date === t && !prog.quoteSeen && ui.eduAutoQuote !== t) {
       ui.eduAutoQuote = t;
       ui.eduOverlay = "quote";
     }
@@ -4299,15 +4343,18 @@
   }
 
   function viewDay() {
-    if (!dayDraft || dayDraft.date !== L.todayISO()) loadDayDraft();
+    if (!dayDraft) loadDayDraft({ forceToday: true });
+    else loadDayDraft();
+    var today = L.todayISO();
     var plan = eduDayPlan(dayDraft.date);
     var prog = eduProgress(dayDraft.date);
-    var streak = L.streakCount(db.checkins, dayDraft.date);
-    var days = L.recentDays(dayDraft.date, 7);
+    var streak = L.streakCount(db.checkins, today);
+    var days = L.recentDays(today, 7);
     var week = days.map(function (d) {
       var on = L.isCheckinDone(db.checkins[d]);
-      var today = d === dayDraft.date ? " today" : "";
-      return '<span class="wday' + (on ? " on" : "") + today + '"><b>' + weekLetter(d) + '</b>' + (on ? icon("bolt") : "<i></i>") + "</span>";
+      var selected = d === dayDraft.date ? " selected" : "";
+      var isToday = d === today ? " is-today" : "";
+      return '<button type="button" class="wday' + (on ? " on" : "") + selected + isToday + '" data-act="edu-pick-day" data-date="' + esc(d) + '" aria-label="' + esc(eduShortDate(d)) + '"><b>' + weekLetter(d) + "</b>" + (on ? icon("bolt") : "<i></i>") + "</button>";
     }).join("");
     var steps = (prog.quoteSeen ? 1 : 0) + (prog.passageDone ? 1 : 0) + (prog.audioDone ? 1 : 0);
     var fill = Math.round(steps / 3 * 100);
@@ -4315,12 +4362,13 @@
     var quoteOpen = ui.eduExpand === "quote";
     var passOpen = ui.eduExpand === "passage";
     var audioOpen = ui.eduExpand === "audio";
+    var isTodayView = dayDraft.date === today;
     var quoteCard = '<article class="edu-card' + (quoteOpen ? " open" : "") + (prog.quoteSeen ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="quote">'
-      + '<span class="edu-ico quote">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
+      + '<span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
       + "</button>"
       + (quoteOpen
-        ? '<div class="edu-card-body"><p class="edu-meta">Hoy: <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
+        ? '<div class="edu-card-body"><p class="edu-meta">De: <strong>' + esc(plan.quote.author || "Autor") + "</strong></p>"
           + '<button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
         : "")
       + "</article>";
@@ -4334,7 +4382,7 @@
     }
     var passCard = '<article class="edu-card' + (passOpen ? " open" : "") + (prog.passageDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico passage">' + icon("bookOpen") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
     if (audioOpen) {
@@ -4346,7 +4394,7 @@
     }
     var audioCard = '<article class="edu-card' + (audioOpen ? " open" : "") + (prog.audioDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="audio">'
-      + '<span class="edu-ico audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
+      + '<span class="edu-ico ico-audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
     return '<section class="screen flat edu-day">'
       + '<div class="edu-top">'
@@ -4355,9 +4403,9 @@
       + '<p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p>"
       + "</div>"
       + '<header class="edu-hero">'
-      + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + "</p>"
+      + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + (isTodayView ? "" : " · anterior") + "</p>"
       + '<h2 class="edu-day-title">' + esc(plan.theme) + "</h2>"
-      + '<p class="edu-section-label">Tus 3 pasos de hoy</p>'
+      + '<p class="edu-section-label">' + (isTodayView ? "Tus 3 pasos de hoy" : "Pasos de ese día") + "</p>"
       + "</header>"
       + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
       + "</section>";
@@ -4381,7 +4429,7 @@
 
   function eduReaderHtml() {
     if (!ui.eduReader) return "";
-    var plan = eduDayPlan(L.todayISO());
+    var plan = eduDayPlan(eduViewDate());
     var book = db.edu.book || {};
     var pages = book.pages || [];
     var idx = plan.pageIndex >= 0 ? plan.pageIndex : 0;
@@ -4431,82 +4479,121 @@
     var player = document.querySelector(".edu-audio-player");
     var hint = document.querySelector(".edu-audio-hint");
     var btn = document.querySelector(".edu-audio-toggle");
-    var frame = document.getElementById("edu-audio-frame");
     if (player) player.classList.toggle("on", !!on);
-    if (player) player.classList.toggle("spotify-live", !!on);
-    if (hint) hint.textContent = on ? "Reproduciendo…" : "Toca reproducir";
+    if (hint) hint.textContent = on ? "Reproduciendo…" : "Listo para escuchar";
     if (btn) {
       btn.setAttribute("aria-label", on ? "Parar" : "Reproducir");
       btn.innerHTML = (on ? icon("pause") : icon("play")) + "<span>" + (on ? "Parar" : "Reproducir") + "</span>";
-      if (on) btn.setAttribute("data-act", "edu-audio-toggle");
-      else btn.removeAttribute("data-act");
     }
-    if (frame) {
-      frame.classList.toggle("on", !!on);
-      frame.style.pointerEvents = on ? "none" : "auto";
-    }
+    if (on) startEduWaveBars();
+    else stopEduWaveBars();
   }
 
-  function bindEduSpotifyHit() {
-    var frame = document.getElementById("edu-audio-frame");
-    var player = document.querySelector(".edu-audio-player.spotify");
-    if (!player || !frame) return;
-    // Clic dentro del iframe cross-origin no burbujea: detectamos focus del embed.
-    if (!ui._spotifyBlurBound) {
-      ui._spotifyBlurBound = true;
-      window.addEventListener("blur", function () {
-        if (!ui.eduAudio || ui.eduAudioPlaying) return;
-        if (document.activeElement === document.getElementById("edu-audio-frame")) {
-          paintEduAudioPlaying(true);
-        }
-      });
+  function stopEduWaveBars() {
+    if (eduWaveRaf) {
+      cancelAnimationFrame(eduWaveRaf);
+      eduWaveRaf = 0;
     }
+    var bars = document.querySelectorAll(".edu-audio-wave i");
+    for (var i = 0; i < bars.length; i++) bars[i].style.transform = "";
+  }
+
+  function startEduWaveBars() {
+    stopEduWaveBars();
+    var bars = document.querySelectorAll(".edu-audio-wave i");
+    if (!bars.length) return;
+    var aud = document.getElementById("edu-audio-el");
+    var data = null;
+    if (aud && eduAnalyser) {
+      data = new Uint8Array(eduAnalyser.frequencyBinCount);
+    }
+    function tick() {
+      if (!ui.eduAudioPlaying) return;
+      if (eduAnalyser && data) {
+        eduAnalyser.getByteFrequencyData(data);
+        for (var i = 0; i < bars.length; i++) {
+          var v = data[Math.floor((i + 1) * data.length / (bars.length + 2))] / 255;
+          var h = 0.35 + v * 0.9;
+          bars[i].style.transform = "scaleY(" + h.toFixed(2) + ")";
+        }
+      } else {
+        var t = Date.now() / 220;
+        for (var j = 0; j < bars.length; j++) {
+          var h2 = 0.4 + 0.55 * Math.abs(Math.sin(t + j * 0.9));
+          bars[j].style.transform = "scaleY(" + h2.toFixed(2) + ")";
+        }
+      }
+      eduWaveRaf = requestAnimationFrame(tick);
+    }
+    eduWaveRaf = requestAnimationFrame(tick);
+  }
+
+  function hookEduAudioAnalyser(aud) {
+    if (!aud || !window.AudioContext && !window.webkitAudioContext) return;
+    try {
+      if (!eduAudioCtx) eduAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (eduAudioCtx.state === "suspended") eduAudioCtx.resume();
+      if (!aud._eduWired) {
+        var src = eduAudioCtx.createMediaElementSource(aud);
+        eduAnalyser = eduAudioCtx.createAnalyser();
+        eduAnalyser.fftSize = 64;
+        src.connect(eduAnalyser);
+        eduAnalyser.connect(eduAudioCtx.destination);
+        aud._eduWired = true;
+      }
+    } catch (eWire) {}
+  }
+
+  function mountEduSpotify(uri) {
+    var host = document.getElementById("edu-spotify-host");
+    if (!host || !uri) return;
+    ensureSpotifyApi(function (API) {
+      if (eduSpotifyCtrl && eduSpotifyUri === uri) return;
+      eduSpotifyUri = uri;
+      eduSpotifyCtrl = null;
+      host.innerHTML = "";
+      API.createController(host, { uri: uri, height: 152, theme: "dark" }, function (ctrl) {
+        eduSpotifyCtrl = ctrl;
+      });
+    });
   }
 
   function eduAudioHtml() {
     if (!ui.eduAudio) return "";
-    var plan = eduDayPlan(L.todayISO());
+    var plan = eduDayPlan(eduViewDate());
     var playing = !!ui.eduAudioPlaying;
     var direct = safeUrl(plan.audioUrl);
     var fileUrl = audioIsDirectFile(plan.audioUrl) ? direct : "";
     var spotify = !fileUrl && isSpotifyAudioUrl(plan.audioUrl);
-    var embedBase = fileUrl ? "" : audioEmbedUrl(plan.audioUrl);
+    var spotifyUri = spotify ? spotifyUriFromUrl(plan.audioUrl) : "";
+    var embedBase = fileUrl || spotify ? "" : audioEmbedUrl(plan.audioUrl);
     var embed = (!fileUrl && !spotify && playing && embedBase) ? embedBase : "";
-    var canPlay = !!(fileUrl || embedBase || direct);
+    var canPlay = !!(fileUrl || spotifyUri || embedBase || direct);
     var playLabel = playing ? "Parar" : "Reproducir";
     var playIco = playing ? icon("pause") : icon("play");
     var ghost = "";
     if (fileUrl) {
       ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
-        + (playing ? " autoplay" : "") + ' preload="none" playsinline></audio>';
-    } else if (spotify && embedBase) {
-      // Spotify: iframe precargado a tamaño real, tap directo = play; UI opaca encima.
-      ghost = '<iframe id="edu-audio-frame" class="edu-audio-engine' + (playing ? " on" : "") + '"'
-        + ' src="' + esc(embedBase) + '"'
-        + ' allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"'
-        + ' loading="eager" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
+        + (playing ? " autoplay" : "") + ' preload="none" playsinline crossorigin="anonymous"></audio>';
+    } else if (spotify && spotifyUri) {
+      ghost = '<div id="edu-spotify-host" class="edu-spotify-host" aria-hidden="true"></div>';
     } else if (embed) {
       ghost = '<iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
         + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
     }
-    var toggleBit = canPlay
-      ? (spotify
-        ? '<button type="button" class="edu-audio-toggle"'
-          + (playing ? ' data-act="edu-audio-toggle"' : "")
-          + ' aria-label="' + playLabel + '">' + playIco + "<span>" + playLabel + "</span></button>"
-        : '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
-          + playIco + "<span>" + playLabel + "</span></button>")
-      : '<p class="help">No hay audio disponible.</p>';
     return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + (playing && spotify ? " spotify-live" : "") + '">'
+      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + '">'
       + ghost
       + '<div class="edu-audio-cover">'
       + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
-      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : (spotify ? "Toca reproducir" : "Listo para escuchar")) + "</p>"
-      + toggleBit
+      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
+      + (canPlay
+        ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
+          + playIco + "<span>" + playLabel + "</span></button>"
+        : '<p class="help">No hay audio disponible.</p>')
       + "</div></div>"
       + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
@@ -4583,7 +4670,7 @@
   }
 
   function buildEduQuoteCard(plan) {
-    plan = plan || eduDayPlan(L.todayISO());
+    plan = plan || eduDayPlan(eduViewDate());
     var q = plan.quote || {};
     var bgName = eduQuoteBgName(plan);
     var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
@@ -4693,7 +4780,7 @@
   }
 
   function ensureEduQuoteImage(force) {
-    var plan = eduDayPlan(L.todayISO());
+    var plan = eduDayPlan(eduViewDate());
     var bgName = eduQuoteBgName(plan);
     var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
     if (!force && ui.eduQuoteCard && ui.eduQuoteCard.key === key && ui.eduQuoteCard.dataUrl) {
@@ -5987,13 +6074,23 @@
       var audEl = document.getElementById("edu-audio-el");
       if (audEl) {
         if (ui.eduAudioPlaying) {
+          hookEduAudioAnalyser(audEl);
           var p = audEl.play();
           if (p && p.catch) p.catch(function () {});
+          startEduWaveBars();
         } else {
           try { audEl.pause(); audEl.currentTime = 0; } catch (eAud) {}
+          stopEduWaveBars();
         }
       }
-      bindEduSpotifyHit();
+      var planSp = eduDayPlan(eduViewDate());
+      var uriNow = spotifyUriFromUrl(planSp.audioUrl);
+      if (uriNow && document.getElementById("edu-spotify-host")) {
+        mountEduSpotify(uriNow);
+      }
+      if (ui.eduAudioPlaying && !audEl) startEduWaveBars();
+    } else {
+      stopEduWaveBars();
     }
   }
 
@@ -6707,9 +6804,25 @@
       shareEduQuoteCard();
       return;
     }
+    if (act === "edu-pick-day") {
+      var pick = t.dataset.date || "";
+      var maxDay = L.todayISO();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(pick) || pick > maxDay) return;
+      var weekOk = L.recentDays(maxDay, 7);
+      if (weekOk.indexOf(pick) < 0) return;
+      dayDraft = dayDraft || {};
+      dayDraft.date = pick;
+      ui.eduExpand = "";
+      ui.eduReader = false;
+      ui.eduAudio = false;
+      ui.eduAudioPlaying = false;
+      loadDayDraft();
+      render();
+      return;
+    }
     if (act === "edu-passage-open") {
-      var planPass = eduDayPlan(L.todayISO());
-      if (!planPass.page) { toast("No hay página programada para hoy."); return; }
+      var planPass = eduDayPlan(eduViewDate());
+      if (!planPass.page) { toast("No hay página programada para ese día."); return; }
       ui.eduReader = true;
       render();
       return;
@@ -6728,7 +6841,7 @@
       return;
     }
     if (act === "edu-passage-share") {
-      var planShare = eduDayPlan(L.todayISO());
+      var planShare = eduDayPlan(eduViewDate());
       var txt = (planShare.page && planShare.page.text) || "";
       var shareBody = planShare.pageLabel + "\n\n" + txt;
       if (navigator.share) {
@@ -6744,34 +6857,58 @@
       return;
     }
     if (act === "edu-audio-open") {
-      var planAud = eduDayPlan(L.todayISO());
-      if (!safeUrl(planAud.audioUrl)) { toast("No hay audio para hoy."); return; }
+      var planAud = eduDayPlan(eduViewDate());
+      if (!safeUrl(planAud.audioUrl)) { toast("No hay audio para ese día."); return; }
       ui.eduAudio = true;
       ui.eduAudioPlaying = false;
+      eduSpotifyCtrl = null;
+      eduSpotifyUri = "";
+      stopEduWaveBars();
       render();
       return;
     }
     if (act === "edu-audio-toggle") {
-      var planToggle = eduDayPlan(L.todayISO());
+      var planToggle = eduDayPlan(eduViewDate());
       var rawAud = planToggle.audioUrl;
-      if (!safeUrl(rawAud)) { toast("No hay audio para hoy."); return; }
+      if (!safeUrl(rawAud)) { toast("No hay audio para ese día."); return; }
       if (isSpotifyAudioUrl(rawAud)) {
-        // Parar Spotify sin romper el gesto: vaciar src y repintar.
+        var uriSp = spotifyUriFromUrl(rawAud);
+        if (!uriSp) { toast("No pude leer ese enlace de Spotify."); return; }
         if (ui.eduAudioPlaying) {
-          var stopSp = document.getElementById("edu-audio-frame");
-          if (stopSp) {
-            stopSp.removeAttribute("src");
-            stopSp.dataset.boundHit = "";
-          }
-          ui.eduAudioPlaying = false;
-          render();
+          try {
+            if (eduSpotifyCtrl) {
+              if (eduSpotifyCtrl.togglePlay) eduSpotifyCtrl.togglePlay();
+              else if (eduSpotifyCtrl.pause) eduSpotifyCtrl.pause();
+            }
+          } catch (ePause) {}
+          paintEduAudioPlaying(false);
+          return;
         }
+        function playSp(ctrl) {
+          try {
+            if (ctrl.play) ctrl.play();
+            else if (ctrl.togglePlay) ctrl.togglePlay();
+            paintEduAudioPlaying(true);
+          } catch (ePlay) {
+            toast("No se pudo iniciar Spotify. Intenta de nuevo.");
+          }
+        }
+        if (eduSpotifyCtrl && eduSpotifyUri === uriSp) {
+          playSp(eduSpotifyCtrl);
+          return;
+        }
+        // El controller aún no cargó: montarlo y pedir un segundo toque con gesto válido.
+        mountEduSpotify(uriSp);
+        toast("Cargando audio… toca Reproducir otra vez.");
         return;
       }
       if (ui.eduAudioPlaying) {
         ui.eduAudioPlaying = false;
         var stopFrame = document.getElementById("edu-audio-frame");
         if (stopFrame) stopFrame.removeAttribute("src");
+        var stopAud = document.getElementById("edu-audio-el");
+        if (stopAud) try { stopAud.pause(); } catch (eSa) {}
+        stopEduWaveBars();
         render();
         return;
       }
@@ -6788,6 +6925,10 @@
     if (act === "edu-audio-close") {
       ui.eduAudio = false;
       ui.eduAudioPlaying = false;
+      try { if (eduSpotifyCtrl && eduSpotifyCtrl.pause) eduSpotifyCtrl.pause(); } catch (eCl) {}
+      eduSpotifyCtrl = null;
+      eduSpotifyUri = "";
+      stopEduWaveBars();
       render();
       return;
     }
@@ -6797,6 +6938,10 @@
       if (act === "edu-audio-done") {
         ui.eduAudio = false;
         ui.eduAudioPlaying = false;
+        try { if (eduSpotifyCtrl && eduSpotifyCtrl.pause) eduSpotifyCtrl.pause(); } catch (eDn) {}
+        eduSpotifyCtrl = null;
+        eduSpotifyUri = "";
+        stopEduWaveBars();
         toast("Audio marcado.");
         render();
       }
