@@ -1573,7 +1573,7 @@
     var metaBits = [];
     if (!quoting) metaBits.push("Stock disponible: " + trimNum(left));
     if (prod && prod.suggestedPrice) {
-      if (!quoting) metaBits.push("Te sale " + money(entrepreneurPrice(prod.suggestedPrice)));
+      metaBits.push("Te sale " + money(entrepreneurPrice(prod.suggestedPrice)));
       metaBits.push("Público " + money(prod.suggestedPrice));
     }
     var priceLabel = quoting ? "Precio venta al público" : "Precio venta";
@@ -5366,7 +5366,9 @@
         var prod = findProduct(it.name) || {};
         var leftQty = lineIdx >= 0 ? lineStockRemaining(it.name, lineIdx) : L.num(it.stock);
         var stockBit = quoting
-          ? (prod.suggestedPrice ? "Público " + money(prod.suggestedPrice) : "Sin precio público")
+          ? (prod.suggestedPrice
+            ? ("Te sale " + money(entrepreneurPrice(prod.suggestedPrice)) + " · Público " + money(prod.suggestedPrice))
+            : "Sin precio público")
           : (buying
             ? (it.status === "Sin compras" ? "Sin stock aún" : trimNum(it.stock) + " en bodega")
             : trimNum(leftQty) + " disponibles");
