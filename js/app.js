@@ -4576,17 +4576,17 @@
       ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
         + (playing ? " autoplay" : "") + ' preload="none" playsinline crossorigin="anonymous"></audio>';
     } else if (spotify && spotifyUri) {
-      ghost = '<div id="edu-spotify-host" class="edu-spotify-host" aria-hidden="true"></div>';
+      // Capa envoltorio permanente: la API de Spotify reemplaza el host interno.
+      ghost = '<div class="edu-media-cloak" aria-hidden="true"><div id="edu-spotify-host"></div></div>';
     } else if (embed) {
-      ghost = '<iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
-        + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1" aria-hidden="true"></iframe>';
+      ghost = '<div class="edu-media-cloak" aria-hidden="true"><iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
+        + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1"></iframe></div>';
     }
     return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
       + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + '">'
-      + ghost
       + '<div class="edu-audio-cover">'
       + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
       + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
@@ -4594,7 +4594,9 @@
         ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
           + playIco + "<span>" + playLabel + "</span></button>"
         : '<p class="help">No hay audio disponible.</p>')
-      + "</div></div>"
+      + "</div>"
+      + ghost
+      + "</div>"
       + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
   }
