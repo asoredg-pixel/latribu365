@@ -134,6 +134,7 @@
     if (!db.edu.book.startDate) db.edu.book.startDate = L.todayISO();
     seedEduBookIfNeeded();
     maybeAdvanceEduBook();
+    ensureNextEduBook();
   }
   function eduEventTypes() {
     return ["Junta de negocio", "Seminario", "Convención"];
@@ -205,26 +206,61 @@
     return new Blob([arr], { type: m[1] || "image/jpeg" });
   }
 
-  function seedEduBookIfNeeded(force) {
-    var seed = window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook;
-    if (!seed || !seed.pages || !seed.pages.length) return;
-    var book = db.edu.book;
-    var empty = !book.pages.length;
-    var oldGuided = book.guidedVersion !== seed.guidedVersion;
-    var isSeedBook = !book.id || book.id === seed.id;
-    // Si hay basura OCR muy larga sin guidedVersion, reemplazar por guía de 30 días.
-    var replaceJunk = !book.guidedVersion && book.pages.length > 60;
-    if (!force && !empty && !(isSeedBook && oldGuided) && !replaceJunk) return;
-    db.edu.book = {
+  function eduSeedCatalog() {
+    var seed = window.N21_EDU_SEED || {};
+    if (Array.isArray(seed.books) && seed.books.length) return seed.books;
+    return seed.defaultBook ? [seed.defaultBook] : [];
+  }
+  function catalogBookById(id) {
+    return eduSeedCatalog().filter(function (b) { return b && b.id === id; })[0] || null;
+  }
+  function catalogBookFor(book) {
+    book = book || {};
+    var match = catalogBookById(book.id);
+    if (match) return match;
+    var id = String(book.id || "");
+    var title = String(book.title || "");
+    if (id.indexOf("babilonia") === 0 || title.indexOf("Babilonia") >= 0) return eduSeedCatalog()[0] || null;
+    return null;
+  }
+  function packSeedBook(seed, startDate) {
+    return {
       id: seed.id,
       title: seed.title,
-      author: seed.author,
+      author: seed.author || "",
       guidedVersion: seed.guidedVersion || 1,
-      startDate: book.startDate || L.todayISO(),
-      pages: seed.pages.map(function (p, i) {
+      startDate: startDate || L.todayISO(),
+      pages: (seed.pages || []).map(function (p, i) {
         return { i: i, title: p.title || ("Día " + (i + 1)), text: p.text || "" };
       }),
     };
+  }
+  function nextSeedBook(curId) {
+    var books = eduSeedCatalog();
+    if (!books.length) return null;
+    var i = -1;
+    var canon = catalogBookFor({ id: curId, title: (db.edu.book && db.edu.book.id === curId) ? db.edu.book.title : "" });
+    var look = (canon && canon.id) || curId;
+    for (var n = 0; n < books.length; n++) if (books[n].id === look) i = n;
+    return books[(i + 1) % books.length];
+  }
+  function seedEduBookIfNeeded(force) {
+    var catalog = eduSeedCatalog();
+    var def = (window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook) || catalog[0];
+    if (!def || !def.pages || !def.pages.length) return;
+    var book = db.edu.book;
+    var empty = !book.pages.length;
+    var match = catalogBookFor(book);
+    var replaceJunk = !book.guidedVersion && book.pages.length > 60;
+    if (force || empty || replaceJunk) {
+      db.edu.book = packSeedBook(def, book.startDate || L.todayISO());
+      persist();
+      return;
+    }
+    if (match && (book.id !== match.id || book.guidedVersion !== match.guidedVersion)) {
+      db.edu.book = packSeedBook(match, book.startDate || L.todayISO());
+      persist();
+    }
   }
 
   function maybeAdvanceEduBook() {
@@ -233,28 +269,43 @@
     if (!pages.length || !book.startDate) return;
     var diff = L.daysBetween(book.startDate, L.todayISO());
     if (diff == null || diff < pages.length) return;
-    // Libro terminado y no hay siguiente: volver a sembrar guía (ciclo automático).
     if (db.edu.nextBook && Array.isArray(db.edu.nextBook.pages) && db.edu.nextBook.pages.length) {
+      var start = db.edu.nextBook.startDate || L.todayISO();
+      if (start < L.todayISO()) start = L.todayISO();
       db.edu.book = {
         id: db.edu.nextBook.id || L.uid("book"),
         title: db.edu.nextBook.title || "Lectura",
         author: db.edu.nextBook.author || "",
-        startDate: db.edu.nextBook.startDate || L.todayISO(),
+        startDate: start,
         pages: db.edu.nextBook.pages,
         guidedVersion: db.edu.nextBook.guidedVersion || 1,
       };
       db.edu.nextBook = null;
       db.edu.nextBookName = "";
+      persist();
       return;
     }
-    if (db.edu.nextBookName) {
-      return;
-    }
-    var seed = window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook;
+    var seed = nextSeedBook(book.id) || ((window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook) || null);
     if (!seed) return;
-    db.edu.book.startDate = L.todayISO();
-    db.edu.book.guidedVersion = seed.guidedVersion || 1;
-    if (!db.edu.book.pages.length) seedEduBookIfNeeded(true);
+    db.edu.book = packSeedBook(seed, L.todayISO());
+    persist();
+  }
+  function ensureNextEduBook() {
+    var want = nextSeedBook(catalogBookFor(db.edu.book || {}) ? catalogBookFor(db.edu.book).id : (db.edu.book || {}).id);
+    if (!want || !want.pages || !want.pages.length) return;
+    var next = db.edu.nextBook;
+    var start = nextEduBookStart();
+    var same = next && next.id === want.id && next.guidedVersion === want.guidedVersion && Array.isArray(next.pages) && next.pages.length;
+    if (same) {
+      if (next.startDate !== start) {
+        next.startDate = start;
+        persist();
+      }
+      return;
+    }
+    db.edu.nextBook = packSeedBook(want, start);
+    db.edu.nextBookName = want.title;
+    persist();
   }
   function eduBookEnd(book) {
     book = book || {};
@@ -300,7 +351,7 @@
   function splitEduTextToPages(raw) {
     var text = String(raw || "").replace(/\r\n/g, "\n").trim();
     if (!text) return [];
-    var target = 1800;
+    var target = 2900;
     var pages = [];
     function pushPage(chunk) {
       var clean = String(chunk || "").trim();
@@ -4934,10 +4985,8 @@
   function eduReaderHtml() {
     if (!ui.eduReader) return "";
     var plan = eduDayPlan(eduViewDate());
-    var book = db.edu.book || {};
-    var pages = book.pages || [];
-    var idx = plan.pageIndex >= 0 ? plan.pageIndex : 0;
-    var page = pages[idx] || plan.page || { text: "Sin texto.", title: "" };
+    var book = eduBookForDate(eduViewDate());
+    var page = plan.page || { text: "Sin texto.", title: "" };
     var slides = eduSlidesFromText(page.text || "");
     var segCount = Math.max(2, Math.min(16, slides.length));
     var segs = "";
@@ -5425,7 +5474,7 @@
       + '<button type="button" class="text-link" data-act="admin-day-edit" data-which="quote">' + (edit === "quote" ? "Cerrar" : "Ajustar") + "</button>"
       + quoteEdit + "</article>"
       + '<article class="admin-preview-card lectura"><span>Lectura</span><b>' + esc(plan.bookTitle || "Libro") + "</b><p>" + esc(plan.pageLabel) + "</p>"
-      + (plan.page ? '<p class="reading">' + esc(String(plan.page.text || "").slice(0, 180)) + (String(plan.page.text || "").length > 180 ? "…" : "") + "</p>" : "")
+      + (plan.page ? '<p class="reading">' + esc(plan.page.text || "") + "</p>" : "")
       + "</article>"
       + '<article class="admin-preview-card audio"><span>Audio</span><b>' + esc(plan.audioLabel || "Audio del día") + "</b><p>" + esc(plan.audioUrl || "Sin audio en la lista") + "</p></article>"
       + (sch.quoteIndex != null ? '<button type="button" class="btn ghost" data-act="admin-day-clear">Volver a la frase automática</button>' : "")
@@ -5474,6 +5523,20 @@
       + '<button type="button" class="btn primary" data-act="admin-audio-add">Agregar a la lista</button></article>'
       + '<h3 class="shop-label">Audios (' + list.length + ")</h3>" + rows;
   }
+  function adminBookReadingsHtml(book, canEdit) {
+    var pages = (book && book.pages) || [];
+    return pages.map(function (p, i) {
+      var open = canEdit && ui.adminPageEdit === i;
+      return '<article class="card edu-admin-row"><div class="row-between"><strong>Día ' + (i + 1) + (p.title ? " · " + esc(p.title) : "") + "</strong>"
+        + (canEdit ? '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button>" : "")
+        + "</div>"
+        + (open
+          ? '<textarea class="input" id="admin-page-text" rows="10">' + esc(p.text || "") + '</textarea>'
+            + '<button type="button" class="btn primary" data-act="admin-page-save" data-i="' + i + '">Guardar día</button>'
+          : '<p class="reading">' + esc(p.text || "") + "</p>")
+        + "</article>";
+    }).join("") || '<p class="help">Aún no hay lecturas.</p>';
+  }
   function adminBookPaneHtml() {
     var book = db.edu.book || {};
     var pages = book.pages || [];
@@ -5482,24 +5545,17 @@
       var elapsed = L.daysBetween(book.startDate, L.todayISO());
       if (elapsed != null && elapsed >= 0) dayNow = Math.min(pages.length || 1, elapsed + 1);
     }
-    var pageRows = pages.map(function (p, i) {
-      var open = ui.adminPageEdit === i;
-      return '<article class="card edu-admin-row"><div class="row-between"><strong>Día ' + (i + 1) + (p.title ? " · " + esc(p.title) : "") + "</strong>"
-        + '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button></div>"
-        + (open
-          ? '<textarea class="input" id="admin-page-text" rows="8">' + esc(p.text || "") + '</textarea>'
-            + '<button type="button" class="btn primary" data-act="admin-page-save" data-i="' + i + '">Guardar día</button>'
-          : '<p class="reading">' + esc(String(p.text || "").slice(0, 160)) + (String(p.text || "").length > 160 ? "…" : "") + "</p>")
-        + "</article>";
-    }).join("");
-    var next = db.edu.nextBook;
+    var next = db.edu.nextBook || {};
+    var nextPages = next.pages || [];
     return '<article class="admin-book-now"><p class="help">Leyendo ahora</p><h3>' + esc(book.title || "Sin libro") + "</h3>"
-      + '<p class="help">' + esc(book.author || "") + (pages.length ? " · día " + dayNow + " de " + pages.length : "") + "</p>"
-      + (next && next.title ? '<p class="help">Siguiente: <strong>' + esc(next.title) + "</strong> · " + ((next.pages || []).length) + " lecturas</p>" : "")
-      + "</article>"
-      + adminBookSearchHtml()
-      + '<h3 class="shop-label">Lecturas diarias (' + pages.length + ")</h3>"
-      + (pageRows || '<p class="help">Aún no hay lecturas.</p>');
+      + '<p class="help">' + esc(book.author || "") + (pages.length ? " · día " + dayNow + " de " + pages.length + " · lectura de 8 minutos" : "") + "</p></article>"
+      + '<h3 class="shop-label">Lecturas del libro actual (' + pages.length + ")</h3>"
+      + adminBookReadingsHtml(book, true)
+      + '<article class="admin-book-now admin-book-next"><p class="help">Siguiente libro</p><h3>' + esc(next.title || "Preparando el siguiente") + "</h3>"
+      + '<p class="help">' + esc(next.author || "") + (nextPages.length ? " · " + nextPages.length + " lecturas" : "") + (next.startDate ? " · empieza " + esc(eduShortDate(next.startDate)) : "") + "</p>"
+      + '<p class="help">Cuando termine el actual, sigue este. La app deja listo el que viene después.</p></article>'
+      + '<h3 class="shop-label">Lecturas del siguiente libro (' + nextPages.length + ")</h3>"
+      + adminBookReadingsHtml(next, false);
   }
   function viewAdmin() {
     if (!isAdmin()) {

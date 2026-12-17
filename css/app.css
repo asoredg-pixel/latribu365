@@ -3492,6 +3492,8 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   padding: 14px; margin-bottom: 12px;
 }
 .admin-book-now h3 { margin: 2px 0 4px; font-size: 1.2rem; }
+.admin-book-next { background: #f7fbfb; }
+.edu-admin-row .reading { white-space: pre-wrap; }
 .admin-book-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .admin-cal {
   background: linear-gradient(180deg, #fffdf8 0%, #ffffff 42%);
@@ -3576,7 +3578,7 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .admin-preview-card.lectura span { color: #1c6b45; }
 .admin-preview-card.audio span { color: #b86a12; }
 .admin-preview-card b { display: block; margin-bottom: 4px; }
-.admin-preview-card p { margin: 0 0 6px; }
+.admin-preview-card p { margin: 0 0 6px; white-space: pre-wrap; }
 .admin-book-search .btn { width: 100%; margin-top: 8px; }
 .admin-book-hits { display: grid; gap: 8px; margin: 10px 0 4px; }
 .admin-book-hit {
