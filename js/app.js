@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null };
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -233,8 +233,20 @@
     var diff = L.daysBetween(book.startDate, L.todayISO());
     if (diff == null || diff < pages.length) return;
     // Libro terminado y no hay siguiente: volver a sembrar guía (ciclo automático).
+    if (db.edu.nextBook && Array.isArray(db.edu.nextBook.pages) && db.edu.nextBook.pages.length) {
+      db.edu.book = {
+        id: db.edu.nextBook.id || L.uid("book"),
+        title: db.edu.nextBook.title || "Lectura",
+        author: db.edu.nextBook.author || "",
+        startDate: db.edu.nextBook.startDate || L.todayISO(),
+        pages: db.edu.nextBook.pages,
+        guidedVersion: db.edu.nextBook.guidedVersion || 1,
+      };
+      db.edu.nextBook = null;
+      db.edu.nextBookName = "";
+      return;
+    }
     if (db.edu.nextBookName) {
-      // Reserva para cuando el admin indique el próximo título (fase siguiente).
       return;
     }
     var seed = window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook;
@@ -242,6 +254,46 @@
     db.edu.book.startDate = L.todayISO();
     db.edu.book.guidedVersion = seed.guidedVersion || 1;
     if (!db.edu.book.pages.length) seedEduBookIfNeeded(true);
+  }
+  function eduBookEnd(book) {
+    book = book || {};
+    var pages = book.pages || [];
+    if (!book.startDate || !pages.length) return "";
+    return L.addDays(book.startDate, pages.length - 1) || "";
+  }
+  function eduBookForDate(iso) {
+    ensureEdu();
+    var cur = db.edu.book || {};
+    var next = db.edu.nextBook;
+    if (next && Array.isArray(next.pages) && next.pages.length && next.startDate && String(iso) >= String(next.startDate)) {
+      return next;
+    }
+    return cur;
+  }
+  function adminMonthKey() {
+    if (ui.adminMonth && /^\d{4}-\d{2}$/.test(ui.adminMonth)) return ui.adminMonth;
+    return (ui.adminDay || L.todayISO()).slice(0, 7);
+  }
+  function adminMonthLabel(ym) {
+    var months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+    var p = String(ym || "").split("-");
+    return (months[Number(p[1]) - 1] || "") + " " + (p[0] || "");
+  }
+  function eduLongDate(iso) {
+    var names = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+    var months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    var p = String(iso || "").split("-");
+    if (p.length < 3) return iso || "";
+    var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    return names[dt.getDay()] + ", " + Number(p[2]) + " de " + months[Number(p[1]) - 1];
+  }
+  function shiftAdminMonth(delta) {
+    var ym = adminMonthKey();
+    var y = Number(ym.slice(0, 4));
+    var m = Number(ym.slice(5, 7)) + delta;
+    while (m < 1) { m += 12; y -= 1; }
+    while (m > 12) { m -= 12; y += 1; }
+    ui.adminMonth = y + "-" + String(m).padStart(2, "0");
   }
 
   function splitEduTextToPages(raw, dayCount) {
@@ -340,12 +392,12 @@
     if (!(qi >= 0)) qi = 0;
     if (pool.length) qi = qi % pool.length;
     var quote = pool[qi] || { line: "Hoy es un buen día para avanzar.", author: "Network TwentyOne", book: "N21" };
-    var book = db.edu.book || {};
+    var book = eduBookForDate(date);
     var pages = book.pages || [];
     var pageIndex = sch.pageIndex != null ? Number(sch.pageIndex) : -1;
     if (pageIndex < 0 && pages.length && book.startDate) {
       var diff = L.daysBetween(book.startDate, date);
-      if (diff != null && diff >= 0) pageIndex = Math.min(diff, pages.length - 1);
+      if (diff != null && diff >= 0 && diff < pages.length) pageIndex = diff;
     }
     var page = pageIndex >= 0 && pages[pageIndex] ? pages[pageIndex] : null;
     var theme = sch.theme || (quote.book ? ("De " + quote.book) : "Devocional empresarial");
@@ -4987,20 +5039,128 @@
     });
   }
 
+  function adminCalHtml() {
+    var ym = adminMonthKey();
+    ui.adminMonth = ym;
+    var y = Number(ym.slice(0, 4));
+    var m = Number(ym.slice(5, 7));
+    var selected = ui.adminDay || L.todayISO();
+    var today = L.todayISO();
+    var startPad = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    var daysInMonth = new Date(y, m, 0).getDate();
+    var prevLast = new Date(y, m - 1, 0).getDate();
+    var heads = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(function (h) {
+      return "<span>" + h + "</span>";
+    }).join("");
+    var cells = "";
+    var i;
+    for (i = 0; i < startPad; i++) {
+      cells += '<span class="admin-cal-day mute">' + (prevLast - startPad + 1 + i) + "</span>";
+    }
+    for (var d = 1; d <= daysInMonth; d++) {
+      var iso = ym + "-" + String(d).padStart(2, "0");
+      var sch = db.edu.schedule[iso] || {};
+      var plan = eduDayPlan(iso);
+      var marked = !!(sch.audioUrl || sch.theme || sch.quoteIndex != null || sch.pageIndex != null || plan.page);
+      var cls = "admin-cal-day" + (iso === selected ? " on" : "") + (iso === today ? " today" : "") + (marked ? " mark" : "");
+      cells += '<button type="button" class="' + cls + '" data-act="admin-day" data-day="' + iso + '"><b>' + d + "</b>" + (marked ? "<i></i>" : "") + "</button>";
+    }
+    var trail = (7 - ((startPad + daysInMonth) % 7)) % 7;
+    for (i = 1; i <= trail; i++) cells += '<span class="admin-cal-day mute">' + i + "</span>";
+    return '<article class="admin-cal">'
+      + '<div class="admin-cal-nav">'
+      + '<button type="button" class="icon-btn" data-act="admin-month" data-dir="-1" aria-label="Mes anterior">‹</button>'
+      + "<strong>" + esc(adminMonthLabel(ym)) + "</strong>"
+      + '<button type="button" class="icon-btn" data-act="admin-month" data-dir="1" aria-label="Mes siguiente">›</button>'
+      + "</div>"
+      + '<div class="admin-cal-week">' + heads + "</div>"
+      + '<div class="admin-cal-grid">' + cells + "</div>"
+      + "</article>";
+  }
+  function adminDayDetailHtml(day) {
+    var plan = eduDayPlan(day);
+    var sch = db.edu.schedule[day] || {};
+    var edit = ui.adminDayEdit || "";
+    var pool = eduQuotePool();
+    var qOpts = pool.map(function (q, i) {
+      return '<option value="' + i + '"' + (Number(plan.quoteIndex) === i ? " selected" : "") + ">" + esc((q.author || "Autor") + ": " + String(q.line || "").slice(0, 48)) + "</option>";
+    }).join("");
+    var book = eduBookForDate(day);
+    var pOpts = '<option value="">Automática según fecha de inicio</option>';
+    (book.pages || []).forEach(function (p, i) {
+      pOpts += '<option value="' + i + '"' + (Number(sch.pageIndex) === i ? " selected" : "") + ">Día " + (i + 1) + (p.title ? " · " + esc(p.title) : "") + "</option>";
+    });
+    function card(which, title, preview, editor) {
+      var open = edit === which;
+      return '<article class="admin-day-card' + (open ? " open" : "") + '">'
+        + '<button type="button" class="admin-day-card-head" data-act="admin-day-edit" data-which="' + which + '">'
+        + "<b>" + title + "</b><span>" + (open ? "Cerrar" : "Editar") + "</span></button>"
+        + '<div class="admin-day-card-body">' + (open ? editor : preview) + "</div></article>";
+    }
+    var quotePrev = '<p class="help"><strong>' + esc(plan.quote.author || "Autor") + "</strong></p><p>" + esc(plan.quote.line || "") + "</p>";
+    var quoteEdit = '<label class="field"><span>Cita</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
+      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar cita</button>';
+    var passPrev = '<p class="help">' + esc(plan.bookTitle || "Libro") + "</p><p>" + esc(plan.pageLabel) + "</p>"
+      + (plan.page ? '<p class="reading">' + esc(String(plan.page.text || "").slice(0, 160)) + (String(plan.page.text || "").length > 160 ? "…" : "") + "</p>" : "");
+    var passEdit = '<label class="field"><span>Lectura</span><select class="input" id="ad-page">' + pOpts + "</select></label>"
+      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar lectura</button>';
+    var audioPrev = plan.audioUrl
+      ? '<p>' + esc(plan.audioLabel || "Audio del día") + '</p><p class="help">' + esc(plan.audioUrl) + "</p>"
+      : '<p class="help">Sin audio programado.</p>';
+    var audioEdit = '<label class="field"><span>Audio (Spotify / YouTube Music)</span><input class="input" id="ad-audio" value="' + esc(sch.audioUrl || "") + '" placeholder="https://"></label>'
+      + '<label class="field"><span>Etiqueta</span><input class="input" id="ad-audio-label" value="' + esc(sch.audioLabel || "") + '" placeholder="Audio del día"></label>'
+      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar audio</button>';
+    return '<section class="admin-day-detail">'
+      + '<h3 class="admin-day-title">' + esc(eduLongDate(day)) + "</h3>"
+      + '<label class="field"><span>Tema del día</span><input class="input" id="ad-theme" value="' + esc(sch.theme || plan.theme || "") + '" placeholder="Ej. Cuando todo cambia"></label>'
+      + '<button type="button" class="btn ghost" data-act="admin-day-save">Guardar tema</button>'
+      + card("quote", "Cita diaria", quotePrev, quoteEdit)
+      + card("passage", "Lectura", passPrev, passEdit)
+      + card("audio", "Audio", audioPrev, audioEdit)
+      + '<button type="button" class="btn ghost" data-act="admin-day-clear">Quitar programación de este día</button>'
+      + "</section>";
+  }
+  function adminBookFormHtml(target) {
+    var isNext = target === "proximo";
+    var book = isNext ? (db.edu.nextBook || {}) : (db.edu.book || {});
+    var paste = isNext ? (ui.adminNextPaste || "") : (ui.adminBookPaste || "");
+    var prefix = isNext ? "nb" : "ab";
+    return '<article class="card"><h3>' + (isNext ? "Próximo libro" : "Libro actual") + "</h3>"
+      + '<label class="field"><span>Título</span><input class="input" id="' + prefix + '-title" value="' + esc(book.title || "") + '" placeholder="Nombre del libro"></label>'
+      + '<label class="field"><span>Autor</span><input class="input" id="' + prefix + '-author" value="' + esc(book.author || "") + '"></label>'
+      + '<label class="field"><span>Fecha de inicio (1 día = 1 lectura)</span><input class="input" id="' + prefix + '-start" type="date" value="' + esc(book.startDate || L.todayISO()) + '"></label>'
+      + (isNext ? "" : '<button type="button" class="btn primary" data-act="admin-book-meta">Guardar datos</button>')
+      + '<label class="field" style="margin-top:12px"><span>Anexar o escribir el libro</span>'
+      + '<textarea class="input" id="' + prefix + '-paste" rows="8" placeholder="Pega o escribe el texto. La app arma las lecturas diarias.">' + esc(paste) + "</textarea></label>"
+      + '<label class="btn ghost">Cargar archivo de texto<input type="file" accept=".txt,text/plain" data-book-file="' + (isNext ? "proximo" : "actual") + '" hidden></label>'
+      + '<label class="field"><span>Días a generar</span><input class="input" id="' + prefix + '-days" inputmode="numeric" value="' + esc(String((book.pages && book.pages.length) || 30)) + '"></label>'
+      + '<button type="button" class="btn dark" data-act="' + (isNext ? "admin-next-book" : "admin-book-paste") + '">Generar lecturas diarias</button>'
+      + (isNext
+        ? (db.edu.nextBook ? '<button type="button" class="btn ghost" data-act="admin-next-clear">Quitar próximo libro</button>' : "")
+        : '<button type="button" class="btn ghost" data-act="admin-book-seed">Restaurar libro inicial (30 días)</button>')
+      + '<p class="help">Si escribes el nombre y pegas el texto, se arman lecturas congruentes, igual que ahora.</p></article>';
+  }
   function viewAdmin() {
     if (!isAdmin()) {
       return '<section class="screen flat"><article class="hero-card"><h2>Admin</h2><p class="help">Solo el administrador puede entrar aquí.</p></article></section>';
     }
     ensureEdu();
-    var tabs = '<div class="shop-tabs" style="grid-template-columns:repeat(5,minmax(0,1fr))">'
-      + '<button type="button" class="' + (ui.adminTab === "mes" ? "on" : "") + '" data-act="admin-tab" data-to="mes">Mes</button>'
-      + '<button type="button" class="' + (ui.adminTab === "frases" ? "on" : "") + '" data-act="admin-tab" data-to="frases">Frases</button>'
-      + '<button type="button" class="' + (ui.adminTab === "libro" ? "on" : "") + '" data-act="admin-tab" data-to="libro">Libro</button>'
-      + '<button type="button" class="' + (ui.adminTab === "audios" ? "on" : "") + '" data-act="admin-tab" data-to="audios">Audios</button>'
-      + '<button type="button" class="' + (ui.adminTab === "eventos" ? "on" : "") + '" data-act="admin-tab" data-to="eventos">Eventos</button>'
-      + "</div>";
+    if (ui.adminTab === "mes" || ui.adminTab === "audios") ui.adminTab = "edu";
+    if (ui.adminTab === "libro") { ui.adminTab = "edu"; ui.adminEduPane = "libro"; }
+    if (ui.adminTab === "frases") { ui.adminTab = "edu"; ui.adminEduPane = "frases"; }
+    if (!ui.adminTab) ui.adminTab = "home";
     var body = "";
-    if (ui.adminTab === "frases") {
+    if (ui.adminTab === "home") {
+      var bookNow = db.edu.book || {};
+      body = '<p class="help">Elige qué quieres administrar.</p>'
+        + '<div class="admin-home-pals">'
+        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="edu"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Educación</b><small>" + esc(bookNow.title || "Libro, citas, lecturas y audios") + "</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="eventos"><span class="edu-ico ico-audio">' + icon("calendar") + "</span><span><b>Eventos</b><small>Seminarios, juntas y convenciones</small></span></button>"
+        + "</div>";
+      return '<section class="screen flat edu-admin">' + body + "</section>";
+    }
+    var backBar = '<button type="button" class="text-link admin-back" data-act="admin-tab" data-to="' + (ui.adminEduPane && ui.adminTab === "edu" ? "edu" : "home") + '">← ' + (ui.adminEduPane && ui.adminTab === "edu" ? "Calendario" : "Admin") + "</button>";
+    if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
       var pool = eduQuotePool();
       var baseLen = (typeof PHRASES !== "undefined" && PHRASES.length) ? PHRASES.length : 0;
       var rows = pool.map(function (q, i) {
@@ -5011,50 +5171,34 @@
             ? '<button type="button" class="text-link" data-act="admin-quote-del" data-i="' + customIdx + '">Quitar</button>'
             : "") + "</article>";
       }).join("") || '<p class="help">Sin frases. Agrega la primera.</p>';
-      body = '<article class="card"><h3>Nueva frase</h3>'
+      body = backBar + '<article class="card"><h3>Nueva frase</h3>'
         + '<label class="field"><span>Frase</span><textarea class="input" id="aq-line" rows="3" placeholder="Texto de la cita"></textarea></label>'
         + '<label class="field"><span>Autor</span><input class="input" id="aq-author" placeholder="Autor"></label>'
         + '<label class="field"><span>Libro</span><input class="input" id="aq-book" placeholder="Libro"></label>'
         + '<button type="button" class="btn primary" data-act="admin-quote-add">Agregar frase</button></article>'
         + '<h3 class="shop-label">Frases (' + pool.length + ")</h3>" + rows;
-    } else if (ui.adminTab === "libro") {
-      var book = db.edu.book;
-      var pageRows = (book.pages || []).slice(0, 40).map(function (p, i) {
-        var open = ui.adminPageEdit === i;
+    } else if (ui.adminTab === "edu" && (ui.adminEduPane === "libro" || ui.adminEduPane === "proximo")) {
+      var bookEdit = ui.adminEduPane === "proximo" ? (db.edu.nextBook || {}) : db.edu.book;
+      var pageRows = ((bookEdit && bookEdit.pages) || []).slice(0, 40).map(function (p, i) {
+        var open = ui.adminPageEdit === i && ui.adminEduPane === "libro";
         var segsN = eduSlidesFromText(p.text || "").length;
         return '<article class="card edu-admin-row"><div class="row-between"><strong>Día ' + (i + 1) + (p.title ? " · " + esc(p.title) : "") + '</strong>'
-          + '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button></div>"
-          + '<p class="help">' + segsN + " lámina" + (segsN === 1 ? "" : "s") + " (rayitas)</p>"
+          + (ui.adminEduPane === "libro"
+            ? '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button>"
+            : "") + "</div>"
+          + '<p class="help">' + segsN + " lámina" + (segsN === 1 ? "" : "s") + "</p>"
           + (open
             ? '<textarea class="input" id="admin-page-text" rows="8">' + esc(p.text || "") + '</textarea>'
               + '<button type="button" class="btn primary" data-act="admin-page-save" data-i="' + i + '">Guardar día</button>'
             : '<p class="reading">' + esc(String(p.text || "").slice(0, 180)) + (String(p.text || "").length > 180 ? "…" : "") + "</p>")
           + "</article>";
       }).join("");
-      body = '<article class="card"><h3>Libro / lectura guiada</h3>'
-        + '<label class="field"><span>Título</span><input class="input" id="ab-title" value="' + esc(book.title || "") + '"></label>'
-        + '<label class="field"><span>Autor</span><input class="input" id="ab-author" value="' + esc(book.author || "") + '"></label>'
-        + '<label class="field"><span>Fecha de inicio (1 día = 1 lectura)</span><input class="input" id="ab-start" type="date" value="' + esc(book.startDate || L.todayISO()) + '"></label>'
-        + '<button type="button" class="btn primary" data-act="admin-book-meta">Guardar datos</button>'
-        + '<label class="field" style="margin-top:12px"><span>Pegar texto completo (se parte en días)</span>'
-        + '<textarea class="input" id="ab-paste" rows="8" placeholder="Pega aquí el libro o la guía. Separa días con una línea en blanco, o pega todo y elige cuántos días."></textarea></label>'
-        + '<label class="field"><span>Días a generar</span><input class="input" id="ab-days" inputmode="numeric" value="30"></label>'
-        + '<button type="button" class="btn dark" data-act="admin-book-paste">Generar lecturas desde el texto</button>'
-        + '<button type="button" class="btn ghost" data-act="admin-book-seed">Restaurar libro inicial (30 días)</button>'
-        + '<p class="help">Pega el texto del libro. Se parte en días; al leer, textos largos muestran más rayitas.</p></article>'
-        + '<p class="help">' + (book.pages.length ? (book.pages.length + " días listos · " + esc(book.title || "")) : "Aún no hay lecturas.") + "</p>"
+      body = backBar + adminBookFormHtml(ui.adminEduPane === "proximo" ? "proximo" : "actual")
+        + '<p class="help">' + ((bookEdit.pages && bookEdit.pages.length) ? (bookEdit.pages.length + " días listos · " + esc(bookEdit.title || "")) : "Aún no hay lecturas.") + "</p>"
         + pageRows;
-    } else if (ui.adminTab === "audios") {
-      body = '<article class="card"><p class="help">Asigna el audio de cada día en la pestaña <strong>Mes</strong> (enlace Spotify o YouTube Music). Aquí ves los próximos 14 días con audio.</p></article>';
-      for (var ai = 0; ai < 14; ai++) {
-        var ad = L.addDays(L.todayISO(), ai);
-        var asch = db.edu.schedule[ad] || {};
-        body += '<article class="card edu-admin-row"><strong>' + esc(eduShortDate(ad)) + "</strong>"
-          + '<p class="help">' + (asch.audioUrl ? esc(asch.audioLabel || "Audio") + " · " + esc(asch.audioUrl) : "Sin audio") + "</p>"
-          + '<button type="button" class="text-link" data-act="admin-day" data-day="' + esc(ad) + '">Editar día</button></article>';
-      }
     } else if (ui.adminTab === "eventos") {
       var editEv = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
+      var showForm = !!(editEv || ui.adminEventForm);
       var evForm = ui.adminEventDraft || editEv || {};
       var imgPreviews = Array.isArray(ui.adminEventImages) ? ui.adminEventImages : eduEventImages(editEv);
       var typeOpts = eduEventTypes().map(function (tp) {
@@ -5070,68 +5214,61 @@
           + '<button type="button" class="text-link" data-act="admin-event-del" data-id="' + esc(ev.id) + '">Quitar</button>'
           + "</div></article>";
       }).join("") || '<p class="help">Aún no hay eventos. Carga el primero.</p>';
-      body = '<article class="card"><h3>' + (editEv ? "Editar evento" : "Nuevo evento") + "</h3>"
-        + '<label class="field"><span>Tipo</span><select class="input" id="ae-type">' + typeOpts + "</select></label>"
-        + '<label class="field"><span>Título</span><input class="input" id="ae-title" value="' + esc(evForm.title || "") + '" placeholder="Ej. Junta de líderes"></label>'
-        + '<label class="field"><span>Fecha</span><input class="input" id="ae-date" type="date" value="' + esc(evForm.date || "") + '"></label>'
-        + '<label class="field"><span>Lugar</span><input class="input" id="ae-place" value="' + esc(evForm.place || "") + '" placeholder="Salón, ciudad o dirección"></label>'
-        + '<label class="field"><span>Enlace Zoom</span><input class="input" id="ae-zoom" value="' + esc(evForm.zoomUrl || "") + '" placeholder="https://zoom.us/..."></label>'
-        + '<label class="field"><span>Código de acceso Zoom</span><input class="input" id="ae-zoom-code" value="' + esc(evForm.zoomCode || "") + '" placeholder="123456"></label>'
-        + '<label class="field"><span>Otro enlace (opcional)</span><input class="input" id="ae-other" value="' + esc(evForm.otherUrl || "") + '" placeholder="https://"></label>'
-        + '<label class="field"><span>Nota</span><textarea class="input" id="ae-note" rows="2" placeholder="Indicaciones para asistir">' + esc(evForm.note || "") + "</textarea></label>"
-        + '<div class="edu-admin-event-photo">'
-        + (imgPreviews.length
-          ? imgPreviews.map(function (src, i) {
-              return '<div class="edu-admin-event-shot"><img src="' + esc(src) + '" alt="Flyer ' + (i + 1) + '">'
-                + '<button type="button" class="text-link" data-act="admin-event-photo-del" data-i="' + i + '">Quitar esta imagen</button></div>';
-            }).join("")
-          : '<p class="help">Sin imágenes todavía. Puedes cargar una o varias.</p>')
-        + (imgPreviews.length < 5
-          ? '<label class="btn ghost">Cargar imagen o imágenes<input type="file" accept="image/*" multiple data-event-photo="pick" hidden></label>'
-          : '<p class="help">Máximo 5 imágenes por evento.</p>')
-        + "</div>"
-        + '<button type="button" class="btn primary" data-act="admin-event-save">' + (editEv ? "Guardar cambios" : "Publicar evento") + "</button>"
-        + (editEv ? '<button type="button" class="btn ghost" data-act="admin-event-cancel">Cancelar edición</button>' : "")
-        + "</article>"
+      var eventForm = showForm
+        ? ('<article class="card"><h3>' + (editEv ? "Editar evento" : "Nuevo evento") + "</h3>"
+          + '<label class="field"><span>Tipo</span><select class="input" id="ae-type">' + typeOpts + "</select></label>"
+          + '<label class="field"><span>Título</span><input class="input" id="ae-title" value="' + esc(evForm.title || "") + '" placeholder="Ej. Junta de líderes"></label>'
+          + '<label class="field"><span>Fecha</span><input class="input" id="ae-date" type="date" value="' + esc(evForm.date || "") + '"></label>'
+          + '<label class="field"><span>Lugar</span><input class="input" id="ae-place" value="' + esc(evForm.place || "") + '" placeholder="Salón, ciudad o dirección"></label>'
+          + '<label class="field"><span>Enlace Zoom</span><input class="input" id="ae-zoom" value="' + esc(evForm.zoomUrl || "") + '" placeholder="https://zoom.us/..."></label>'
+          + '<label class="field"><span>Código de acceso Zoom</span><input class="input" id="ae-zoom-code" value="' + esc(evForm.zoomCode || "") + '" placeholder="123456"></label>'
+          + '<label class="field"><span>Otro enlace (opcional)</span><input class="input" id="ae-other" value="' + esc(evForm.otherUrl || "") + '" placeholder="https://"></label>'
+          + '<label class="field"><span>Nota</span><textarea class="input" id="ae-note" rows="2" placeholder="Indicaciones para asistir">' + esc(evForm.note || "") + "</textarea></label>"
+          + '<div class="edu-admin-event-photo">'
+          + (imgPreviews.length
+            ? imgPreviews.map(function (src, i) {
+                return '<div class="edu-admin-event-shot"><img src="' + esc(src) + '" alt="Flyer ' + (i + 1) + '">'
+                  + '<button type="button" class="text-link" data-act="admin-event-photo-del" data-i="' + i + '">Quitar esta imagen</button></div>';
+              }).join("")
+            : '<p class="help">Sin imágenes todavía. Puedes cargar una o varias.</p>')
+          + (imgPreviews.length < 5
+            ? '<label class="btn ghost">Cargar imagen o imágenes<input type="file" accept="image/*" multiple data-event-photo="pick" hidden></label>'
+            : '<p class="help">Máximo 5 imágenes por evento.</p>')
+          + "</div>"
+          + '<button type="button" class="btn primary" data-act="admin-event-save">' + (editEv ? "Guardar cambios" : "Publicar evento") + "</button>"
+          + '<button type="button" class="btn ghost" data-act="admin-event-cancel">Cancelar</button>'
+          + "</article>")
+        : '<button type="button" class="btn primary admin-new-event" data-act="admin-event-new">+ Nuevo evento</button>';
+      body = backBar + eventForm
         + '<h3 class="shop-label">Eventos (' + (db.edu.events || []).length + ")</h3>" + eventRows;
     } else {
-      // mes + editor de día
-      var day = ui.adminDay || L.addDays(L.todayISO(), 1);
+      var day = ui.adminDay || L.todayISO();
       ui.adminDay = day;
-      var sch = db.edu.schedule[day] || {};
-      var preview = eduDayPlan(day);
-      var list = "";
-      for (var mi = 0; mi < 31; mi++) {
-        var md = L.addDays(L.todayISO(), mi);
-        var msch = db.edu.schedule[md] || {};
-        var mark = (msch.theme || msch.audioUrl || msch.pageIndex != null || msch.quoteIndex != null) ? " · prog." : "";
-        list += '<button type="button" class="chip' + (md === day ? " on" : "") + '" data-act="admin-day" data-day="' + esc(md) + '">' + esc(String(md).slice(5)) + mark + "</button>";
+      if (!ui.adminMonth) ui.adminMonth = day.slice(0, 7);
+      var bookNow = db.edu.book || {};
+      var nextBook = db.edu.nextBook;
+      var dayNow = 1;
+      if (bookNow.startDate) {
+        var elapsed = L.daysBetween(bookNow.startDate, L.todayISO());
+        if (elapsed != null && elapsed >= 0) dayNow = Math.min((bookNow.pages || []).length || 1, elapsed + 1);
       }
-      var pool = eduQuotePool();
-      var qOpts = pool.map(function (q, i) {
-        return '<option value="' + i + '"' + (Number(sch.quoteIndex) === i || (sch.quoteIndex == null && preview.quoteIndex === i) ? " selected" : "") + ">" + esc((q.author || "Autor") + ": " + String(q.line || "").slice(0, 48)) + "</option>";
-      }).join("");
-      var pOpts = '<option value="">Automática según fecha de inicio</option>';
-      (db.edu.book.pages || []).forEach(function (p, i) {
-        pOpts += '<option value="' + i + '"' + (Number(sch.pageIndex) === i ? " selected" : "") + ">Pág. " + (i + 1) + "</option>";
-      });
-      body = '<div class="choices cash-pick" style="flex-wrap:wrap;margin-bottom:12px">' + list + "</div>"
-        + '<article class="card"><h3>Programar ' + esc(eduShortDate(day)) + "</h3>"
-        + '<label class="field"><span>Tema del día</span><input class="input" id="ad-theme" value="' + esc(sch.theme || "") + '" placeholder="Ej. Cuando todo cambia"></label>'
-        + '<label class="field"><span>Cita</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
-        + '<label class="field"><span>Página del libro</span><select class="input" id="ad-page">' + pOpts + "</select></label>"
-        + '<label class="field"><span>Audio (Spotify / YouTube Music)</span><input class="input" id="ad-audio" value="' + esc(sch.audioUrl || "") + '" placeholder="https://"></label>'
-        + '<label class="field"><span>Etiqueta del audio</span><input class="input" id="ad-audio-label" value="' + esc(sch.audioLabel || "") + '" placeholder="Audio del día"></label>'
-        + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar día</button>'
-        + '<button type="button" class="btn ghost" data-act="admin-day-clear">Quitar programación</button></article>'
-        + '<article class="card"><h3>Vista previa (como lo ve el usuario)</h3>'
-        + '<p class="edu-date">' + esc(eduShortDate(day)) + "</p>"
-        + '<h2 class="day-title" style="font-size:1.3rem">' + esc(preview.theme) + "</h2>"
-        + '<p class="help"><strong>Cita:</strong> ' + esc(preview.quote.line || "") + "</p>"
-        + '<p class="help"><strong>Lectura:</strong> ' + esc(preview.pageLabel) + "</p>"
-        + '<p class="help"><strong>Audio:</strong> ' + esc(preview.audioUrl || "—") + "</p></article>";
+      body = backBar
+        + '<article class="admin-book-now">'
+        + '<p class="help">Leyendo ahora</p>'
+        + "<h3>" + esc(bookNow.title || "Sin libro") + "</h3>"
+        + '<p class="help">' + esc(bookNow.author || "") + ((bookNow.pages || []).length ? " · día " + dayNow + " de " + bookNow.pages.length : "") + "</p>"
+        + (nextBook && nextBook.title
+          ? '<p class="help">Próximo: <strong>' + esc(nextBook.title) + "</strong>" + (nextBook.startDate ? " · desde " + esc(eduShortDate(nextBook.startDate)) : "") + "</p>"
+          : "")
+        + '<div class="admin-book-acts">'
+        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="libro">Libro</button>'
+        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="proximo">Próximo libro</button>'
+        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="frases">Frases</button>'
+        + "</div></article>"
+        + adminCalHtml()
+        + adminDayDetailHtml(day);
     }
-    return '<section class="screen flat edu-admin">' + tabs + body + "</section>";
+    return '<section class="screen flat edu-admin">' + body + "</section>";
   }
 
   function marketWhen() {
@@ -7223,12 +7360,51 @@
     }
     if (act === "admin-tab") {
       if (!isAdmin()) return;
-      ui.adminTab = t.dataset.to || "mes";
+      var toTab = t.dataset.to || "home";
+      if (toTab === "edu" && ui.adminTab === "edu") ui.adminEduPane = "";
+      ui.adminTab = toTab;
+      if (toTab === "edu") {
+        if (!ui.adminDay) ui.adminDay = L.todayISO();
+        if (!ui.adminMonth) ui.adminMonth = ui.adminDay.slice(0, 7);
+      }
+      if (ui.adminTab !== "edu") ui.adminEduPane = "";
       if (ui.adminTab !== "eventos") {
         ui.adminEventId = "";
         ui.adminEventImages = [];
         ui.adminEventDraft = null;
+        ui.adminEventForm = false;
       }
+      render();
+      return;
+    }
+    if (act === "admin-edu-pane") {
+      if (!isAdmin()) return;
+      ui.adminTab = "edu";
+      ui.adminEduPane = t.dataset.to || "";
+      ui.adminPageEdit = -1;
+      render();
+      return;
+    }
+    if (act === "admin-month") {
+      if (!isAdmin()) return;
+      shiftAdminMonth(Number(t.dataset.dir) || 0);
+      render();
+      return;
+    }
+    if (act === "admin-day-edit") {
+      if (!isAdmin()) return;
+      var whichDay = t.dataset.which || "";
+      ui.adminDayEdit = ui.adminDayEdit === whichDay ? "" : whichDay;
+      render();
+      return;
+    }
+    if (act === "admin-event-new") {
+      if (!isAdmin()) return;
+      ui.adminTab = "eventos";
+      ui.adminEventForm = true;
+      ui.adminEventId = "";
+      ui.adminEventImages = [];
+      ui.adminEventDraft = null;
       render();
       return;
     }
@@ -7258,6 +7434,7 @@
       ui.adminEventId = "";
       ui.adminEventImages = [];
       ui.adminEventDraft = null;
+      ui.adminEventForm = false;
       render();
       return;
     }
@@ -7332,6 +7509,7 @@
       ui.adminEventId = "";
       ui.adminEventImages = [];
       ui.adminEventDraft = null;
+      ui.adminEventForm = false;
       persist();
       toast(existing ? "Evento actualizado." : "Evento publicado.");
       render();
@@ -7339,8 +7517,11 @@
     }
     if (act === "admin-day") {
       if (!isAdmin()) return;
-      ui.adminTab = "mes";
+      ui.adminTab = "edu";
+      ui.adminEduPane = "";
       ui.adminDay = t.dataset.day || L.todayISO();
+      ui.adminMonth = ui.adminDay.slice(0, 7);
+      ui.adminDayEdit = "";
       render();
       return;
     }
@@ -7354,15 +7535,17 @@
       var audioEl = document.getElementById("ad-audio");
       var audioLabEl = document.getElementById("ad-audio-label");
       var entry = db.edu.schedule[daySave] || {};
-      entry.theme = themeEl ? String(themeEl.value || "").trim() : "";
-      entry.quoteIndex = quoteEl ? Number(quoteEl.value) : 0;
-      entry.pageIndex = pageEl && pageEl.value !== "" ? Number(pageEl.value) : null;
-      entry.audioUrl = audioEl ? String(audioEl.value || "").trim() : "";
-      entry.audioLabel = audioLabEl ? String(audioLabEl.value || "").trim() : "";
+      if (themeEl) entry.theme = String(themeEl.value || "").trim();
+      if (quoteEl) entry.quoteIndex = Number(quoteEl.value);
+      if (pageEl) entry.pageIndex = pageEl.value !== "" ? Number(pageEl.value) : null;
+      if (audioEl) entry.audioUrl = String(audioEl.value || "").trim();
+      if (audioLabEl) entry.audioLabel = String(audioLabEl.value || "").trim();
       if (!entry.theme) delete entry.theme;
       if (entry.pageIndex == null || !Number.isFinite(entry.pageIndex)) delete entry.pageIndex;
+      if (!entry.audioUrl) delete entry.audioUrl;
       db.edu.schedule[daySave] = entry;
       persist();
+      ui.adminDayEdit = "";
       toast("Día programado.");
       render();
       return;
@@ -7435,7 +7618,7 @@
       if (!isAdmin()) return;
       ensureEdu();
       var paste = ((document.getElementById("ab-paste") || {}).value || "").trim();
-      if (!paste) { toast("Pega el texto primero."); return; }
+      if (!paste) { toast("Pega o escribe el texto primero."); return; }
       var daysN = parseMoney((document.getElementById("ab-days") || {}).value) || 30;
       var pagesPaste = splitEduTextToPages(paste, daysN);
       if (!pagesPaste.length) { toast("No pude partir el texto."); return; }
@@ -7445,8 +7628,46 @@
       db.edu.book.pages = pagesPaste;
       db.edu.book.id = L.uid("book");
       db.edu.book.guidedVersion = db.edu.book.guidedVersion || 1;
+      ui.adminBookPaste = "";
       persist();
       toast(pagesPaste.length + " días de lectura listos.");
+      render();
+      return;
+    }
+    if (act === "admin-next-book") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var nextTitle = ((document.getElementById("nb-title") || {}).value || "").trim();
+      var nextAuthor = ((document.getElementById("nb-author") || {}).value || "").trim();
+      var nextStart = ((document.getElementById("nb-start") || {}).value || "").trim() || L.todayISO();
+      var nextPaste = ((document.getElementById("nb-paste") || {}).value || "").trim();
+      if (!nextTitle) { toast("Escribe el nombre del próximo libro."); return; }
+      if (!nextPaste) { toast("Pega o escribe el texto del próximo libro."); return; }
+      var nextDays = parseMoney((document.getElementById("nb-days") || {}).value) || 30;
+      var nextPages = splitEduTextToPages(nextPaste, nextDays);
+      if (!nextPages.length) { toast("No pude partir el texto."); return; }
+      db.edu.nextBook = {
+        id: L.uid("book"),
+        title: nextTitle,
+        author: nextAuthor,
+        startDate: nextStart,
+        pages: nextPages,
+        guidedVersion: 1,
+      };
+      db.edu.nextBookName = nextTitle;
+      ui.adminNextPaste = "";
+      persist();
+      toast("Próximo libro programado: " + nextPages.length + " lecturas.");
+      render();
+      return;
+    }
+    if (act === "admin-next-clear") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      db.edu.nextBook = null;
+      db.edu.nextBookName = "";
+      persist();
+      toast("Próximo libro quitado.");
       render();
       return;
     }
@@ -7524,7 +7745,30 @@
       if (finder) finder.focus();
       return;
     }
-    if (act === "back") { back(); return; }
+    if (act === "back") {
+      if (route().name === "admin" && ui.adminTab && ui.adminTab !== "home") {
+        if (ui.adminTab === "edu" && ui.adminEduPane) {
+          ui.adminEduPane = "";
+          ui.adminDayEdit = "";
+          render();
+          return;
+        }
+        if (ui.adminTab === "eventos" && (ui.adminEventForm || ui.adminEventId)) {
+          ui.adminEventForm = false;
+          ui.adminEventId = "";
+          ui.adminEventImages = [];
+          ui.adminEventDraft = null;
+          render();
+          return;
+        }
+        ui.adminTab = "home";
+        ui.adminEduPane = "";
+        render();
+        return;
+      }
+      back();
+      return;
+    }
     if (act === "form") {
       var preset = {};
       if (t.dataset.product) preset.product = t.dataset.product;
@@ -8577,6 +8821,37 @@
       }).catch(function () {
         toast("No pude leer esa foto. Prueba con otra imagen.");
       });
+      return;
+    }
+    if (e.target.dataset.bookFile && e.target.files && e.target.files[0]) {
+      var bookFile = e.target.files[0];
+      var bookTarget = e.target.dataset.bookFile;
+      e.target.value = "";
+      var bookReader = new FileReader();
+      bookReader.onload = function () {
+        var txt = String(bookReader.result || "");
+        if (bookTarget === "proximo") ui.adminNextPaste = txt;
+        else ui.adminBookPaste = txt;
+        var titleEl = document.getElementById(bookTarget === "proximo" ? "nb-title" : "ab-title");
+        var authorEl = document.getElementById(bookTarget === "proximo" ? "nb-author" : "ab-author");
+        var startEl = document.getElementById(bookTarget === "proximo" ? "nb-start" : "ab-start");
+        if (bookTarget === "proximo") {
+          db.edu.nextBook = db.edu.nextBook || {};
+          if (titleEl) db.edu.nextBook.title = titleEl.value;
+          if (authorEl) db.edu.nextBook.author = authorEl.value;
+          if (startEl) db.edu.nextBook.startDate = startEl.value;
+        } else if (db.edu && db.edu.book) {
+          if (titleEl) db.edu.book.title = titleEl.value;
+          if (authorEl) db.edu.book.author = authorEl.value;
+          if (startEl) db.edu.book.startDate = startEl.value;
+        }
+        ui.adminTab = "edu";
+        ui.adminEduPane = bookTarget === "proximo" ? "proximo" : "libro";
+        toast("Texto cargado. Genera las lecturas diarias.");
+        render();
+      };
+      bookReader.onerror = function () { toast("No pude leer ese archivo."); };
+      bookReader.readAsText(bookFile);
       return;
     }
     if (e.target.dataset.eventPhoto === "pick" && e.target.files && e.target.files.length) {
