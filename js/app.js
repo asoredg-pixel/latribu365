@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1, adminEventId: "", adminEventImage: "" };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "mes", adminDay: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null };
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -119,6 +119,12 @@
     if (!Array.isArray(db.edu.quotes)) db.edu.quotes = [];
     db.edu.schedule = db.edu.schedule || {};
     if (!Array.isArray(db.edu.events)) db.edu.events = [];
+    (db.edu.events || []).forEach(function (e) {
+      if (!e) return;
+      if (!Array.isArray(e.images) || !e.images.length) e.images = e.image ? [e.image] : [];
+      e.images = e.images.filter(function (src) { return src && String(src).indexOf("data:image") === 0; });
+      e.image = e.images[0] || "";
+    });
     if (!db.edu.book || typeof db.edu.book !== "object") {
       db.edu.book = { id: "", title: "", author: "", pages: [], startDate: L.todayISO() };
     }
@@ -153,6 +159,48 @@
   function eduEventById(id) {
     ensureEdu();
     return (db.edu.events || []).filter(function (e) { return e.id === id; })[0] || null;
+  }
+  function eduEventImages(ev) {
+    if (!ev) return [];
+    if (Array.isArray(ev.images) && ev.images.length) return ev.images.filter(Boolean);
+    return ev.image ? [ev.image] : [];
+  }
+  function eduEventInviteText(ev) {
+    if (!ev) return "";
+    var lines = [];
+    lines.push((ev.type || "Evento") + ": " + (ev.title || "Reunión"));
+    lines.push(eduShortDate(ev.date || "") + (ev.place ? " · " + ev.place : ""));
+    if (ev.note) lines.push(ev.note);
+    var zoom = safeUrl(ev.zoomUrl);
+    if (zoom) {
+      lines.push("Zoom: " + zoom);
+      if (ev.zoomCode) lines.push("Código: " + ev.zoomCode);
+    }
+    var other = safeUrl(ev.otherUrl);
+    if (other) lines.push("Enlace: " + other);
+    lines.push("¡Te invito a participar!");
+    return lines.join("\n");
+  }
+  function pullAdminEventDraft() {
+    if (!document.getElementById("ae-title")) return;
+    ui.adminEventDraft = {
+      type: ((document.getElementById("ae-type") || {}).value || "").trim(),
+      title: ((document.getElementById("ae-title") || {}).value || "").trim(),
+      date: ((document.getElementById("ae-date") || {}).value || "").trim(),
+      place: ((document.getElementById("ae-place") || {}).value || "").trim(),
+      zoomUrl: ((document.getElementById("ae-zoom") || {}).value || "").trim(),
+      zoomCode: ((document.getElementById("ae-zoom-code") || {}).value || "").trim(),
+      otherUrl: ((document.getElementById("ae-other") || {}).value || "").trim(),
+      note: ((document.getElementById("ae-note") || {}).value || "").trim(),
+    };
+  }
+  function dataUrlToBlob(dataUrl) {
+    var m = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) return null;
+    var bin = atob(m[2]);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: m[1] || "image/jpeg" });
   }
 
   function seedEduBookIfNeeded(force) {
@@ -4463,8 +4511,9 @@
     var todayIso = L.todayISO();
     var eventPals = events.map(function (ev) {
       var past = String(ev.date || "") < todayIso;
-      var thumb = ev.image
-        ? '<img class="edu-event-thumb" src="' + esc(ev.image) + '" alt="">'
+      var thumbs = eduEventImages(ev);
+      var thumb = thumbs[0]
+        ? '<img class="edu-event-thumb" src="' + esc(thumbs[0]) + '" alt="">'
         : '<span class="edu-event-thumb empty">' + icon("calendar") + "</span>";
       return '<button type="button" class="edu-event-pal' + (past ? " past" : "") + '" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
         + thumb
@@ -4647,9 +4696,12 @@
     if (!ev) return "";
     var zoomOk = safeUrl(ev.zoomUrl);
     var otherOk = safeUrl(ev.otherUrl);
-    var img = ev.image
-      ? '<img class="edu-event-hero" src="' + esc(ev.image) + '" alt="' + esc(ev.title || "Evento") + '">'
-      : '<div class="edu-event-hero empty">' + icon("calendar") + "</div>";
+    var imgs = eduEventImages(ev);
+    var gallery = imgs.length
+      ? '<div class="edu-event-gallery">' + imgs.map(function (src, i) {
+          return '<img class="edu-event-hero" src="' + esc(src) + '" alt="' + esc((ev.title || "Evento") + " " + (i + 1)) + '">';
+        }).join("") + "</div>"
+      : "";
     var links = "";
     if (zoomOk) {
       links += '<a class="btn primary edu-event-link" href="' + esc(zoomOk) + '" target="_blank" rel="noopener">Entrar por Zoom</a>';
@@ -4661,16 +4713,18 @@
     if (otherOk) {
       links += '<a class="btn ghost edu-event-link" href="' + esc(otherOk) + '" target="_blank" rel="noopener">Otro enlace de ingreso</a>';
     }
-    if (!links) links = '<p class="help">Sin enlaces de ingreso. Asiste de forma presencial en el lugar indicado.</p>';
     return '<div class="edu-audio-modal edu-event-modal" role="dialog" aria-label="Evento">'
       + '<div class="edu-audio-card edu-event-card">'
-      + '<div class="row-between"><strong>' + esc(ev.type || "Evento") + "</strong>"
-      + '<button type="button" class="icon-btn" data-act="edu-event-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + img
+      + '<div class="row-between edu-event-head"><strong>' + esc(ev.type || "Evento") + "</strong>"
+      + '<div class="edu-event-tools">'
+      + '<button type="button" class="icon-btn" data-act="edu-event-share" aria-label="Compartir invitación">' + icon("share") + "</button>"
+      + '<button type="button" class="icon-btn" data-act="edu-event-close" aria-label="Cerrar">' + icon("x") + "</button>"
+      + "</div></div>"
+      + gallery
       + '<h3 class="edu-event-title">' + esc(ev.title || "Evento") + "</h3>"
       + '<p class="edu-event-meta">' + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</p>"
       + (ev.note ? '<p class="help">' + esc(ev.note) + "</p>" : "")
-      + '<div class="edu-event-links">' + links + "</div>"
+      + (links ? '<div class="edu-event-links">' + links + "</div>" : "")
       + "</div></div>";
   }
 
@@ -5001,9 +5055,10 @@
       }
     } else if (ui.adminTab === "eventos") {
       var editEv = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
-      var imgPreview = ui.adminEventImage || (editEv && editEv.image) || "";
+      var evForm = ui.adminEventDraft || editEv || {};
+      var imgPreviews = Array.isArray(ui.adminEventImages) ? ui.adminEventImages : eduEventImages(editEv);
       var typeOpts = eduEventTypes().map(function (tp) {
-        var sel = editEv && editEv.type === tp ? " selected" : "";
+        var sel = evForm.type === tp ? " selected" : "";
         return '<option value="' + esc(tp) + '"' + sel + ">" + esc(tp) + "</option>";
       }).join("");
       var eventRows = eduEventsSorted().map(function (ev) {
@@ -5017,17 +5072,23 @@
       }).join("") || '<p class="help">Aún no hay eventos. Carga el primero.</p>';
       body = '<article class="card"><h3>' + (editEv ? "Editar evento" : "Nuevo evento") + "</h3>"
         + '<label class="field"><span>Tipo</span><select class="input" id="ae-type">' + typeOpts + "</select></label>"
-        + '<label class="field"><span>Título</span><input class="input" id="ae-title" value="' + esc(editEv ? (editEv.title || "") : "") + '" placeholder="Ej. Junta de líderes"></label>'
-        + '<label class="field"><span>Fecha</span><input class="input" id="ae-date" type="date" value="' + esc(editEv ? (editEv.date || "") : "") + '"></label>'
-        + '<label class="field"><span>Lugar</span><input class="input" id="ae-place" value="' + esc(editEv ? (editEv.place || "") : "") + '" placeholder="Salón, ciudad o dirección"></label>'
-        + '<label class="field"><span>Enlace Zoom</span><input class="input" id="ae-zoom" value="' + esc(editEv ? (editEv.zoomUrl || "") : "") + '" placeholder="https://zoom.us/..."></label>'
-        + '<label class="field"><span>Código de acceso Zoom</span><input class="input" id="ae-zoom-code" value="' + esc(editEv ? (editEv.zoomCode || "") : "") + '" placeholder="123456"></label>'
-        + '<label class="field"><span>Otro enlace (opcional)</span><input class="input" id="ae-other" value="' + esc(editEv ? (editEv.otherUrl || "") : "") + '" placeholder="https://"></label>'
-        + '<label class="field"><span>Nota</span><textarea class="input" id="ae-note" rows="2" placeholder="Indicaciones para asistir">' + esc(editEv ? (editEv.note || "") : "") + "</textarea></label>"
+        + '<label class="field"><span>Título</span><input class="input" id="ae-title" value="' + esc(evForm.title || "") + '" placeholder="Ej. Junta de líderes"></label>'
+        + '<label class="field"><span>Fecha</span><input class="input" id="ae-date" type="date" value="' + esc(evForm.date || "") + '"></label>'
+        + '<label class="field"><span>Lugar</span><input class="input" id="ae-place" value="' + esc(evForm.place || "") + '" placeholder="Salón, ciudad o dirección"></label>'
+        + '<label class="field"><span>Enlace Zoom</span><input class="input" id="ae-zoom" value="' + esc(evForm.zoomUrl || "") + '" placeholder="https://zoom.us/..."></label>'
+        + '<label class="field"><span>Código de acceso Zoom</span><input class="input" id="ae-zoom-code" value="' + esc(evForm.zoomCode || "") + '" placeholder="123456"></label>'
+        + '<label class="field"><span>Otro enlace (opcional)</span><input class="input" id="ae-other" value="' + esc(evForm.otherUrl || "") + '" placeholder="https://"></label>'
+        + '<label class="field"><span>Nota</span><textarea class="input" id="ae-note" rows="2" placeholder="Indicaciones para asistir">' + esc(evForm.note || "") + "</textarea></label>"
         + '<div class="edu-admin-event-photo">'
-        + (imgPreview ? '<img src="' + esc(imgPreview) + '" alt="Flyer del evento">' : '<p class="help">Sin imagen todavía</p>')
-        + '<label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-event-photo="pick" hidden></label>'
-        + (imgPreview ? '<button type="button" class="text-link" data-act="admin-event-photo-clear">Quitar imagen</button>' : "")
+        + (imgPreviews.length
+          ? imgPreviews.map(function (src, i) {
+              return '<div class="edu-admin-event-shot"><img src="' + esc(src) + '" alt="Flyer ' + (i + 1) + '">'
+                + '<button type="button" class="text-link" data-act="admin-event-photo-del" data-i="' + i + '">Quitar esta imagen</button></div>';
+            }).join("")
+          : '<p class="help">Sin imágenes todavía. Puedes cargar una o varias.</p>')
+        + (imgPreviews.length < 5
+          ? '<label class="btn ghost">Cargar imagen o imágenes<input type="file" accept="image/*" multiple data-event-photo="pick" hidden></label>'
+          : '<p class="help">Máximo 5 imágenes por evento.</p>')
         + "</div>"
         + '<button type="button" class="btn primary" data-act="admin-event-save">' + (editEv ? "Guardar cambios" : "Publicar evento") + "</button>"
         + (editEv ? '<button type="button" class="btn ghost" data-act="admin-event-cancel">Cancelar edición</button>' : "")
@@ -7128,12 +7189,45 @@
       }
       return;
     }
+    if (act === "edu-event-share") {
+      var shareEv = eduEventById(ui.eduEventId);
+      if (!shareEv) { toast("Ese evento ya no está."); return; }
+      var invite = eduEventInviteText(shareEv);
+      var shareImgs = eduEventImages(shareEv);
+      var files = [];
+      shareImgs.forEach(function (src, i) {
+        var blob = dataUrlToBlob(src);
+        if (!blob) return;
+        try {
+          files.push(new File([blob], "invitacion-" + (i + 1) + ".jpg", { type: blob.type || "image/jpeg" }));
+        } catch (eFile) {}
+      });
+      if (files.length && navigator.share && navigator.canShare && navigator.canShare({ files: files })) {
+        navigator.share({ title: shareEv.title || "Invitación", text: invite, files: files }).catch(function () {});
+        return;
+      }
+      if (files[0] && navigator.share && navigator.canShare && navigator.canShare({ files: [files[0]] })) {
+        navigator.share({ title: shareEv.title || "Invitación", text: invite, files: [files[0]] }).catch(function () {});
+        return;
+      }
+      if (navigator.share) {
+        navigator.share({ title: shareEv.title || "Invitación", text: invite }).catch(function () {});
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(invite).then(function () { toast("Invitación copiada. Pégala para compartir."); }, function () { toast("No pude compartir."); });
+      } else {
+        toast("Copia estos datos para invitar: " + (shareEv.title || ""));
+      }
+      return;
+    }
     if (act === "admin-tab") {
       if (!isAdmin()) return;
       ui.adminTab = t.dataset.to || "mes";
       if (ui.adminTab !== "eventos") {
         ui.adminEventId = "";
-        ui.adminEventImage = "";
+        ui.adminEventImages = [];
+        ui.adminEventDraft = null;
       }
       render();
       return;
@@ -7145,20 +7239,34 @@
       if (!found) { toast("Evento no encontrado."); return; }
       ui.adminTab = "eventos";
       ui.adminEventId = editId;
-      ui.adminEventImage = found.image || "";
+      ui.adminEventImages = eduEventImages(found).slice();
+      ui.adminEventDraft = {
+        type: found.type || "",
+        title: found.title || "",
+        date: found.date || "",
+        place: found.place || "",
+        zoomUrl: found.zoomUrl || "",
+        zoomCode: found.zoomCode || "",
+        otherUrl: found.otherUrl || "",
+        note: found.note || "",
+      };
       render();
       return;
     }
     if (act === "admin-event-cancel") {
       if (!isAdmin()) return;
       ui.adminEventId = "";
-      ui.adminEventImage = "";
+      ui.adminEventImages = [];
+      ui.adminEventDraft = null;
       render();
       return;
     }
-    if (act === "admin-event-photo-clear") {
+    if (act === "admin-event-photo-del") {
       if (!isAdmin()) return;
-      ui.adminEventImage = "";
+      pullAdminEventDraft();
+      var delImg = Number(t.dataset.i);
+      if (!Array.isArray(ui.adminEventImages)) ui.adminEventImages = [];
+      if (delImg >= 0 && delImg < ui.adminEventImages.length) ui.adminEventImages.splice(delImg, 1);
       render();
       return;
     }
@@ -7169,7 +7277,8 @@
       db.edu.events = (db.edu.events || []).filter(function (e) { return e.id !== delId; });
       if (ui.adminEventId === delId) {
         ui.adminEventId = "";
-        ui.adminEventImage = "";
+        ui.adminEventImages = [];
+        ui.adminEventDraft = null;
       }
       persist();
       toast("Evento quitado.");
@@ -7191,7 +7300,8 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(aeDate)) { toast("Elige la fecha del evento."); return; }
       if (aeZoom && !safeUrl(aeZoom)) { toast("Revisa el enlace de Zoom."); return; }
       if (aeOther && !safeUrl(aeOther)) { toast("Revisa el otro enlace."); return; }
-      var aeImage = ui.adminEventImage || "";
+      var aeImages = Array.isArray(ui.adminEventImages) ? ui.adminEventImages.slice() : [];
+      var aeImage = aeImages[0] || "";
       var existing = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
       if (existing) {
         existing.type = aeType;
@@ -7202,6 +7312,7 @@
         existing.zoomCode = aeZoomCode;
         existing.otherUrl = aeOther;
         existing.note = aeNote;
+        existing.images = aeImages;
         existing.image = aeImage;
       } else {
         db.edu.events.push({
@@ -7214,11 +7325,13 @@
           zoomCode: aeZoomCode,
           otherUrl: aeOther,
           note: aeNote,
+          images: aeImages,
           image: aeImage,
         });
       }
       ui.adminEventId = "";
-      ui.adminEventImage = "";
+      ui.adminEventImages = [];
+      ui.adminEventDraft = null;
       persist();
       toast(existing ? "Evento actualizado." : "Evento publicado.");
       render();
@@ -8466,11 +8579,18 @@
       });
       return;
     }
-    if (e.target.dataset.eventPhoto === "pick" && e.target.files && e.target.files[0]) {
-      var eventPic = e.target.files[0];
+    if (e.target.dataset.eventPhoto === "pick" && e.target.files && e.target.files.length) {
+      var eventPics = Array.prototype.slice.call(e.target.files);
       e.target.value = "";
-      squeezePhoto(eventPic, { max: 900, maxChars: 180000 }).then(function (url) {
-        ui.adminEventImage = url;
+      pullAdminEventDraft();
+      if (!Array.isArray(ui.adminEventImages)) ui.adminEventImages = [];
+      var room = Math.max(0, 5 - ui.adminEventImages.length);
+      if (!room) { toast("Máximo 5 imágenes por evento."); return; }
+      var toLoad = eventPics.slice(0, room);
+      Promise.all(toLoad.map(function (file) {
+        return squeezePhoto(file, { max: 1200, maxChars: 260000 });
+      })).then(function (urls) {
+        ui.adminEventImages = ui.adminEventImages.concat(urls);
         ui.adminTab = "eventos";
         render();
       }).catch(function () {

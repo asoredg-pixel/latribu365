@@ -3410,10 +3410,12 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .edu-admin-event-acts { display: flex; gap: 14px; margin-top: 6px; }
 .edu-admin-event-photo {
-  display: grid; gap: 8px; margin: 10px 0 14px;
+  display: grid; gap: 12px; margin: 10px 0 14px;
 }
-.edu-admin-event-photo img {
-  width: 100%; max-height: 180px; object-fit: cover;
+.edu-admin-event-shot { display: grid; gap: 6px; }
+.edu-admin-event-photo img,
+.edu-admin-event-shot img {
+  width: 100%; height: auto; max-height: none; object-fit: contain;
   border-radius: 14px; background: #e8eef0;
 }
 .lead-day .streak-note { margin-top: 10px; }
@@ -3448,15 +3450,15 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   color: var(--edu-soft); font-size: .8rem; font-weight: 500;
   line-height: 1.25;
 }
-.edu-event-modal .edu-event-card { max-height: min(92vh, 720px); overflow: auto; }
+.edu-event-modal .edu-event-card { max-height: min(94vh, 860px); overflow: auto; }
+.edu-event-head { align-items: center; }
+.edu-event-tools { display: flex; align-items: center; gap: 4px; }
+.edu-event-tools .icon-btn { width: 40px; height: 40px; }
+.edu-event-gallery { display: grid; gap: 10px; margin: 10px 0 12px; }
 .edu-event-hero {
-  width: 100%; max-height: 220px; object-fit: cover;
-  border-radius: 16px; margin: 10px 0 12px; background: #e8eef0;
+  width: 100%; height: auto; max-height: none; object-fit: contain;
+  border-radius: 16px; margin: 0; background: #e8eef0; display: block;
 }
-.edu-event-hero.empty {
-  min-height: 120px; display: grid; place-items: center; color: #1a6a78;
-}
-.edu-event-hero.empty svg { width: 36px; height: 36px; }
 .edu-event-title {
   margin: 0 0 4px;
   font-family: "Fraunces", Georgia, serif;
