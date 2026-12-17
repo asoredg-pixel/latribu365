@@ -1721,20 +1721,62 @@
     return allocateClientPayments(clientName).filter(function (r) { return r.due > 0.5; });
   }
   function statementRows(clientName) {
-    var open = openClientCharges(clientName);
-    var due = 0;
-    open.forEach(function (r) { due += r.due; });
-    var rows = open.map(function (r) {
-      return {
-        product: r.product,
-        qty: r.qty,
-        unit: r.unit,
-        total: r.due,
-        date: r.date,
-        imgSrc: r.imgSrc,
-      };
+    // En el ticket: pagos a productos sí bajan esa línea; pagos al total de la deuda
+    // se muestran como "Abono realizado" sin alterar los subtotales de cada producto.
+    var items = clientChargeItems(clientName);
+    var linkedPaid = {};
+    items.forEach(function (it) { linkedPaid[it.id] = 0; });
+    function dueAfterLinked(id, total) {
+      return Math.max(0, L.num(total) - L.num(linkedPaid[id]));
+    }
+    function applyLinked(ids, amount) {
+      var rem = Math.max(0, L.num(amount));
+      if (!(rem > 0) || !ids || !ids.length) return;
+      var target = items.filter(function (it) { return ids.indexOf(it.id) >= 0; });
+      for (var i = 0; i < target.length && rem > 0; i++) {
+        var it = target[i];
+        var room = dueAfterLinked(it.id, it.total);
+        if (!(room > 0)) continue;
+        var take = Math.min(room, rem);
+        linkedPaid[it.id] += take;
+        rem -= take;
+      }
+    }
+    var pays = (db.payments || []).filter(function (p) {
+      return clientMatch(p.client, clientName);
+    }).slice().sort(function (a, b) {
+      var d = String(a.date || "").localeCompare(String(b.date || ""));
+      if (d) return d;
+      return String(a.id || "").localeCompare(String(b.id || ""));
     });
-    return { rows: rows, sold: due, paid: 0, due: due, openOnly: true };
+    var accountPaid = 0;
+    pays.forEach(function (p) {
+      var ids = paymentSaleIds(p);
+      if (ids.length) applyLinked(ids, p.amount);
+      else accountPaid += Math.max(0, L.num(p.amount));
+    });
+    var rows = [];
+    var sold = 0;
+    items.forEach(function (it) {
+      var lineTotal = dueAfterLinked(it.id, it.total);
+      if (!(lineTotal > 0.5)) return;
+      var prod = findProduct(it.product) || {};
+      var src = "";
+      if (prod.photo && String(prod.photo).indexOf("data:image") === 0) src = prod.photo;
+      else if (prod.code) src = "img/p/" + prod.code + ".png?v=web";
+      rows.push({
+        product: it.product,
+        qty: it.qty,
+        unit: it.unit,
+        total: lineTotal,
+        date: it.date,
+        imgSrc: src,
+      });
+      sold += lineTotal;
+    });
+    var paid = Math.min(accountPaid, sold);
+    var due = Math.max(0, sold - paid);
+    return { rows: rows, sold: sold, paid: paid, due: due, openOnly: !(paid > 0.5) };
   }
   function drawStatementImage(clientName, custom) {
     var isQuote = !!(custom && custom.kind === "quote");
@@ -2040,7 +2082,7 @@
         if (!st.openOnly && L.num(st.paid) > 0) {
           footY += 42;
           g.fillStyle = mute;
-          g.fillText("Abonos", tableX + 8, footY);
+          g.fillText("Abono realizado", tableX + 8, footY);
           g.fillStyle = ink;
           var abonoTxt = "− " + money(st.paid);
           g.fillText(abonoTxt, tableX + tableW - 8 - g.measureText(abonoTxt).width, footY);
