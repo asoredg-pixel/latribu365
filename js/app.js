@@ -5647,6 +5647,20 @@
     String(id || "").split("").forEach(function (ch) { n += ch.charCodeAt(0); });
     return tones[n % tones.length];
   }
+  function bookCoverSrc(id) {
+    return "img/covers/" + encodeURIComponent(String(id || "")) + ".jpg?v=168";
+  }
+  function bookCoverHtml(b, read) {
+    b = b || {};
+    return '<span class="lib-cover" style="background:' + bookCoverTone(b.id) + '">'
+      + '<img src="' + esc(bookCoverSrc(b.id)) + '" alt="" draggable="false" loading="lazy">'
+      + (read ? '<span class="lib-check" aria-label="Leído">' + icon("check") + "</span>" : "")
+      + "</span>";
+  }
+  function bookQueueLabel(i, read) {
+    var label = i === 0 ? "Leyendo ahora" : (i === 1 ? "Siguiente" : ("Puesto " + (i + 1)));
+    return read ? label + " · leído" : label;
+  }
   function adminBookLibraryHtml() {
     var catalog = eduSeedCatalog();
     var currentId = ((db.edu.bookQueue || [])[0]) || ((db.edu.book || {}).id);
@@ -5657,11 +5671,7 @@
       var next = b.id === nextId;
       var label = now ? "Leyendo ahora" : (next ? "Siguiente" : (read ? "Leído · poner como siguiente" : "Poner como siguiente"));
       return '<button type="button" class="lib-book' + (now ? " now" : "") + (next ? " next" : "") + (read ? " read" : "") + '" data-act="admin-book-pick-next" data-id="' + esc(b.id) + '">'
-        + '<span class="lib-cover" style="background:' + bookCoverTone(b.id) + '">'
-        + '<span class="lib-cover-spine"></span>'
-        + (read ? '<span class="lib-check" aria-label="Leído">' + icon("check") + "</span>" : "")
-        + '<small>' + esc((b.author || "Autor").split(" ").slice(-1)[0]) + "</small>"
-        + "<b>" + esc(b.title) + "</b></span>"
+        + bookCoverHtml(b, read)
         + '<span class="lib-meta"><strong>' + esc(b.title) + "</strong><em>" + esc(label) + "</em></span></button>";
     }).join("");
     return '<article class="card"><h3>Biblioteca</h3>'
@@ -5670,25 +5680,16 @@
   }
   function adminBookQueueHtml() {
     var queue = db.edu.bookQueue || [];
-    var currentId = queue[0] || "";
-    var rows = queue.map(function (id, i) {
-      var b = catalogBookById(id) || { title: id, author: "" };
+    var cards = queue.map(function (id, i) {
+      var b = catalogBookById(id) || { id: id, title: id, author: "" };
       var read = bookIsRead(id);
-      var now = id === currentId;
-      return '<article class="card edu-admin-row' + (now ? " admin-book-on" : "") + (read ? " admin-book-read" : "") + '">'
-        + '<div class="row-between"><strong>' + (i + 1) + ". " + esc(b.title || "Libro") + (now ? " · leyendo" : "") + (read ? " · leído" : "") + "</strong>"
-        + (read ? '<span class="lib-check-inline" aria-label="Leído">' + icon("check") + "</span>" : "")
-        + "</div>"
-        + '<p class="help">' + esc(b.author || "") + (now ? " · este es el libro actual" : "") + "</p>"
-        + '<div class="edu-admin-event-acts">'
-        + (i > 0 ? '<button type="button" class="text-link" data-act="admin-book-move" data-i="' + i + '" data-dir="-1">Subir</button>' : "")
-        + (i < queue.length - 1 ? '<button type="button" class="text-link" data-act="admin-book-move" data-i="' + i + '" data-dir="1">Bajar</button>' : "")
-        + (!now ? '<button type="button" class="text-link" data-act="admin-book-now" data-id="' + esc(id) + '">Leer ahora</button>' : "")
-        + "</div></article>";
+      return '<article class="lib-book lib-queue-book' + (i === 0 ? " now" : "") + (i === 1 ? " next" : "") + (read ? " read" : "") + '" data-queue-id="' + esc(id) + '" data-queue-i="' + i + '" data-title="' + esc(b.title || "Libro") + '">'
+        + bookCoverHtml(b, read)
+        + '<span class="lib-meta"><strong>' + (i + 1) + ". " + esc(b.title || "Libro") + "</strong><em>" + esc(bookQueueLabel(i, read)) + "</em></span></article>";
     }).join("") || '<p class="help">Aún no hay libros en la cola.</p>';
-    return '<article class="card"><h3>Cola de lectura</h3>'
-      + '<p class="help">Organiza los libros como la lista de audios. El primero es el que se lee. Al terminar, pasa al último puesto con un chulo y sigue el siguiente.</p></article>'
-      + '<h3 class="shop-label">Orden de lectura (' + queue.length + ")</h3>" + rows;
+    return '<article class="card"><h3>Orden de lectura (' + queue.length + ")</h3>"
+      + '<p class="help">Coge un libro y arrástralo para cambiar el orden, como si movieras imágenes. En el celular, mantén el dedo un momento y luego muévelo. El primero es el que se está leyendo. Al terminar, pasa al último puesto con un chulo y sigue el siguiente.</p>'
+      + '<div class="lib-grid lib-queue" id="book-queue-grid">' + cards + "</div></article>";
   }
   function adminBookPaneHtml() {
     var book = db.edu.book || {};
@@ -7003,6 +7004,163 @@
     } else {
       stopEduWaveBars();
     }
+  }
+  var bookQueueDrag = null;
+  function refreshBookQueueCards(grid) {
+    if (!grid) return;
+    var cards = grid.querySelectorAll(".lib-queue-book");
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var read = card.classList.contains("read");
+      card.classList.toggle("now", i === 0);
+      card.classList.toggle("next", i === 1);
+      card.dataset.queueI = String(i);
+      var strong = card.querySelector(".lib-meta strong");
+      var em = card.querySelector(".lib-meta em");
+      if (strong) strong.textContent = (i + 1) + ". " + (card.getAttribute("data-title") || "Libro");
+      if (em) em.textContent = bookQueueLabel(i, read);
+    }
+  }
+  function bookQueueCardFromPoint(x, y) {
+    var ghost = bookQueueDrag && bookQueueDrag.ghost;
+    if (ghost) ghost.style.visibility = "hidden";
+    var el = document.elementFromPoint(x, y);
+    if (ghost) ghost.style.visibility = "";
+    while (el && el !== document.body) {
+      if (el.classList && el.classList.contains("lib-queue-book")) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+  function moveBookQueueGhost(x, y) {
+    if (!bookQueueDrag || !bookQueueDrag.ghost) return;
+    bookQueueDrag.ghost.style.transform = "translate(" + (x - bookQueueDrag.offsetX) + "px," + (y - bookQueueDrag.offsetY) + "px)";
+  }
+  function startBookQueueDrag(x, y) {
+    if (!bookQueueDrag || bookQueueDrag.active) return;
+    var card = bookQueueDrag.card;
+    var rect = card.getBoundingClientRect();
+    bookQueueDrag.active = true;
+    bookQueueDrag.offsetX = x - rect.left;
+    bookQueueDrag.offsetY = y - rect.top;
+    var ghost = card.cloneNode(true);
+    ghost.classList.add("lib-drag-ghost");
+    ghost.style.width = rect.width + "px";
+    ghost.style.height = rect.height + "px";
+    document.body.appendChild(ghost);
+    bookQueueDrag.ghost = ghost;
+    card.classList.add("lib-dragging");
+    document.body.classList.add("lib-dragging-books");
+    moveBookQueueGhost(x, y);
+    try { card.setPointerCapture(bookQueueDrag.pointerId); } catch (eCap) {}
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (eVib) {}
+  }
+  function stopBookQueueDragLoop() {
+    if (bookQueueDrag && bookQueueDrag.raf) {
+      cancelAnimationFrame(bookQueueDrag.raf);
+      bookQueueDrag.raf = 0;
+    }
+  }
+  function tickBookQueueDrag() {
+    if (!bookQueueDrag || !bookQueueDrag.active) return;
+    var sc = document.querySelector(".shell-scroll");
+    if (sc) {
+      var box = sc.getBoundingClientRect();
+      if (bookQueueDrag.y < box.top + 56) sc.scrollTop -= 16;
+      else if (bookQueueDrag.y > box.bottom - 72) sc.scrollTop += 16;
+    }
+    bookQueueDrag.raf = requestAnimationFrame(tickBookQueueDrag);
+  }
+  function placeBookQueueCard(x, y) {
+    if (!bookQueueDrag || !bookQueueDrag.active) return;
+    var grid = document.getElementById("book-queue-grid");
+    var over = bookQueueCardFromPoint(x, y);
+    if (!grid || !over || over === bookQueueDrag.card || !grid.contains(over)) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll(".lib-queue-book"));
+    var from = cards.indexOf(bookQueueDrag.card);
+    var to = cards.indexOf(over);
+    if (from < 0 || to < 0 || from === to) return;
+    if (from < to) grid.insertBefore(bookQueueDrag.card, over.nextSibling);
+    else grid.insertBefore(bookQueueDrag.card, over);
+    bookQueueDrag.orderChanged = true;
+    refreshBookQueueCards(grid);
+  }
+  function endBookQueueDrag(commit) {
+    if (!bookQueueDrag) return;
+    var drag = bookQueueDrag;
+    bookQueueDrag = null;
+    if (drag.timer) clearTimeout(drag.timer);
+    if (drag.raf) cancelAnimationFrame(drag.raf);
+    if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+    if (drag.card) drag.card.classList.remove("lib-dragging");
+    document.body.classList.remove("lib-dragging-books");
+    if (!commit || !drag.active || !drag.orderChanged) return;
+    var grid = document.getElementById("book-queue-grid");
+    if (!grid || !isAdmin()) return;
+    var ids = Array.prototype.map.call(grid.querySelectorAll(".lib-queue-book"), function (card) { return card.dataset.queueId; });
+    if (!ids.length) return;
+    var prev = (db.edu.bookQueue || []).slice();
+    if (ids.join("|") === prev.join("|")) return;
+    ensureEdu();
+    db.edu.bookQueue = ids;
+    applyQueueHeadAsCurrent();
+    persist();
+    if (ids[0] !== prev[0]) syncQueueCurrentBook();
+    ensureNextEduBook();
+    toast("Orden de lectura actualizado.");
+    render();
+  }
+  function onBookQueuePointerDown(e) {
+    if (!isAdmin() || (e.button != null && e.button !== 0)) return;
+    var card = e.target && e.target.closest ? e.target.closest(".lib-queue-book") : null;
+    if (!card || !document.getElementById("book-queue-grid")) return;
+    endBookQueueDrag(false);
+    bookQueueDrag = {
+      card: card,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      touch: e.pointerType === "touch",
+      active: false,
+      orderChanged: false,
+      timer: 0,
+      raf: 0,
+      ghost: null,
+      offsetX: 0,
+      offsetY: 0
+    };
+    if (bookQueueDrag.touch) {
+      bookQueueDrag.timer = setTimeout(function () {
+        if (!bookQueueDrag || bookQueueDrag.active) return;
+        startBookQueueDrag(bookQueueDrag.x, bookQueueDrag.y);
+        bookQueueDrag.raf = requestAnimationFrame(tickBookQueueDrag);
+      }, 180);
+    }
+  }
+  function onBookQueuePointerMove(e) {
+    if (!bookQueueDrag || e.pointerId !== bookQueueDrag.pointerId) return;
+    bookQueueDrag.x = e.clientX;
+    bookQueueDrag.y = e.clientY;
+    var dx = e.clientX - bookQueueDrag.startX;
+    var dy = e.clientY - bookQueueDrag.startY;
+    if (!bookQueueDrag.active) {
+      if (bookQueueDrag.touch) {
+        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) endBookQueueDrag(false);
+        return;
+      }
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      startBookQueueDrag(e.clientX, e.clientY);
+      bookQueueDrag.raf = requestAnimationFrame(tickBookQueueDrag);
+    }
+    if (e.cancelable) e.preventDefault();
+    moveBookQueueGhost(e.clientX, e.clientY);
+    placeBookQueueCard(e.clientX, e.clientY);
+  }
+  function onBookQueuePointerUp(e) {
+    if (!bookQueueDrag || (e && e.pointerId !== bookQueueDrag.pointerId)) return;
+    endBookQueueDrag(true);
   }
 
   function pullDraft() {
@@ -9435,6 +9593,16 @@
   }
 
   app.addEventListener("click", onClick);
+  app.addEventListener("pointerdown", onBookQueuePointerDown);
+  window.addEventListener("pointermove", onBookQueuePointerMove, { passive: false });
+  window.addEventListener("pointerup", onBookQueuePointerUp);
+  window.addEventListener("pointercancel", onBookQueuePointerUp);
+  document.addEventListener("touchmove", function (e) {
+    if (bookQueueDrag && bookQueueDrag.active && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  app.addEventListener("contextmenu", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".lib-queue-book")) e.preventDefault();
+  });
   app.addEventListener("toggle", function (e) {
     var el = e.target;
     if (!el || !el.matches || !el.matches("details.fold[data-fold]")) return;
