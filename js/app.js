@@ -430,14 +430,92 @@
     }
     return next();
   }
+  function cleanWikiText(raw) {
+    var t = String(raw || "");
+    t = t.replace(/\{\{[\s\S]*?\}\}/g, "");
+    t = t.replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, "$1");
+    t = t.replace(/'{2,}/g, "");
+    t = t.replace(/^=+\s*(.*?)\s*=+$/gm, "$1");
+    t = t.replace(/<[^>]+>/g, "");
+    return t.replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function pickIaId(ids) {
+    return ((ids || []).filter(function (id) {
+      id = String(id || "");
+      return id && !/^isbn_/i.test(id);
+    })[0] || "");
+  }
+  function wikiApi(lang, params) {
+    return fetch("https://" + lang + ".wikisource.org/w/api.php?" + params + "&format=json&origin=*").then(function (r) { return r.json(); });
+  }
+  function fetchWikiBook(lang, title) {
+    lang = lang || "es";
+    title = String(title || "").trim();
+    if (!title) return Promise.resolve("");
+    return wikiApi(lang, "action=parse&prop=wikitext&page=" + encodeURIComponent(title)).then(function (j) {
+      var wt = (j.parse && j.parse.wikitext && (j.parse.wikitext["*"] || j.parse.wikitext)) || "";
+      return wikiApi(lang, "action=query&list=allpages&aplimit=80&apprefix=" + encodeURIComponent(title + "/")).then(function (q) {
+        var pages = ((q.query && q.query.allpages) || []).map(function (p) { return p.title; });
+        pages.sort(function (a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" }); });
+        if (!pages.length) {
+          var cleaned = cleanWikiText(wt);
+          return cleaned.length >= 1200 ? cleaned : "";
+        }
+        var texts = [];
+        var i = 0;
+        function next() {
+          if (i >= pages.length) return texts.join("\n\n");
+          var page = pages[i++];
+          return wikiApi(lang, "action=query&prop=extracts&explaintext=1&titles=" + encodeURIComponent(page)).then(function (ex) {
+            var p = Object.keys((ex.query && ex.query.pages) || {}).map(function (k) { return ex.query.pages[k]; })[0] || {};
+            if (p.extract) texts.push(p.extract);
+            return next();
+          }).catch(function () { return next(); });
+        }
+        return Promise.resolve().then(next).then(function (all) {
+          var clean = String(all || "").trim();
+          return clean.length >= 1200 ? clean : cleanWikiText(wt);
+        });
+      });
+    }).catch(function () { return ""; });
+  }
+  function enrichAdminBookHit(hit) {
+    hit = hit || {};
+    if (hit.wikiTitle || hit.gutenbergId || hit.wikidataId) return Promise.resolve(hit);
+    var q = encodeURIComponent(hit.title || "");
+    return Promise.all([
+      fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&limit=4&language=es&format=json&origin=*&search=" + q).then(function (r) { return r.json(); }).catch(function () { return { search: [] }; }),
+      fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&limit=4&language=en&format=json&origin=*&search=" + q).then(function (r) { return r.json(); }).catch(function () { return { search: [] }; }),
+      wikiApi("es", "action=query&list=search&srlimit=4&srsearch=" + q).catch(function () { return { query: { search: [] } }; }),
+      wikiApi("en", "action=query&list=search&srlimit=4&srsearch=" + q).catch(function () { return { query: { search: [] } }; }),
+    ]).then(function (pack) {
+      var wd = ((pack[0] && pack[0].search) || []).concat((pack[1] && pack[1].search) || [])[0];
+      if (wd && wd.id) hit.wikidataId = wd.id;
+      var wsEs = (((pack[2] && pack[2].query) || {}).search || [])[0];
+      var wsEn = (((pack[3] && pack[3].query) || {}).search || [])[0];
+      if (wsEs && wsEs.title) { hit.wikiLang = "es"; hit.wikiTitle = wsEs.title; }
+      else if (wsEn && wsEn.title) { hit.wikiLang = "en"; hit.wikiTitle = wsEn.title; }
+      if (!hit.wikidataId) return hit;
+      return fetch("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|sitelinks&format=json&origin=*&ids=" + encodeURIComponent(hit.wikidataId)).then(function (r) { return r.json(); }).then(function (data) {
+        var ent = data.entities && data.entities[hit.wikidataId];
+        if (!ent) return hit;
+        var gid = (((ent.claims || {}).P2034 || [])[0] || {}).mainsnak;
+        if (gid && gid.datavalue) hit.gutenbergId = gid.datavalue.value;
+        var sl = ent.sitelinks || {};
+        if (sl.eswikisource) { hit.wikiLang = "es"; hit.wikiTitle = sl.eswikisource.title; }
+        else if (sl.enwikisource) { hit.wikiLang = "en"; hit.wikiTitle = sl.enwikisource.title; }
+        hit.free = !!(hit.gutenbergId || hit.wikiTitle || hit.ia);
+        return hit;
+      }).catch(function () { return hit; });
+    });
+  }
   function fetchAdminBookText(hit) {
     hit = hit || {};
     var jobs = [];
-    if (hit.gutenbergId && hit.free) {
-      jobs.push(fetch("https://gutendex.com/books/" + encodeURIComponent(hit.gutenbergId)).then(function (r) { return r.json(); }).catch(function () { return null; }).then(function (book) {
-        return fetchFirstText(gutenbergTextUrls(hit.gutenbergId, book && book.formats));
-      }));
+    if (hit.gutenbergId) {
+      jobs.push(fetchFirstText(gutenbergTextUrls(hit.gutenbergId, hit.formats)));
     }
+    if (hit.wikiTitle) jobs.push(fetchWikiBook(hit.wikiLang || "es", hit.wikiTitle));
     if (hit.ia) {
       jobs.push(fetchFirstText([
         "https://archive.org/download/" + hit.ia + "/" + hit.ia + "_djvu.txt",
@@ -465,38 +543,59 @@
     ui.adminBookFocus = true;
     render();
     var token = (ui.adminBookToken = (ui.adminBookToken || 0) + 1);
+    var qq = encodeURIComponent(q);
     Promise.all([
-      fetch("https://gutendex.com/books/?search=" + encodeURIComponent(q)).then(function (r) { return r.json(); }).catch(function () { return { results: [] }; }),
-      fetch("https://openlibrary.org/search.json?limit=8&q=" + encodeURIComponent(q)).then(function (r) { return r.json(); }).catch(function () { return { docs: [] }; }),
-    ]).then(function (pair) {
+      fetch("https://openlibrary.org/search.json?limit=8&q=" + qq).then(function (r) { return r.json(); }).catch(function () { return { docs: [] }; }),
+      fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&limit=5&language=es&format=json&origin=*&search=" + qq).then(function (r) { return r.json(); }).catch(function () { return { search: [] }; }),
+      fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&limit=5&language=en&format=json&origin=*&search=" + qq).then(function (r) { return r.json(); }).catch(function () { return { search: [] }; }),
+      wikiApi("es", "action=query&list=search&srlimit=5&srsearch=" + qq).catch(function () { return { query: { search: [] } }; }),
+      wikiApi("en", "action=query&list=search&srlimit=5&srsearch=" + qq).catch(function () { return { query: { search: [] } }; }),
+      fetch("https://gutendex.com/books/?search=" + qq).then(function (r) { return r.ok ? r.json() : { results: [] }; }).catch(function () { return { results: [] }; }),
+    ]).then(function (pack) {
       if (token !== ui.adminBookToken) return;
       var hits = [];
       var seen = {};
-      ((pair[0] && pair[0].results) || []).slice(0, 6).forEach(function (b) {
-        var title = b.title || "Libro";
+      function addHit(item) {
+        var title = item.title || "Libro";
         var key = title.toLowerCase();
         if (seen[key]) return;
         seen[key] = true;
-        var author = ((b.authors || [])[0] && b.authors[0].name) || "";
-        hits.push({
-          title: title,
-          author: author,
+        hits.push(item);
+      }
+      ((pack[5] && pack[5].results) || []).slice(0, 5).forEach(function (b) {
+        addHit({
+          title: b.title || "Libro",
+          author: ((b.authors || [])[0] && b.authors[0].name) || "",
           free: b.copyright === false,
-          gutenbergId: b.id || "",
+          gutenbergId: b.copyright === false ? (b.id || "") : "",
           ia: "",
         });
       });
-      ((pair[1] && pair[1].docs) || []).slice(0, 8).forEach(function (d) {
-        var title = d.title || "Libro";
-        var key = title.toLowerCase();
-        if (seen[key]) return;
-        seen[key] = true;
-        hits.push({
-          title: title,
+      (((pack[3] && pack[3].query) || {}).search || []).concat((((pack[4] && pack[4].query) || {}).search || [])).forEach(function (s, idx) {
+        if ((s.wordcount || 0) < 400 && (s.size || 0) < 2500) return;
+        addHit({
+          title: s.title || "Libro",
+          author: "",
+          free: true,
+          wikiLang: idx < ((((pack[3] && pack[3].query) || {}).search || []).length) ? "es" : "en",
+          wikiTitle: s.title,
+        });
+      });
+      ((pack[1] && pack[1].search) || []).concat((pack[2] && pack[2].search) || []).forEach(function (s) {
+        addHit({
+          title: s.label || s.title || "Libro",
+          author: s.description || "",
+          free: true,
+          wikidataId: s.id || "",
+        });
+      });
+      ((pack[0] && pack[0].docs) || []).slice(0, 8).forEach(function (d) {
+        var ia = d.ebook_access === "public" ? pickIaId(d.ia) : "";
+        addHit({
+          title: d.title || "Libro",
           author: (d.author_name && d.author_name[0]) || "",
-          free: d.ebook_access === "public",
-          gutenbergId: "",
-          ia: d.ebook_access === "public" ? ((d.ia && d.ia[0]) || "") : "",
+          free: !!(ia || d.has_fulltext),
+          ia: ia,
         });
       });
       ui.adminBookBusy = false;
@@ -518,23 +617,22 @@
     ui.adminPickedTitle = hit.title || "";
     ui.adminPickedAuthor = hit.author || "";
     ui.adminBookQuery = hit.title || ui.adminBookQuery;
-    if (!hit.gutenbergId && !(hit.free && hit.ia)) {
-      ui.adminBookNote = "Encontré «" + hit.title + "». No hay texto libre para descargar. Pégalo o carga el archivo y armo las lecturas.";
-      render();
-      return;
-    }
     ui.adminBookBusy = true;
     ui.adminBookNote = "Armando lecturas de «" + hit.title + "»…";
     render();
-    fetchAdminBookText(hit).then(function (txt) {
+    enrichAdminBookHit(hit).then(function (ready) {
+      return fetchAdminBookText(ready).then(function (txt) { return { hit: ready, txt: txt }; });
+    }).then(function (res) {
       ui.adminBookBusy = false;
+      var txt = res.txt || "";
+      var ready = res.hit || hit;
       if (!txt) {
-        ui.adminBookNote = "Encontré «" + hit.title + "», pero no pude bajar el texto. Pégalo o carga el archivo.";
+        ui.adminBookNote = "Encontré «" + (ready.title || hit.title) + "». No hay texto libre para descargar. Pégalo o carga el archivo y armo las lecturas.";
         render();
         return;
       }
       var asNext = currentEduBookActive();
-      var n = installEduReadings({ title: hit.title, author: hit.author }, txt, asNext);
+      var n = installEduReadings({ title: ready.title || hit.title, author: ready.author || hit.author }, txt, asNext);
       if (!n) {
         ui.adminBookNote = "El texto llegó vacío o muy corto. Pega el libro y armo las lecturas.";
         render();
