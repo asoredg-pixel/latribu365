@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null, adminBookQuery: "", adminBookHits: [], adminBookBusy: false, adminBookNote: "", adminBookFocus: false, adminBookCaret: 0, adminPickedTitle: "", adminPickedAuthor: "" };
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -119,6 +119,8 @@
     if (!Array.isArray(db.edu.quotes)) db.edu.quotes = [];
     db.edu.schedule = db.edu.schedule || {};
     if (!Array.isArray(db.edu.events)) db.edu.events = [];
+    if (!Array.isArray(db.edu.audios)) db.edu.audios = [];
+    if (!db.edu.audioStart) db.edu.audioStart = L.todayISO();
     (db.edu.events || []).forEach(function (e) {
       if (!e) return;
       if (!Array.isArray(e.images) || !e.images.length) e.images = e.image ? [e.image] : [];
@@ -209,11 +211,10 @@
     var book = db.edu.book;
     var empty = !book.pages.length;
     var oldGuided = book.guidedVersion !== seed.guidedVersion;
-    if (!force && !empty && !oldGuided) return;
-    if (!force && book.pages.length && book.id && book.id !== seed.id && !oldGuided) return;
+    var isSeedBook = !book.id || book.id === seed.id;
     // Si hay basura OCR muy larga sin guidedVersion, reemplazar por guía de 30 días.
     var replaceJunk = !book.guidedVersion && book.pages.length > 60;
-    if (!force && !empty && !oldGuided && !replaceJunk) return;
+    if (!force && !empty && !(isSeedBook && oldGuided) && !replaceJunk) return;
     db.edu.book = {
       id: seed.id,
       title: seed.title,
@@ -296,39 +297,260 @@
     ui.adminMonth = y + "-" + String(m).padStart(2, "0");
   }
 
-  function splitEduTextToPages(raw, dayCount) {
-    var days = Math.max(7, Math.min(Number(dayCount) || 30, 90));
+  function splitEduTextToPages(raw) {
     var text = String(raw || "").replace(/\r\n/g, "\n").trim();
     if (!text) return [];
-    var blocks = text.split(/\n\s*\n/).map(function (b) { return b.trim(); }).filter(Boolean);
+    var target = 1800;
     var pages = [];
-    if (blocks.length >= Math.max(5, Math.floor(days * 0.5))) {
-      if (blocks.length <= days) {
-        pages = blocks.map(function (b, i) { return { i: i, title: "Día " + (i + 1), text: b }; });
-      } else {
-        var per = Math.ceil(blocks.length / days);
-        for (var d = 0; d < days; d++) {
-          var slice = blocks.slice(d * per, (d + 1) * per);
-          if (!slice.length) break;
-          pages.push({ i: pages.length, title: "Día " + (pages.length + 1), text: slice.join("\n\n") });
-        }
-      }
-    } else {
-      var budget = Math.max(380, Math.ceil(text.length / days));
-      var paras = text.split(/\n+/);
-      var buf = "";
-      paras.forEach(function (p) {
-        var next = buf ? buf + "\n" + p : p;
-        if (buf && next.length > budget) {
-          pages.push({ i: pages.length, title: "Día " + (pages.length + 1), text: buf.trim() });
-          buf = p;
-        } else {
-          buf = next;
-        }
-      });
-      if (buf.trim()) pages.push({ i: pages.length, title: "Día " + (pages.length + 1), text: buf.trim() });
+    function pushPage(chunk) {
+      var clean = String(chunk || "").trim();
+      if (!clean) return;
+      pages.push({ i: pages.length, title: "Día " + (pages.length + 1), text: clean });
     }
-    return pages.slice(0, 120);
+    var blocks = text.split(/\n\s*\n/).map(function (b) { return b.trim(); }).filter(Boolean);
+    var source = blocks.length >= 3 ? blocks : text.split(/\n+/).map(function (b) { return b.trim(); }).filter(Boolean);
+    var buf = "";
+    source.forEach(function (part) {
+      if (part.length > target * 1.8) {
+        if (buf) { pushPage(buf); buf = ""; }
+        var words = part.split(/\s+/);
+        var line = "";
+        words.forEach(function (w) {
+          var next = line ? line + " " + w : w;
+          if (line && next.length > target) {
+            pushPage(line);
+            line = w;
+          } else line = next;
+        });
+        if (line) buf = line;
+        return;
+      }
+      var joined = buf ? buf + "\n\n" + part : part;
+      if (buf && joined.length > target) {
+        pushPage(buf);
+        buf = part;
+      } else buf = joined;
+    });
+    if (buf.trim()) pushPage(buf);
+    return pages.slice(0, 500);
+  }
+  function eduPlaylistAudio(iso) {
+    ensureEdu();
+    var list = db.edu.audios || [];
+    if (!list.length) return { url: "", label: "", index: -1 };
+    var start = db.edu.audioStart || L.todayISO();
+    var diff = L.daysBetween(start, iso || L.todayISO());
+    if (diff == null) diff = 0;
+    var idx = ((diff % list.length) + list.length) % list.length;
+    var item = list[idx] || {};
+    return { url: item.url || "", label: item.label || ("Audio " + (idx + 1)), index: idx };
+  }
+  function cleanGutenbergText(raw) {
+    var t = String(raw || "");
+    var start = t.search(/\*\*\*\s*START OF (THIS|THE) PROJECT GUTENBERG[\s\S]*?\*\*\*/i);
+    if (start >= 0) {
+      var nl = t.indexOf("\n", start);
+      t = nl >= 0 ? t.slice(nl + 1) : t.slice(start);
+    }
+    var end = t.search(/\*\*\*\s*END OF (THIS|THE) PROJECT GUTENBERG/i);
+    if (end >= 0) t = t.slice(0, end);
+    return t.replace(/\r\n/g, "\n").trim();
+  }
+  function currentEduBookActive() {
+    var book = (db.edu && db.edu.book) || {};
+    var pages = book.pages || [];
+    if (!pages.length || !book.startDate) return false;
+    var elapsed = L.daysBetween(book.startDate, L.todayISO());
+    return elapsed != null && elapsed >= 0 && elapsed < pages.length;
+  }
+  function nextEduBookStart() {
+    var end = eduBookEnd((db.edu && db.edu.book) || {});
+    if (end) {
+      var after = L.addDays(end, 1);
+      if (after && after >= L.todayISO()) return after;
+    }
+    return L.todayISO();
+  }
+  function installEduReadings(meta, rawText, asNext) {
+    var text = cleanGutenbergText(rawText) || String(rawText || "").trim();
+    var pages = splitEduTextToPages(text);
+    if (!pages.length) return 0;
+    var pack = {
+      id: L.uid("book"),
+      title: (meta && meta.title) || "Lectura",
+      author: (meta && meta.author) || "",
+      startDate: asNext ? nextEduBookStart() : L.todayISO(),
+      pages: pages,
+      guidedVersion: 1,
+    };
+    if (asNext) {
+      db.edu.nextBook = pack;
+      db.edu.nextBookName = pack.title;
+    } else {
+      db.edu.book = pack;
+    }
+    persist();
+    return pages.length;
+  }
+  function uniqueUrls(list) {
+    var seen = {};
+    return (list || []).filter(function (u) {
+      u = String(u || "").replace(/^http:\/\//i, "https://");
+      if (!u || seen[u]) return false;
+      seen[u] = true;
+      return true;
+    }).map(function (u) { return String(u).replace(/^http:\/\//i, "https://"); });
+  }
+  function gutenbergTextUrls(id, formats) {
+    var urls = [];
+    Object.keys(formats || {}).forEach(function (k) {
+      if (String(k).indexOf("text/plain") === 0 && formats[k]) urls.push(formats[k]);
+    });
+    if (id) {
+      urls.push("https://www.gutenberg.org/cache/epub/" + id + "/pg" + id + ".txt");
+      urls.push("https://www.gutenberg.org/files/" + id + "/" + id + "-0.txt");
+      urls.push("https://www.gutenberg.org/ebooks/" + id + ".txt.utf-8");
+    }
+    return uniqueUrls(urls);
+  }
+  function fetchFirstText(urls) {
+    var i = 0;
+    function next() {
+      if (i >= urls.length) return Promise.resolve("");
+      var url = urls[i++];
+      return fetch(url).then(function (res) {
+        if (!res.ok) return next();
+        return res.text().then(function (txt) {
+          var clean = String(txt || "");
+          if (clean.length < 1200) return next();
+          if (/<html/i.test(clean.slice(0, 200))) return next();
+          return clean;
+        });
+      }).catch(function () { return next(); });
+    }
+    return next();
+  }
+  function fetchAdminBookText(hit) {
+    hit = hit || {};
+    var jobs = [];
+    if (hit.gutenbergId && hit.free) {
+      jobs.push(fetch("https://gutendex.com/books/" + encodeURIComponent(hit.gutenbergId)).then(function (r) { return r.json(); }).catch(function () { return null; }).then(function (book) {
+        return fetchFirstText(gutenbergTextUrls(hit.gutenbergId, book && book.formats));
+      }));
+    }
+    if (hit.ia) {
+      jobs.push(fetchFirstText([
+        "https://archive.org/download/" + hit.ia + "/" + hit.ia + "_djvu.txt",
+        "https://archive.org/stream/" + hit.ia + "/" + hit.ia + "_djvu.txt",
+      ]));
+    }
+    return jobs.reduce(function (chain, job) {
+      return chain.then(function (txt) { return txt || job; });
+    }, Promise.resolve(""));
+  }
+  function searchAdminBooks(q) {
+    q = String(q || "").trim();
+    ui.adminBookQuery = q;
+    ui.adminBookHits = ui.adminBookHits || [];
+    if (q.length < 2) {
+      ui.adminBookBusy = false;
+      ui.adminBookHits = [];
+      ui.adminBookNote = "";
+      ui.adminBookFocus = true;
+      render();
+      return;
+    }
+    ui.adminBookBusy = true;
+    ui.adminBookNote = "";
+    ui.adminBookFocus = true;
+    render();
+    var token = (ui.adminBookToken = (ui.adminBookToken || 0) + 1);
+    Promise.all([
+      fetch("https://gutendex.com/books/?search=" + encodeURIComponent(q)).then(function (r) { return r.json(); }).catch(function () { return { results: [] }; }),
+      fetch("https://openlibrary.org/search.json?limit=8&q=" + encodeURIComponent(q)).then(function (r) { return r.json(); }).catch(function () { return { docs: [] }; }),
+    ]).then(function (pair) {
+      if (token !== ui.adminBookToken) return;
+      var hits = [];
+      var seen = {};
+      ((pair[0] && pair[0].results) || []).slice(0, 6).forEach(function (b) {
+        var title = b.title || "Libro";
+        var key = title.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        var author = ((b.authors || [])[0] && b.authors[0].name) || "";
+        hits.push({
+          title: title,
+          author: author,
+          free: b.copyright === false,
+          gutenbergId: b.id || "",
+          ia: "",
+        });
+      });
+      ((pair[1] && pair[1].docs) || []).slice(0, 8).forEach(function (d) {
+        var title = d.title || "Libro";
+        var key = title.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        hits.push({
+          title: title,
+          author: (d.author_name && d.author_name[0]) || "",
+          free: d.ebook_access === "public",
+          gutenbergId: "",
+          ia: d.ebook_access === "public" ? ((d.ia && d.ia[0]) || "") : "",
+        });
+      });
+      ui.adminBookBusy = false;
+      ui.adminBookHits = hits.slice(0, 10);
+      ui.adminBookNote = hits.length ? "" : "No encontré ese título. Prueba otro nombre o pega el texto.";
+      ui.adminBookFocus = true;
+      render();
+    }).catch(function () {
+      if (token !== ui.adminBookToken) return;
+      ui.adminBookBusy = false;
+      ui.adminBookNote = "No pude buscar ahora. Pega el texto o carga el archivo.";
+      ui.adminBookFocus = true;
+      render();
+    });
+  }
+  function pickAdminBook(i) {
+    var hit = (ui.adminBookHits || [])[Number(i)];
+    if (!hit) return;
+    ui.adminPickedTitle = hit.title || "";
+    ui.adminPickedAuthor = hit.author || "";
+    ui.adminBookQuery = hit.title || ui.adminBookQuery;
+    if (!hit.gutenbergId && !(hit.free && hit.ia)) {
+      ui.adminBookNote = "Encontré «" + hit.title + "». No hay texto libre para descargar. Pégalo o carga el archivo y armo las lecturas.";
+      render();
+      return;
+    }
+    ui.adminBookBusy = true;
+    ui.adminBookNote = "Armando lecturas de «" + hit.title + "»…";
+    render();
+    fetchAdminBookText(hit).then(function (txt) {
+      ui.adminBookBusy = false;
+      if (!txt) {
+        ui.adminBookNote = "Encontré «" + hit.title + "», pero no pude bajar el texto. Pégalo o carga el archivo.";
+        render();
+        return;
+      }
+      var asNext = currentEduBookActive();
+      var n = installEduReadings({ title: hit.title, author: hit.author }, txt, asNext);
+      if (!n) {
+        ui.adminBookNote = "El texto llegó vacío o muy corto. Pega el libro y armo las lecturas.";
+        render();
+        return;
+      }
+      ui.adminNextPaste = "";
+      ui.adminBookNote = asNext
+        ? ("Siguiente libro listo: " + n + " lecturas diarias, desde " + eduShortDate(nextEduBookStart()) + ".")
+        : ("Libro listo: " + n + " lecturas diarias.");
+      toast(n + " lecturas diarias armadas.");
+      render();
+    }).catch(function () {
+      ui.adminBookBusy = false;
+      ui.adminBookNote = "No pude bajar el texto. Pégalo o carga el archivo.";
+      render();
+    });
   }
 
   function eduSlidesFromText(text) {
@@ -412,8 +634,8 @@
         ? ("Lectura del día · " + (pageIndex + 1) + (pages.length ? "/" + pages.length : ""))
         : "Sin lectura del día",
       pageChapter: page && page.title ? page.title : "",
-      audioUrl: sch.audioUrl || "",
-      audioLabel: sch.audioLabel || "Audio del día",
+      audioUrl: sch.audioUrl || eduPlaylistAudio(date).url || "",
+      audioLabel: sch.audioLabel || eduPlaylistAudio(date).label || "Audio del día",
       bookTitle: book.title || "",
       bookAuthor: book.author || "",
     };
@@ -5049,32 +5271,41 @@
     var startPad = (new Date(y, m - 1, 1).getDay() + 6) % 7;
     var daysInMonth = new Date(y, m, 0).getDate();
     var prevLast = new Date(y, m - 1, 0).getDate();
-    var heads = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(function (h) {
+    var heads = ["L", "M", "X", "J", "V", "S", "D"].map(function (h) {
       return "<span>" + h + "</span>";
     }).join("");
     var cells = "";
     var i;
     for (i = 0; i < startPad; i++) {
-      cells += '<span class="admin-cal-day mute">' + (prevLast - startPad + 1 + i) + "</span>";
+      cells += '<span class="admin-cal-day mute"><b>' + (prevLast - startPad + 1 + i) + "</b></span>";
     }
     for (var d = 1; d <= daysInMonth; d++) {
       var iso = ym + "-" + String(d).padStart(2, "0");
-      var sch = db.edu.schedule[iso] || {};
       var plan = eduDayPlan(iso);
-      var marked = !!(sch.audioUrl || sch.theme || sch.quoteIndex != null || sch.pageIndex != null || plan.page);
-      var cls = "admin-cal-day" + (iso === selected ? " on" : "") + (iso === today ? " today" : "") + (marked ? " mark" : "");
-      cells += '<button type="button" class="' + cls + '" data-act="admin-day" data-day="' + iso + '"><b>' + d + "</b>" + (marked ? "<i></i>" : "") + "</button>";
+      var sch = db.edu.schedule[iso] || {};
+      var cls = "admin-cal-day"
+        + (iso === selected ? " on" : "")
+        + (iso === today ? " today" : "")
+        + (plan.page ? " has-read" : "")
+        + (plan.audioUrl ? " has-audio" : "")
+        + (sch.quoteIndex != null ? " has-quote" : "");
+      cells += '<button type="button" class="' + cls + '" data-act="admin-day" data-day="' + iso + '"><b>' + d + '</b><span class="admin-cal-dots">'
+        + (plan.page ? '<i class="read"></i>' : "")
+        + (plan.audioUrl ? '<i class="audio"></i>' : "")
+        + (sch.quoteIndex != null ? '<i class="quote"></i>' : "")
+        + "</span></button>";
     }
     var trail = (7 - ((startPad + daysInMonth) % 7)) % 7;
-    for (i = 1; i <= trail; i++) cells += '<span class="admin-cal-day mute">' + i + "</span>";
+    for (i = 1; i <= trail; i++) cells += '<span class="admin-cal-day mute"><b>' + i + "</b></span>";
     return '<article class="admin-cal">'
       + '<div class="admin-cal-nav">'
-      + '<button type="button" class="icon-btn" data-act="admin-month" data-dir="-1" aria-label="Mes anterior">‹</button>'
-      + "<strong>" + esc(adminMonthLabel(ym)) + "</strong>"
-      + '<button type="button" class="icon-btn" data-act="admin-month" data-dir="1" aria-label="Mes siguiente">›</button>'
+      + '<button type="button" class="admin-cal-navbtn" data-act="admin-month" data-dir="-1" aria-label="Mes anterior">‹</button>'
+      + "<div><small>Así lo verá el grupo</small><strong>" + esc(adminMonthLabel(ym)) + "</strong></div>"
+      + '<button type="button" class="admin-cal-navbtn" data-act="admin-month" data-dir="1" aria-label="Mes siguiente">›</button>'
       + "</div>"
       + '<div class="admin-cal-week">' + heads + "</div>"
       + '<div class="admin-cal-grid">' + cells + "</div>"
+      + '<p class="admin-cal-legend"><i class="read"></i>Lectura <i class="audio"></i>Audio <i class="quote"></i>Frase ajustada</p>'
       + "</article>";
   }
   function adminDayDetailHtml(day) {
@@ -5085,60 +5316,92 @@
     var qOpts = pool.map(function (q, i) {
       return '<option value="' + i + '"' + (Number(plan.quoteIndex) === i ? " selected" : "") + ">" + esc((q.author || "Autor") + ": " + String(q.line || "").slice(0, 48)) + "</option>";
     }).join("");
-    var book = eduBookForDate(day);
-    var pOpts = '<option value="">Automática según fecha de inicio</option>';
-    (book.pages || []).forEach(function (p, i) {
-      pOpts += '<option value="' + i + '"' + (Number(sch.pageIndex) === i ? " selected" : "") + ">Día " + (i + 1) + (p.title ? " · " + esc(p.title) : "") + "</option>";
-    });
-    function card(which, title, preview, editor) {
-      var open = edit === which;
-      return '<article class="admin-day-card' + (open ? " open" : "") + '">'
-        + '<button type="button" class="admin-day-card-head" data-act="admin-day-edit" data-which="' + which + '">'
-        + "<b>" + title + "</b><span>" + (open ? "Cerrar" : "Editar") + "</span></button>"
-        + '<div class="admin-day-card-body">' + (open ? editor : preview) + "</div></article>";
-    }
-    var quotePrev = '<p class="help"><strong>' + esc(plan.quote.author || "Autor") + "</strong></p><p>" + esc(plan.quote.line || "") + "</p>";
-    var quoteEdit = '<label class="field"><span>Cita</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
-      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar cita</button>';
-    var passPrev = '<p class="help">' + esc(plan.bookTitle || "Libro") + "</p><p>" + esc(plan.pageLabel) + "</p>"
-      + (plan.page ? '<p class="reading">' + esc(String(plan.page.text || "").slice(0, 160)) + (String(plan.page.text || "").length > 160 ? "…" : "") + "</p>" : "");
-    var passEdit = '<label class="field"><span>Lectura</span><select class="input" id="ad-page">' + pOpts + "</select></label>"
-      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar lectura</button>';
-    var audioPrev = plan.audioUrl
-      ? '<p>' + esc(plan.audioLabel || "Audio del día") + '</p><p class="help">' + esc(plan.audioUrl) + "</p>"
-      : '<p class="help">Sin audio programado.</p>';
-    var audioEdit = '<label class="field"><span>Audio (Spotify / YouTube Music)</span><input class="input" id="ad-audio" value="' + esc(sch.audioUrl || "") + '" placeholder="https://"></label>'
-      + '<label class="field"><span>Etiqueta</span><input class="input" id="ad-audio-label" value="' + esc(sch.audioLabel || "") + '" placeholder="Audio del día"></label>'
-      + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar audio</button>';
+    var quoteEdit = edit === "quote"
+      ? '<label class="field"><span>Ajustar frase de este día</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
+        + '<button type="button" class="btn primary" data-act="admin-day-save">Guardar frase</button>'
+      : "";
     return '<section class="admin-day-detail">'
+      + '<p class="admin-day-kicker">Así lo verá el grupo</p>'
       + '<h3 class="admin-day-title">' + esc(eduLongDate(day)) + "</h3>"
-      + '<label class="field"><span>Tema del día</span><input class="input" id="ad-theme" value="' + esc(sch.theme || plan.theme || "") + '" placeholder="Ej. Cuando todo cambia"></label>'
-      + '<button type="button" class="btn ghost" data-act="admin-day-save">Guardar tema</button>'
-      + card("quote", "Cita diaria", quotePrev, quoteEdit)
-      + card("passage", "Lectura", passPrev, passEdit)
-      + card("audio", "Audio", audioPrev, audioEdit)
-      + '<button type="button" class="btn ghost" data-act="admin-day-clear">Quitar programación de este día</button>'
+      + '<article class="admin-preview-card cita"><span>Frase del día</span><b>' + esc(plan.quote.author || "Autor") + "</b><p>" + esc(plan.quote.line || "") + "</p>"
+      + '<button type="button" class="text-link" data-act="admin-day-edit" data-which="quote">' + (edit === "quote" ? "Cerrar" : "Ajustar") + "</button>"
+      + quoteEdit + "</article>"
+      + '<article class="admin-preview-card lectura"><span>Lectura</span><b>' + esc(plan.bookTitle || "Libro") + "</b><p>" + esc(plan.pageLabel) + "</p>"
+      + (plan.page ? '<p class="reading">' + esc(String(plan.page.text || "").slice(0, 180)) + (String(plan.page.text || "").length > 180 ? "…" : "") + "</p>" : "")
+      + "</article>"
+      + '<article class="admin-preview-card audio"><span>Audio</span><b>' + esc(plan.audioLabel || "Audio del día") + "</b><p>" + esc(plan.audioUrl || "Sin audio en la lista") + "</p></article>"
+      + (sch.quoteIndex != null ? '<button type="button" class="btn ghost" data-act="admin-day-clear">Volver a la frase automática</button>' : "")
       + "</section>";
   }
-  function adminBookFormHtml(target) {
-    var isNext = target === "proximo";
-    var book = isNext ? (db.edu.nextBook || {}) : (db.edu.book || {});
-    var paste = isNext ? (ui.adminNextPaste || "") : (ui.adminBookPaste || "");
-    var prefix = isNext ? "nb" : "ab";
-    return '<article class="card"><h3>' + (isNext ? "Próximo libro" : "Libro actual") + "</h3>"
-      + '<label class="field"><span>Título</span><input class="input" id="' + prefix + '-title" value="' + esc(book.title || "") + '" placeholder="Nombre del libro"></label>'
-      + '<label class="field"><span>Autor</span><input class="input" id="' + prefix + '-author" value="' + esc(book.author || "") + '"></label>'
-      + '<label class="field"><span>Fecha de inicio (1 día = 1 lectura)</span><input class="input" id="' + prefix + '-start" type="date" value="' + esc(book.startDate || L.todayISO()) + '"></label>'
-      + (isNext ? "" : '<button type="button" class="btn primary" data-act="admin-book-meta">Guardar datos</button>')
-      + '<label class="field" style="margin-top:12px"><span>Anexar o escribir el libro</span>'
-      + '<textarea class="input" id="' + prefix + '-paste" rows="8" placeholder="Pega o escribe el texto. La app arma las lecturas diarias.">' + esc(paste) + "</textarea></label>"
-      + '<label class="btn ghost">Cargar archivo de texto<input type="file" accept=".txt,text/plain" data-book-file="' + (isNext ? "proximo" : "actual") + '" hidden></label>'
-      + '<label class="field"><span>Días a generar</span><input class="input" id="' + prefix + '-days" inputmode="numeric" value="' + esc(String((book.pages && book.pages.length) || 30)) + '"></label>'
-      + '<button type="button" class="btn dark" data-act="' + (isNext ? "admin-next-book" : "admin-book-paste") + '">Generar lecturas diarias</button>'
-      + (isNext
-        ? (db.edu.nextBook ? '<button type="button" class="btn ghost" data-act="admin-next-clear">Quitar próximo libro</button>' : "")
-        : '<button type="button" class="btn ghost" data-act="admin-book-seed">Restaurar libro inicial (30 días)</button>')
-      + '<p class="help">Si escribes el nombre y pegas el texto, se arman lecturas congruentes, igual que ahora.</p></article>';
+  function adminBookSearchHtml() {
+    var hits = ui.adminBookHits || [];
+    var list = hits.map(function (h, i) {
+      return '<button type="button" class="admin-book-hit" data-act="admin-book-pick" data-i="' + i + '">'
+        + "<b>" + esc(h.title || "Libro") + "</b>"
+        + "<small>" + esc(h.author || "Autor desconocido") + (h.free ? " · texto libre" : " · ficha") + "</small></button>";
+    }).join("");
+    return '<article class="card admin-book-search">'
+      + "<h3>Siguiente libro</h3>"
+      + '<label class="field"><span>Buscar por nombre</span><input class="input" id="admin-book-q" value="' + esc(ui.adminBookQuery || "") + '" placeholder="Ej. El hombre más rico de Babilonia" autocomplete="off"></label>'
+      + '<button type="button" class="btn ghost" data-act="admin-book-search">Buscar libro</button>'
+      + (ui.adminBookBusy ? '<p class="help">Buscando y armando lecturas…</p>' : "")
+      + (ui.adminBookNote ? '<p class="help">' + esc(ui.adminBookNote) + "</p>" : "")
+      + (ui.adminPickedTitle ? '<p class="help">Elegido: <strong>' + esc(ui.adminPickedTitle) + "</strong>" + (ui.adminPickedAuthor ? " · " + esc(ui.adminPickedAuthor) : "") + "</p>" : "")
+      + (list ? '<div class="admin-book-hits">' + list + "</div>" : "")
+      + '<p class="help">Si hay texto libre, la app lo toma y arma sola todas las lecturas diarias, los días que haga falta. Si no, pega el texto o carga un archivo.</p>'
+      + '<label class="field"><span>O pega el texto</span><textarea class="input" id="nb-paste" rows="5" placeholder="Pega aquí el libro si no se pudo descargar.">' + esc(ui.adminNextPaste || "") + "</textarea></label>"
+      + '<label class="btn ghost">Cargar archivo de texto<input type="file" accept=".txt,text/plain" data-book-file="proximo" hidden></label>'
+      + '<button type="button" class="btn dark" data-act="admin-next-book">Armar lecturas con el texto pegado</button>'
+      + (db.edu.nextBook ? '<button type="button" class="btn ghost" data-act="admin-next-clear">Quitar próximo libro</button>' : "")
+      + "</article>";
+  }
+  function adminAudioPaneHtml() {
+    var list = db.edu.audios || [];
+    var todayAud = eduPlaylistAudio(L.todayISO());
+    var rows = list.map(function (a, i) {
+      var on = todayAud.index === i;
+      return '<article class="card edu-admin-row' + (on ? " admin-audio-on" : "") + '"><div class="row-between"><strong>' + (i + 1) + ". " + esc(a.label || "Audio") + (on ? " · hoy" : "") + "</strong>"
+        + '<button type="button" class="text-link" data-act="admin-audio-del" data-i="' + i + '">Quitar</button></div>'
+        + '<p class="help">' + esc(a.url || "") + "</p>"
+        + '<div class="edu-admin-event-acts">'
+        + (i > 0 ? '<button type="button" class="text-link" data-act="admin-audio-move" data-i="' + i + '" data-dir="-1">Subir</button>' : "")
+        + (i < list.length - 1 ? '<button type="button" class="text-link" data-act="admin-audio-move" data-i="' + i + '" data-dir="1">Bajar</button>' : "")
+        + "</div></article>";
+    }).join("") || '<p class="help">Aún no hay audios. Agrega el primero.</p>';
+    return '<article class="card"><h3>Lista de audios</h3>'
+      + '<p class="help">Cada día suena el siguiente de la lista. Al terminar, vuelve al primero y sigue día a día.</p>'
+      + (todayAud.url ? '<p class="help">Hoy suena: <strong>' + esc(todayAud.label) + "</strong></p>" : "")
+      + '<label class="field"><span>Nombre</span><input class="input" id="aa-label" placeholder="Audio de liderazgo"></label>'
+      + '<label class="field"><span>Enlace Spotify / YouTube Music</span><input class="input" id="aa-url" placeholder="https://"></label>'
+      + '<button type="button" class="btn primary" data-act="admin-audio-add">Agregar a la lista</button></article>'
+      + '<h3 class="shop-label">Audios (' + list.length + ")</h3>" + rows;
+  }
+  function adminBookPaneHtml() {
+    var book = db.edu.book || {};
+    var pages = book.pages || [];
+    var dayNow = 1;
+    if (book.startDate) {
+      var elapsed = L.daysBetween(book.startDate, L.todayISO());
+      if (elapsed != null && elapsed >= 0) dayNow = Math.min(pages.length || 1, elapsed + 1);
+    }
+    var pageRows = pages.map(function (p, i) {
+      var open = ui.adminPageEdit === i;
+      return '<article class="card edu-admin-row"><div class="row-between"><strong>Día ' + (i + 1) + (p.title ? " · " + esc(p.title) : "") + "</strong>"
+        + '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button></div>"
+        + (open
+          ? '<textarea class="input" id="admin-page-text" rows="8">' + esc(p.text || "") + '</textarea>'
+            + '<button type="button" class="btn primary" data-act="admin-page-save" data-i="' + i + '">Guardar día</button>'
+          : '<p class="reading">' + esc(String(p.text || "").slice(0, 160)) + (String(p.text || "").length > 160 ? "…" : "") + "</p>")
+        + "</article>";
+    }).join("");
+    var next = db.edu.nextBook;
+    return '<article class="admin-book-now"><p class="help">Leyendo ahora</p><h3>' + esc(book.title || "Sin libro") + "</h3>"
+      + '<p class="help">' + esc(book.author || "") + (pages.length ? " · día " + dayNow + " de " + pages.length : "") + "</p>"
+      + (next && next.title ? '<p class="help">Siguiente: <strong>' + esc(next.title) + "</strong> · " + ((next.pages || []).length) + " lecturas</p>" : "")
+      + "</article>"
+      + adminBookSearchHtml()
+      + '<h3 class="shop-label">Lecturas diarias (' + pages.length + ")</h3>"
+      + (pageRows || '<p class="help">Aún no hay lecturas.</p>');
   }
   function viewAdmin() {
     if (!isAdmin()) {
@@ -5159,8 +5422,15 @@
         + "</div>";
       return '<section class="screen flat edu-admin">' + body + "</section>";
     }
-    var backBar = '<button type="button" class="text-link admin-back" data-act="admin-tab" data-to="' + (ui.adminEduPane && ui.adminTab === "edu" ? "edu" : "home") + '">← ' + (ui.adminEduPane && ui.adminTab === "edu" ? "Calendario" : "Admin") + "</button>";
-    if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
+    var backBar = '<button type="button" class="text-link admin-back" data-act="admin-tab" data-to="' + (ui.adminEduPane && ui.adminTab === "edu" ? "edu" : "home") + '">← ' + (ui.adminEduPane && ui.adminTab === "edu" ? "Educación" : "Admin") + "</button>";
+    if (ui.adminTab === "edu" && !ui.adminEduPane) {
+      body = backBar + '<p class="help">Arma lo que el grupo verá cada día.</p><div class="admin-home-pals">'
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="cal"><span class="edu-ico ico-lectura">' + icon("calendar") + "</span><span><b>Calendario</b><small>Mira cada día que se va a reflejar</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="audio"><span class="edu-ico ico-audio">' + icon("headphones") + "</span><span><b>Audio</b><small>Lista que se reproduce y se repite</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="libro"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Libros</b><small>Lecturas diarias y siguiente libro</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="frases"><span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><span><b>Frases</b><small>La app las arma sola; aquí las ajustas</small></span></button>"
+        + "</div>";
+    } else if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
       var pool = eduQuotePool();
       var baseLen = (typeof PHRASES !== "undefined" && PHRASES.length) ? PHRASES.length : 0;
       var rows = pool.map(function (q, i) {
@@ -5176,26 +5446,17 @@
         + '<label class="field"><span>Autor</span><input class="input" id="aq-author" placeholder="Autor"></label>'
         + '<label class="field"><span>Libro</span><input class="input" id="aq-book" placeholder="Libro"></label>'
         + '<button type="button" class="btn primary" data-act="admin-quote-add">Agregar frase</button></article>'
+        + '<p class="help">Si no tocas nada, cada día sale una frase automática de esta lista.</p>'
         + '<h3 class="shop-label">Frases (' + pool.length + ")</h3>" + rows;
+    } else if (ui.adminTab === "edu" && ui.adminEduPane === "audio") {
+      body = backBar + adminAudioPaneHtml();
     } else if (ui.adminTab === "edu" && (ui.adminEduPane === "libro" || ui.adminEduPane === "proximo")) {
-      var bookEdit = ui.adminEduPane === "proximo" ? (db.edu.nextBook || {}) : db.edu.book;
-      var pageRows = ((bookEdit && bookEdit.pages) || []).slice(0, 40).map(function (p, i) {
-        var open = ui.adminPageEdit === i && ui.adminEduPane === "libro";
-        var segsN = eduSlidesFromText(p.text || "").length;
-        return '<article class="card edu-admin-row"><div class="row-between"><strong>Día ' + (i + 1) + (p.title ? " · " + esc(p.title) : "") + '</strong>'
-          + (ui.adminEduPane === "libro"
-            ? '<button type="button" class="text-link" data-act="admin-page-edit" data-i="' + i + '">' + (open ? "Cerrar" : "Editar") + "</button>"
-            : "") + "</div>"
-          + '<p class="help">' + segsN + " lámina" + (segsN === 1 ? "" : "s") + "</p>"
-          + (open
-            ? '<textarea class="input" id="admin-page-text" rows="8">' + esc(p.text || "") + '</textarea>'
-              + '<button type="button" class="btn primary" data-act="admin-page-save" data-i="' + i + '">Guardar día</button>'
-            : '<p class="reading">' + esc(String(p.text || "").slice(0, 180)) + (String(p.text || "").length > 180 ? "…" : "") + "</p>")
-          + "</article>";
-      }).join("");
-      body = backBar + adminBookFormHtml(ui.adminEduPane === "proximo" ? "proximo" : "actual")
-        + '<p class="help">' + ((bookEdit.pages && bookEdit.pages.length) ? (bookEdit.pages.length + " días listos · " + esc(bookEdit.title || "")) : "Aún no hay lecturas.") + "</p>"
-        + pageRows;
+      body = backBar + adminBookPaneHtml();
+    } else if (ui.adminTab === "edu" && ui.adminEduPane === "cal") {
+      var day = ui.adminDay || L.todayISO();
+      ui.adminDay = day;
+      if (!ui.adminMonth) ui.adminMonth = day.slice(0, 7);
+      body = backBar + adminCalHtml() + adminDayDetailHtml(day);
     } else if (ui.adminTab === "eventos") {
       var editEv = ui.adminEventId ? eduEventById(ui.adminEventId) : null;
       var showForm = !!(editEv || ui.adminEventForm);
@@ -5241,32 +5502,10 @@
         : '<button type="button" class="btn primary admin-new-event" data-act="admin-event-new">+ Nuevo evento</button>';
       body = backBar + eventForm
         + '<h3 class="shop-label">Eventos (' + (db.edu.events || []).length + ")</h3>" + eventRows;
+    } else if (ui.adminTab === "edu") {
+      body = backBar + '<p class="help">Elige una opción de Educación.</p>';
     } else {
-      var day = ui.adminDay || L.todayISO();
-      ui.adminDay = day;
-      if (!ui.adminMonth) ui.adminMonth = day.slice(0, 7);
-      var bookNow = db.edu.book || {};
-      var nextBook = db.edu.nextBook;
-      var dayNow = 1;
-      if (bookNow.startDate) {
-        var elapsed = L.daysBetween(bookNow.startDate, L.todayISO());
-        if (elapsed != null && elapsed >= 0) dayNow = Math.min((bookNow.pages || []).length || 1, elapsed + 1);
-      }
-      body = backBar
-        + '<article class="admin-book-now">'
-        + '<p class="help">Leyendo ahora</p>'
-        + "<h3>" + esc(bookNow.title || "Sin libro") + "</h3>"
-        + '<p class="help">' + esc(bookNow.author || "") + ((bookNow.pages || []).length ? " · día " + dayNow + " de " + bookNow.pages.length : "") + "</p>"
-        + (nextBook && nextBook.title
-          ? '<p class="help">Próximo: <strong>' + esc(nextBook.title) + "</strong>" + (nextBook.startDate ? " · desde " + esc(eduShortDate(nextBook.startDate)) : "") + "</p>"
-          : "")
-        + '<div class="admin-book-acts">'
-        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="libro">Libro</button>'
-        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="proximo">Próximo libro</button>'
-        + '<button type="button" class="chip" data-act="admin-edu-pane" data-to="frases">Frases</button>'
-        + "</div></article>"
-        + adminCalHtml()
-        + adminDayDetailHtml(day);
+      body = backBar;
     }
     return '<section class="screen flat edu-admin">' + body + "</section>";
   }
@@ -6406,6 +6645,20 @@
         if (again) { again.focus(); try { again.setSelectionRange(start, start); } catch (e) {} }
       });
     }
+    var bookQ = document.getElementById("admin-book-q");
+    if (bookQ) {
+      bookQ.addEventListener("input", function () {
+        ui.adminBookQuery = bookQ.value;
+        ui.adminBookFocus = true;
+        ui.adminBookCaret = bookQ.selectionStart;
+        clearTimeout(ui._bookSearchTimer);
+        ui._bookSearchTimer = setTimeout(function () { searchAdminBooks(ui.adminBookQuery); }, 480);
+      });
+      if (ui.adminBookFocus) {
+        bookQ.focus();
+        try { bookQ.setSelectionRange(ui.adminBookCaret || 0, ui.adminBookCaret || 0); } catch (e2) {}
+      }
+    }
     scheduleLoyaltyNotifications();
     if (ui.eduOverlay === "quote") {
       ensureEduQuoteImage().then(function (card) {
@@ -7518,7 +7771,7 @@
     if (act === "admin-day") {
       if (!isAdmin()) return;
       ui.adminTab = "edu";
-      ui.adminEduPane = "";
+      ui.adminEduPane = "cal";
       ui.adminDay = t.dataset.day || L.todayISO();
       ui.adminMonth = ui.adminDay.slice(0, 7);
       ui.adminDayEdit = "";
@@ -7546,7 +7799,7 @@
       db.edu.schedule[daySave] = entry;
       persist();
       ui.adminDayEdit = "";
-      toast("Día programado.");
+      toast("Frase guardada.");
       render();
       return;
     }
@@ -7554,9 +7807,12 @@
       if (!isAdmin()) return;
       ensureEdu();
       var dayClear = ui.adminDay || L.todayISO();
-      delete db.edu.schedule[dayClear];
+      var clearEntry = db.edu.schedule[dayClear] || {};
+      delete clearEntry.quoteIndex;
+      if (clearEntry.theme || clearEntry.pageIndex != null || clearEntry.audioUrl || clearEntry.audioLabel) db.edu.schedule[dayClear] = clearEntry;
+      else delete db.edu.schedule[dayClear];
       persist();
-      toast("Programación quitada.");
+      toast("Volvió la frase automática.");
       render();
       return;
     }
@@ -7614,13 +7870,61 @@
       }
       return;
     }
+    if (act === "admin-book-search") {
+      if (!isAdmin()) return;
+      var qBook = ((document.getElementById("admin-book-q") || {}).value || "").trim();
+      searchAdminBooks(qBook);
+      return;
+    }
+    if (act === "admin-book-pick") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      pickAdminBook(t.dataset.i);
+      return;
+    }
+    if (act === "admin-audio-add") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var audioLabel = ((document.getElementById("aa-label") || {}).value || "").trim();
+      var audioUrl = safeUrl(((document.getElementById("aa-url") || {}).value || "").trim());
+      if (!audioUrl) { toast("Pega un enlace de audio válido."); return; }
+      if (!db.edu.audios.length) db.edu.audioStart = L.todayISO();
+      db.edu.audios.push({ label: audioLabel || ("Audio " + (db.edu.audios.length + 1)), url: audioUrl });
+      persist();
+      toast("Audio agregado a la lista.");
+      render();
+      return;
+    }
+    if (act === "admin-audio-del") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var audioDel = Number(t.dataset.i);
+      if (audioDel >= 0) db.edu.audios.splice(audioDel, 1);
+      persist();
+      render();
+      return;
+    }
+    if (act === "admin-audio-move") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var audioMove = Number(t.dataset.i);
+      var audioDir = Number(t.dataset.dir) || 0;
+      var audioTo = audioMove + audioDir;
+      if (audioMove >= 0 && audioTo >= 0 && audioTo < db.edu.audios.length) {
+        var swapped = db.edu.audios[audioMove];
+        db.edu.audios[audioMove] = db.edu.audios[audioTo];
+        db.edu.audios[audioTo] = swapped;
+        persist();
+        render();
+      }
+      return;
+    }
     if (act === "admin-book-paste") {
       if (!isAdmin()) return;
       ensureEdu();
       var paste = ((document.getElementById("ab-paste") || {}).value || "").trim();
       if (!paste) { toast("Pega o escribe el texto primero."); return; }
-      var daysN = parseMoney((document.getElementById("ab-days") || {}).value) || 30;
-      var pagesPaste = splitEduTextToPages(paste, daysN);
+      var pagesPaste = splitEduTextToPages(paste);
       if (!pagesPaste.length) { toast("No pude partir el texto."); return; }
       db.edu.book.title = ((document.getElementById("ab-title") || {}).value || "").trim() || db.edu.book.title || "Lectura pegada";
       db.edu.book.author = ((document.getElementById("ab-author") || {}).value || "").trim() || db.edu.book.author || "";
@@ -7630,34 +7934,25 @@
       db.edu.book.guidedVersion = db.edu.book.guidedVersion || 1;
       ui.adminBookPaste = "";
       persist();
-      toast(pagesPaste.length + " días de lectura listos.");
+      toast(pagesPaste.length + " lecturas diarias listas.");
       render();
       return;
     }
     if (act === "admin-next-book") {
       if (!isAdmin()) return;
       ensureEdu();
-      var nextTitle = ((document.getElementById("nb-title") || {}).value || "").trim();
-      var nextAuthor = ((document.getElementById("nb-author") || {}).value || "").trim();
-      var nextStart = ((document.getElementById("nb-start") || {}).value || "").trim() || L.todayISO();
-      var nextPaste = ((document.getElementById("nb-paste") || {}).value || "").trim();
-      if (!nextTitle) { toast("Escribe el nombre del próximo libro."); return; }
-      if (!nextPaste) { toast("Pega o escribe el texto del próximo libro."); return; }
-      var nextDays = parseMoney((document.getElementById("nb-days") || {}).value) || 30;
-      var nextPages = splitEduTextToPages(nextPaste, nextDays);
-      if (!nextPages.length) { toast("No pude partir el texto."); return; }
-      db.edu.nextBook = {
-        id: L.uid("book"),
-        title: nextTitle,
-        author: nextAuthor,
-        startDate: nextStart,
-        pages: nextPages,
-        guidedVersion: 1,
-      };
-      db.edu.nextBookName = nextTitle;
+      var nextPaste = ((document.getElementById("nb-paste") || {}).value || ui.adminNextPaste || "").trim();
+      if (!nextPaste) { toast("Pega o carga el texto del libro."); return; }
+      var nextTitle = ui.adminPickedTitle || ui.adminBookQuery || ((db.edu.nextBook || {}).title) || "Lectura";
+      var nextAuthor = ui.adminPickedAuthor || ((db.edu.nextBook || {}).author) || "";
+      var asNextPaste = currentEduBookActive();
+      var nextCount = installEduReadings({ title: nextTitle, author: nextAuthor }, nextPaste, asNextPaste);
+      if (!nextCount) { toast("No pude partir el texto."); return; }
       ui.adminNextPaste = "";
-      persist();
-      toast("Próximo libro programado: " + nextPages.length + " lecturas.");
+      ui.adminBookNote = asNextPaste
+        ? ("Siguiente libro listo: " + nextCount + " lecturas diarias.")
+        : ("Libro listo: " + nextCount + " lecturas diarias.");
+      toast(nextCount + " lecturas diarias armadas.");
       render();
       return;
     }
@@ -8664,6 +8959,10 @@
   }
 
   function onInput(e) {
+    if (e.target && e.target.id === "nb-paste") {
+      ui.adminNextPaste = e.target.value;
+      return;
+    }
     if (e.target && e.target.dataset && e.target.dataset.clientRange) {
       if (!ui.clientMoves) resetClientMoves();
       ui.clientMoves[e.target.dataset.clientRange] = e.target.value;
