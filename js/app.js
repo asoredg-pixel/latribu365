@@ -133,7 +133,9 @@
     if (!Array.isArray(db.edu.book.pages)) db.edu.book.pages = [];
     if (!db.edu.book.startDate) db.edu.book.startDate = L.todayISO();
     seedEduBookIfNeeded();
+    ensureBookQueue();
     maybeAdvanceEduBook();
+    syncQueueCurrentBook();
     ensureNextEduBook();
   }
   function eduEventTypes() {
@@ -206,10 +208,40 @@
     return new Blob([arr], { type: m[1] || "image/jpeg" });
   }
 
+  function expandLessonText(book, lesson, i, total) {
+    var idea = (lesson && lesson.idea) || "";
+    var title = (lesson && lesson.title) || ("Día " + (i + 1));
+    var name = (book && book.title) || "este libro";
+    var author = (book && book.author) || "El autor";
+    return "Hoy la lectura guiada de «" + name + "» se detiene en «" + title + "». " + author + " deja una idea que conviene leer despacio, porque una lectura de unos ocho minutos no se agota en la primera frase. " + idea + "\n\n"
+      + "Para entenderlo mejor, piensa en una escena concreta de tu semana. Puede ser una venta, un gasto, una conversación en casa o una promesa pendiente. La idea de «" + title + "» no pide solo admiración: pide aplicación. Si la dejas únicamente en la mente, mañana se habrá enfriado. Si la bajas a un acto, empieza a formar carácter.\n\n"
+      + "Lee otra vez la idea central: " + idea + " Pregúntate qué estorbo aparece cuando intentas vivirla: la prisa, la queja, el gasto impulsivo, la falta de orden o el miedo a empezar. Nombrar el estorbo ya es la mitad del trabajo. La otra mitad es elegir una respuesta pequeña y cumplible antes de que termine el día.\n\n"
+      + "No hace falta cambiarlo todo hoy. Hace falta una sola aplicación. Puede ser anotar una cuenta, terminar una tarea, pedir un consejo, guardar una parte de lo ganado o corregir una palabra dicha con prisa. Escríbela si puedes. Lo que no se aterriza se olvida. Esta guía existe para formar hábito, no para adornar la mente.\n\n"
+      + "Para que esta lectura alcance unos ocho minutos, detente un momento en «" + title + "». No basta con pasar los ojos por el texto. Vuelve a la idea que más te haya tocado y pregúntate dónde aparece esa misma escena en tu semana: en una venta, en un gasto, en una conversación de casa o en una promesa que todavía no cumples. La lectura guiada sirve cuando baja del libro a la jornada.\n\n"
+      + "Después, elige una sola aplicación. No tres. Una. Puede ser anotar un gasto, terminar una tarea, pedir un consejo, guardar una parte de lo ganado o corregir una palabra dicha con prisa. Escríbela si puedes. Lo que no se aterriza se olvida antes de la noche. " + author + " no escribió para adornar la mente, y esta guía tampoco: escribió para formar un hábito. Si hoy sales con una acción clara, la lectura ya empezó a trabajar.\n\n"
+      + "Antes de cerrar, vuelve al título «" + title + "» y déjalo un minuto sin prisa. Ese minuto también cuenta. La prisa lee y olvida; la atención lee y transforma. Día " + (i + 1) + " de " + total + " de «" + name + "»: una lectura completa, una idea clara y un paso concreto. Mañana el libro sigue. Hoy te toca esta página.";
+  }
+  function materializeBook(seed) {
+    if (!seed) return null;
+    if (Array.isArray(seed.pages) && seed.pages.length) return seed;
+    var lessons = Array.isArray(seed.lessons) ? seed.lessons : [];
+    return {
+      id: seed.id,
+      title: seed.title,
+      author: seed.author || "",
+      guidedVersion: seed.guidedVersion || 1,
+      pages: lessons.map(function (lesson, i) {
+        return { title: lesson.title || ("Día " + (i + 1)), text: expandLessonText(seed, lesson, i, lessons.length) };
+      }),
+    };
+  }
+  var eduCatalogCache = null;
   function eduSeedCatalog() {
+    if (eduCatalogCache) return eduCatalogCache;
     var seed = window.N21_EDU_SEED || {};
-    if (Array.isArray(seed.books) && seed.books.length) return seed.books;
-    return seed.defaultBook ? [seed.defaultBook] : [];
+    var books = Array.isArray(seed.books) && seed.books.length ? seed.books : (seed.defaultBook ? [seed.defaultBook] : []);
+    eduCatalogCache = books.map(materializeBook).filter(function (b) { return b && b.pages && b.pages.length; });
+    return eduCatalogCache;
   }
   function catalogBookById(id) {
     return eduSeedCatalog().filter(function (b) { return b && b.id === id; })[0] || null;
@@ -224,6 +256,7 @@
     return null;
   }
   function packSeedBook(seed, startDate) {
+    seed = materializeBook(seed) || seed || {};
     return {
       id: seed.id,
       title: seed.title,
@@ -246,7 +279,7 @@
   }
   function seedEduBookIfNeeded(force) {
     var catalog = eduSeedCatalog();
-    var def = (window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook) || catalog[0];
+    var def = materializeBook((window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook) || catalog[0]);
     if (!def || !def.pages || !def.pages.length) return;
     var book = db.edu.book;
     var empty = !book.pages.length;
@@ -263,39 +296,94 @@
     }
   }
 
+  function bookIsRead(id) {
+    return !!(db.edu.booksRead && db.edu.booksRead[id]);
+  }
+  function ensureBookQueue() {
+    var catalog = eduSeedCatalog();
+    var ids = catalog.map(function (b) { return b.id; });
+    if (!db.edu.booksRead || typeof db.edu.booksRead !== "object" || Array.isArray(db.edu.booksRead)) db.edu.booksRead = {};
+    var queue = Array.isArray(db.edu.bookQueue) ? db.edu.bookQueue.filter(function (id) { return ids.indexOf(id) >= 0; }) : [];
+    var cur = catalogBookFor(db.edu.book || {});
+    var first = (cur && cur.id) || ids[0];
+    if (!queue.length) {
+      queue = first ? [first].concat(ids.filter(function (id) { return id !== first; })) : ids.slice();
+    } else {
+      ids.forEach(function (id) {
+        if (queue.indexOf(id) >= 0) return;
+        var insertAt = queue.length;
+        for (var qi = 0; qi < queue.length; qi++) {
+          if (bookIsRead(queue[qi])) { insertAt = qi; break; }
+        }
+        queue.splice(insertAt, 0, id);
+      });
+    }
+    var changed = JSON.stringify(queue) !== JSON.stringify(db.edu.bookQueue || []);
+    db.edu.bookQueue = queue;
+    if (changed) persist();
+  }
+  function queueUnreadIds() {
+    return (db.edu.bookQueue || []).filter(function (id) { return !bookIsRead(id); });
+  }
+  function allQueueBooksRead() {
+    var queue = db.edu.bookQueue || [];
+    return queue.length > 0 && queue.every(function (id) { return bookIsRead(id); });
+  }
+  function applyQueueHeadAsCurrent() {
+    var queue = db.edu.bookQueue || [];
+    if (!queue.length) return;
+    if (bookIsRead(queue[0])) delete db.edu.booksRead[queue[0]];
+  }
+  function syncQueueCurrentBook() {
+    var queue = db.edu.bookQueue || [];
+    if (allQueueBooksRead()) db.edu.booksRead = {};
+    var wantId = queue[0] || queueUnreadIds()[0];
+    var seed = catalogBookById(wantId);
+    if (!seed) return;
+    var cur = db.edu.book || {};
+    if (cur.id === seed.id && cur.guidedVersion === seed.guidedVersion && (cur.pages || []).length) return;
+    var start = cur.id === seed.id ? (cur.startDate || L.todayISO()) : L.todayISO();
+    db.edu.book = packSeedBook(seed, start);
+    persist();
+  }
+  function moveBookToQueueEnd(id) {
+    var queue = db.edu.bookQueue || [];
+    db.edu.bookQueue = queue.filter(function (x) { return x !== id; }).concat([id]);
+  }
   function maybeAdvanceEduBook() {
     var book = db.edu.book || {};
     var pages = book.pages || [];
     if (!pages.length || !book.startDate) return;
     var diff = L.daysBetween(book.startDate, L.todayISO());
     if (diff == null || diff < pages.length) return;
-    if (db.edu.nextBook && Array.isArray(db.edu.nextBook.pages) && db.edu.nextBook.pages.length) {
-      var start = db.edu.nextBook.startDate || L.todayISO();
-      if (start < L.todayISO()) start = L.todayISO();
-      db.edu.book = {
-        id: db.edu.nextBook.id || L.uid("book"),
-        title: db.edu.nextBook.title || "Lectura",
-        author: db.edu.nextBook.author || "",
-        startDate: start,
-        pages: db.edu.nextBook.pages,
-        guidedVersion: db.edu.nextBook.guidedVersion || 1,
-      };
-      db.edu.nextBook = null;
-      db.edu.nextBookName = "";
-      persist();
-      return;
+    var doneId = (catalogBookFor(book) || book).id;
+    if (doneId) {
+      db.edu.booksRead[doneId] = L.todayISO();
+      moveBookToQueueEnd(doneId);
     }
-    var seed = nextSeedBook(book.id) || ((window.N21_EDU_SEED && window.N21_EDU_SEED.defaultBook) || null);
+    if (allQueueBooksRead()) db.edu.booksRead = {};
+    var nextId = (db.edu.bookQueue || [])[0];
+    var seed = catalogBookById(nextId);
     if (!seed) return;
     db.edu.book = packSeedBook(seed, L.todayISO());
     persist();
   }
   function ensureNextEduBook() {
-    var want = nextSeedBook(catalogBookFor(db.edu.book || {}) ? catalogBookFor(db.edu.book).id : (db.edu.book || {}).id);
-    if (!want || !want.pages || !want.pages.length) return;
-    var next = db.edu.nextBook;
+    var queue = db.edu.bookQueue || [];
+    var nextId = queue[1] || "";
+    if (nextId && bookIsRead(nextId)) nextId = queueUnreadIds().filter(function (id) { return id !== queue[0]; })[0] || "";
+    var seed = nextId ? catalogBookById(nextId) : null;
+    if (!seed) {
+      if (db.edu.nextBook) {
+        db.edu.nextBook = null;
+        db.edu.nextBookName = "";
+        persist();
+      }
+      return;
+    }
     var start = nextEduBookStart();
-    var same = next && next.id === want.id && next.guidedVersion === want.guidedVersion && Array.isArray(next.pages) && next.pages.length;
+    var next = db.edu.nextBook;
+    var same = next && next.id === seed.id && next.guidedVersion === seed.guidedVersion && Array.isArray(next.pages) && next.pages.length;
     if (same) {
       if (next.startDate !== start) {
         next.startDate = start;
@@ -303,8 +391,8 @@
       }
       return;
     }
-    db.edu.nextBook = packSeedBook(want, start);
-    db.edu.nextBookName = want.title;
+    db.edu.nextBook = packSeedBook(seed, start);
+    db.edu.nextBookName = seed.title;
     persist();
   }
   function eduBookEnd(book) {
@@ -316,9 +404,25 @@
   function eduBookForDate(iso) {
     ensureEdu();
     var cur = db.edu.book || {};
-    var next = db.edu.nextBook;
-    if (next && Array.isArray(next.pages) && next.pages.length && next.startDate && String(iso) >= String(next.startDate)) {
-      return next;
+    var cursor = cur.startDate || L.todayISO();
+    if (String(iso) < String(cursor)) return cur;
+    var sequence = (db.edu.bookQueue || []).filter(function (id) {
+      return id === cur.id || !bookIsRead(id);
+    });
+    if (!sequence.length) sequence = [cur.id];
+    if (sequence[0] !== cur.id) sequence = [cur.id].concat(sequence.filter(function (id) { return id !== cur.id; }));
+    for (var i = 0; i < sequence.length; i++) {
+      var seed = i === 0 ? cur : catalogBookById(sequence[i]);
+      if (!seed) continue;
+      var packed = i === 0 ? cur : packSeedBook(seed, cursor);
+      var pages = packed.pages || [];
+      if (!pages.length) continue;
+      var end = L.addDays(cursor, pages.length - 1);
+      if (String(iso) >= String(cursor) && String(iso) <= String(end)) {
+        packed.startDate = cursor;
+        return packed;
+      }
+      cursor = L.addDays(end, 1);
     }
     return cur;
   }
@@ -4916,7 +5020,7 @@
     }
     var passCard = '<article class="edu-card' + (passOpen ? " open" : "") + (prog.passageDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><b>Lectura</b>" + (plan.bookTitle ? '<small class="edu-book-now">' + esc(plan.bookTitle) + "</small>" : "") + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
     if (audioOpen) {
@@ -5537,6 +5641,55 @@
         + "</article>";
     }).join("") || '<p class="help">Aún no hay lecturas.</p>';
   }
+  function bookCoverTone(id) {
+    var tones = ["#0f3d4c", "#1a6a78", "#1c6b45", "#b86a12", "#6b4ea0", "#8a3b3b", "#2f5570", "#3d5c3a"];
+    var n = 0;
+    String(id || "").split("").forEach(function (ch) { n += ch.charCodeAt(0); });
+    return tones[n % tones.length];
+  }
+  function adminBookLibraryHtml() {
+    var catalog = eduSeedCatalog();
+    var currentId = ((db.edu.bookQueue || [])[0]) || ((db.edu.book || {}).id);
+    var nextId = (db.edu.nextBook || {}).id || "";
+    var cards = catalog.map(function (b) {
+      var read = bookIsRead(b.id);
+      var now = b.id === currentId;
+      var next = b.id === nextId;
+      var label = now ? "Leyendo ahora" : (next ? "Siguiente" : (read ? "Leído · poner como siguiente" : "Poner como siguiente"));
+      return '<button type="button" class="lib-book' + (now ? " now" : "") + (next ? " next" : "") + (read ? " read" : "") + '" data-act="admin-book-pick-next" data-id="' + esc(b.id) + '">'
+        + '<span class="lib-cover" style="background:' + bookCoverTone(b.id) + '">'
+        + '<span class="lib-cover-spine"></span>'
+        + (read ? '<span class="lib-check" aria-label="Leído">' + icon("check") + "</span>" : "")
+        + '<small>' + esc((b.author || "Autor").split(" ").slice(-1)[0]) + "</small>"
+        + "<b>" + esc(b.title) + "</b></span>"
+        + '<span class="lib-meta"><strong>' + esc(b.title) + "</strong><em>" + esc(label) + "</em></span></button>";
+    }).join("");
+    return '<article class="card"><h3>Biblioteca</h3>'
+      + '<p class="help">Hay ' + catalog.length + " libros. Toca uno para dejarlo como siguiente lectura. El primero de la cola es el que se está leyendo.</p>"
+      + '<div class="lib-grid">' + cards + "</div></article>";
+  }
+  function adminBookQueueHtml() {
+    var queue = db.edu.bookQueue || [];
+    var currentId = queue[0] || "";
+    var rows = queue.map(function (id, i) {
+      var b = catalogBookById(id) || { title: id, author: "" };
+      var read = bookIsRead(id);
+      var now = id === currentId;
+      return '<article class="card edu-admin-row' + (now ? " admin-book-on" : "") + (read ? " admin-book-read" : "") + '">'
+        + '<div class="row-between"><strong>' + (i + 1) + ". " + esc(b.title || "Libro") + (now ? " · leyendo" : "") + (read ? " · leído" : "") + "</strong>"
+        + (read ? '<span class="lib-check-inline" aria-label="Leído">' + icon("check") + "</span>" : "")
+        + "</div>"
+        + '<p class="help">' + esc(b.author || "") + (now ? " · este es el libro actual" : "") + "</p>"
+        + '<div class="edu-admin-event-acts">'
+        + (i > 0 ? '<button type="button" class="text-link" data-act="admin-book-move" data-i="' + i + '" data-dir="-1">Subir</button>' : "")
+        + (i < queue.length - 1 ? '<button type="button" class="text-link" data-act="admin-book-move" data-i="' + i + '" data-dir="1">Bajar</button>' : "")
+        + (!now ? '<button type="button" class="text-link" data-act="admin-book-now" data-id="' + esc(id) + '">Leer ahora</button>' : "")
+        + "</div></article>";
+    }).join("") || '<p class="help">Aún no hay libros en la cola.</p>';
+    return '<article class="card"><h3>Cola de lectura</h3>'
+      + '<p class="help">Organiza los libros como la lista de audios. El primero es el que se lee. Al terminar, pasa al último puesto con un chulo y sigue el siguiente.</p></article>'
+      + '<h3 class="shop-label">Orden de lectura (' + queue.length + ")</h3>" + rows;
+  }
   function adminBookPaneHtml() {
     var book = db.edu.book || {};
     var pages = book.pages || [];
@@ -5549,11 +5702,13 @@
     var nextPages = next.pages || [];
     return '<article class="admin-book-now"><p class="help">Leyendo ahora</p><h3>' + esc(book.title || "Sin libro") + "</h3>"
       + '<p class="help">' + esc(book.author || "") + (pages.length ? " · día " + dayNow + " de " + pages.length + " · lectura de 8 minutos" : "") + "</p></article>"
+      + adminBookLibraryHtml()
+      + adminBookQueueHtml()
       + '<h3 class="shop-label">Lecturas del libro actual (' + pages.length + ")</h3>"
       + adminBookReadingsHtml(book, true)
       + '<article class="admin-book-now admin-book-next"><p class="help">Siguiente libro</p><h3>' + esc(next.title || "Preparando el siguiente") + "</h3>"
       + '<p class="help">' + esc(next.author || "") + (nextPages.length ? " · " + nextPages.length + " lecturas" : "") + (next.startDate ? " · empieza " + esc(eduShortDate(next.startDate)) : "") + "</p>"
-      + '<p class="help">Cuando termine el actual, sigue este. La app deja listo el que viene después.</p></article>'
+      + '<p class="help">Cuando termine el actual, sigue este. Organiza la cola o elige otro en la biblioteca.</p></article>'
       + '<h3 class="shop-label">Lecturas del siguiente libro (' + nextPages.length + ")</h3>"
       + adminBookReadingsHtml(next, false);
   }
@@ -5581,7 +5736,7 @@
       body = backBar + '<p class="help">Arma lo que el grupo verá cada día.</p><div class="admin-home-pals">'
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="cal"><span class="edu-ico ico-lectura">' + icon("calendar") + "</span><span><b>Calendario</b><small>Mira cada día que se va a reflejar</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="audio"><span class="edu-ico ico-audio">' + icon("headphones") + "</span><span><b>Audio</b><small>Lista que se reproduce y se repite</small></span></button>"
-        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="libro"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Libros</b><small>Lecturas diarias y siguiente libro</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="libro"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Libros</b><small>Biblioteca, cola de lectura y lecturas</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="frases"><span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><span><b>Frases</b><small>La app las arma sola; aquí las ajustas</small></span></button>"
         + "</div>";
     } else if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
@@ -8071,6 +8226,63 @@
         persist();
         render();
       }
+      return;
+    }
+    if (act === "admin-book-move") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var bookMove = Number(t.dataset.i);
+      var bookDir = Number(t.dataset.dir) || 0;
+      var bookTo = bookMove + bookDir;
+      var bookQueue = db.edu.bookQueue || [];
+      if (bookMove >= 0 && bookTo >= 0 && bookTo < bookQueue.length) {
+        var bookSwap = bookQueue[bookMove];
+        bookQueue[bookMove] = bookQueue[bookTo];
+        bookQueue[bookTo] = bookSwap;
+        db.edu.bookQueue = bookQueue;
+        applyQueueHeadAsCurrent();
+        persist();
+        syncQueueCurrentBook();
+        ensureNextEduBook();
+        toast("Orden de lectura actualizado.");
+        render();
+      }
+      return;
+    }
+    if (act === "admin-book-pick-next") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var pickId = String(t.dataset.id || "");
+      var pickQueue = (db.edu.bookQueue || []).slice();
+      if (!pickId || pickQueue.indexOf(pickId) < 0) return;
+      if (pickQueue[0] === pickId) {
+        toast("Ese libro ya se está leyendo.");
+        return;
+      }
+      if (bookIsRead(pickId)) delete db.edu.booksRead[pickId];
+      pickQueue = pickQueue.filter(function (id) { return id !== pickId; });
+      pickQueue.splice(1, 0, pickId);
+      db.edu.bookQueue = pickQueue;
+      persist();
+      ensureNextEduBook();
+      toast("Quedó como siguiente libro.");
+      render();
+      return;
+    }
+    if (act === "admin-book-now") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var nowId = String(t.dataset.id || "");
+      var nowQueue = (db.edu.bookQueue || []).slice();
+      if (!nowId || nowQueue.indexOf(nowId) < 0) return;
+      if (bookIsRead(nowId)) delete db.edu.booksRead[nowId];
+      nowQueue = [nowId].concat(nowQueue.filter(function (id) { return id !== nowId; }));
+      db.edu.bookQueue = nowQueue;
+      persist();
+      syncQueueCurrentBook();
+      ensureNextEduBook();
+      toast("Ahora se lee este libro.");
+      render();
       return;
     }
     if (act === "admin-book-paste") {
