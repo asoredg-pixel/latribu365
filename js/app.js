@@ -3494,6 +3494,7 @@
 
   function header() {
     var r = route();
+    if (r.name === "day") return "";
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "admin" || r.name === "home" || r.name === "history" || r.name === "register") {
@@ -5041,7 +5042,6 @@
     var quoteOpen = ui.eduExpand === "quote";
     var passOpen = ui.eduExpand === "passage";
     var audioOpen = ui.eduExpand === "audio";
-    var isTodayView = dayDraft.date === today;
     var quoteCard = '<article class="edu-card' + (quoteOpen ? " open" : "") + (prog.quoteSeen ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="quote">'
       + '<span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
@@ -5086,28 +5086,28 @@
         + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
         + "</button>";
     }).join("");
-    var eventsOpen = !!ui.eduEventsOpen;
-    var eventsBlock = '<section class="edu-events' + (eventsOpen ? " open" : "") + '">'
-      + '<button type="button" class="edu-event-banner" data-act="edu-events-toggle" aria-expanded="' + (eventsOpen ? "true" : "false") + '">'
-      + "<b>Eventos</b>"
-      + '<span class="edu-event-arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>'
-      + "</button>"
-      + (eventsOpen
-        ? (eventPals
-          ? '<div class="edu-event-pals">' + eventPals + "</div>"
-          : '<div class="edu-events-empty" role="img" aria-label="Nada programado">' + icon("calendarOff") + "</div>")
-        : "")
+    var eventsBlock = '<section class="edu-events">'
+      + '<div class="edu-event-rule" aria-hidden="true"></div>'
+      + '<div class="edu-event-stage">'
+      + '<div class="edu-event-watermark" aria-hidden="true">'
+      + '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'
+      + '<rect x="18" y="24" width="84" height="78" rx="10"/>'
+      + '<path d="M18 46h84"/>'
+      + '<path d="M38 16v16M82 16v16"/>'
+      + '<path d="M34 62h12M54 62h12M74 62h12M34 78h12M54 78h12M74 78h12"/>'
+      + "</svg>"
+      + "</div>"
+      + (eventPals ? '<div class="edu-event-pals">' + eventPals + "</div>" : "")
+      + "</div>"
       + "</section>";
     return '<section class="screen flat edu-day">'
       + '<div class="edu-top">'
       + '<div class="week">' + week + "</div>"
       + '<div class="daybar" aria-label="Avance del día"><i style="width:' + fill + '%"></i></div>'
-      + '<p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Empieza la racha de hoy") + "</p>"
+      + '<p class="streak-note">' + esc(coach.note) + "</p>"
       + "</div>"
       + '<header class="edu-hero">'
-      + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + (isTodayView ? "" : " · anterior") + "</p>"
       + '<h2 class="edu-day-title">' + esc(coach.title) + "</h2>"
-      + '<p class="edu-coach">' + esc(coach.note) + "</p>"
       + "</header>"
       + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
       + eventsBlock
@@ -7861,11 +7861,6 @@
     if (act === "edu-expand") {
       var which = t.dataset.which || "";
       ui.eduExpand = ui.eduExpand === which ? "" : which;
-      render();
-      return;
-    }
-    if (act === "edu-events-toggle") {
-      ui.eduEventsOpen = !ui.eduEventsOpen;
       render();
       return;
     }
