@@ -161,6 +161,13 @@
     });
     return upcoming.concat(past);
   }
+  function eduEventIsPast(ev) {
+    var date = String((ev && ev.date) || "");
+    return !!date && date < L.todayISO();
+  }
+  function eduEventsVisible() {
+    return eduEventsSorted().filter(function (ev) { return !eduEventIsPast(ev); });
+  }
   function eduEventById(id) {
     ensureEdu();
     return (db.edu.events || []).filter(function (e) { return e.id === id; })[0] || null;
@@ -5034,15 +5041,13 @@
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="audio">'
       + '<span class="edu-ico ico-audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
-    var events = eduEventsSorted();
-    var todayIso = L.todayISO();
+    var events = eduEventsVisible();
     var eventPals = events.map(function (ev) {
-      var past = String(ev.date || "") < todayIso;
       var thumbs = eduEventImages(ev);
       var thumb = thumbs[0]
         ? '<img class="edu-event-thumb" src="' + esc(thumbs[0]) + '" alt="">'
         : '<span class="edu-event-thumb empty">' + icon("calendar") + "</span>";
-      return '<button type="button" class="edu-event-pal' + (past ? " past" : "") + '" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
+      return '<button type="button" class="edu-event-pal" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
         + thumb
         + '<span class="edu-event-copy"><b>' + esc(ev.title || ev.type || "Evento") + "</b>"
         + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
@@ -5218,7 +5223,7 @@
   function eduEventHtml() {
     if (!ui.eduEventId) return "";
     var ev = eduEventById(ui.eduEventId);
-    if (!ev) return "";
+    if (!ev || eduEventIsPast(ev)) return "";
     var zoomOk = safeUrl(ev.zoomUrl);
     var otherOk = safeUrl(ev.otherUrl);
     var imgs = eduEventImages(ev);
@@ -8025,7 +8030,8 @@
     }
     if (act === "edu-event-open") {
       var openId = t.dataset.id || "";
-      if (!eduEventById(openId)) { toast("Ese evento ya no está."); return; }
+      var openEv = eduEventById(openId);
+      if (!openEv || eduEventIsPast(openEv)) { toast("Ese evento ya pasó."); return; }
       ui.eduEventId = openId;
       render();
       return;
@@ -8048,7 +8054,7 @@
     }
     if (act === "edu-event-share") {
       var shareEv = eduEventById(ui.eduEventId);
-      if (!shareEv) { toast("Ese evento ya no está."); return; }
+      if (!shareEv || eduEventIsPast(shareEv)) { toast("Ese evento ya pasó."); return; }
       var invite = eduEventInviteText(shareEv);
       var shareImgs = eduEventImages(shareEv);
       var files = [];
