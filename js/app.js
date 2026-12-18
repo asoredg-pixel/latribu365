@@ -8,7 +8,7 @@
   var draft = null;
   var resume = null;
   var dayDraft = null;
-  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null, adminBookQuery: "", adminBookHits: [], adminBookBusy: false, adminBookNote: "", adminBookFocus: false, adminBookCaret: 0, adminPickedTitle: "", adminPickedAuthor: "" };
+  var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduEventsOpen: false, eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null, adminBookQuery: "", adminBookHits: [], adminBookBusy: false, adminBookNote: "", adminBookFocus: false, adminBookCaret: 0, adminPickedTitle: "", adminPickedAuthor: "" };
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -5060,7 +5060,7 @@
     }
     var passCard = '<article class="edu-card' + (passOpen ? " open" : "") + (prog.passageDone ? " done-able" : "") + '">'
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="passage">'
-      + '<span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><b>Lectura</b>" + (plan.bookTitle ? '<small class="edu-book-now">' + esc(plan.bookTitle) + "</small>" : "") + eduCheckHtml(prog.passageDone)
+      + '<span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><b>Lectura</b>" + eduCheckHtml(prog.passageDone)
       + "</button>" + passBody + "</article>";
     var audioBody = "";
     if (audioOpen) {
@@ -5086,11 +5086,17 @@
         + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
         + "</button>";
     }).join("");
-    var eventsBlock = '<section class="edu-events">'
-      + '<div class="edu-event-banner"><span class="edu-ico ico-evento">' + icon("calendar") + "</span><b>Eventos</b></div>"
-      + (eventPals
-        ? '<div class="edu-event-pals">' + eventPals + "</div>"
-        : '<div class="edu-events-empty" role="img" aria-label="Nada programado">' + icon("calendarOff") + "</div>")
+    var eventsOpen = !!ui.eduEventsOpen;
+    var eventsBlock = '<section class="edu-events' + (eventsOpen ? " open" : "") + '">'
+      + '<button type="button" class="edu-event-banner" data-act="edu-events-toggle" aria-expanded="' + (eventsOpen ? "true" : "false") + '">'
+      + "<b>Eventos</b>"
+      + '<span class="edu-event-arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>'
+      + "</button>"
+      + (eventsOpen
+        ? (eventPals
+          ? '<div class="edu-event-pals">' + eventPals + "</div>"
+          : '<div class="edu-events-empty" role="img" aria-label="Nada programado">' + icon("calendarOff") + "</div>")
+        : "")
       + "</section>";
     return '<section class="screen flat edu-day">'
       + '<div class="edu-top">'
@@ -7855,6 +7861,11 @@
     if (act === "edu-expand") {
       var which = t.dataset.which || "";
       ui.eduExpand = ui.eduExpand === which ? "" : which;
+      render();
+      return;
+    }
+    if (act === "edu-events-toggle") {
+      ui.eduEventsOpen = !ui.eduEventsOpen;
       render();
       return;
     }

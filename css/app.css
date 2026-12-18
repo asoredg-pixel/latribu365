@@ -3079,7 +3079,6 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .edu-ico.ico-cita { background: #fff1dd; color: #a35d10; }
 .edu-ico.ico-lectura { background: #e4f3f4; color: #176978; }
 .edu-ico.ico-audio { background: #e6f4ec; color: #1b6a45; }
-.edu-ico.ico-evento { background: #eef1f8; color: #3d4f86; }
 .edu-day .week .wday {
   border: 0;
   background: transparent;
@@ -3424,17 +3423,37 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   border-radius: 14px; background: #e8eef0;
 }
 .lead-day .streak-note { margin-top: 10px; }
-.edu-events { margin-top: 14px; }
+.edu-events { margin-top: 16px; }
 .edu-event-banner {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px;
-  background: var(--edu-panel);
-  border: 1px solid var(--edu-line);
-  border-radius: 16px;
-  color: var(--edu-ink);
-  box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 8px 18px rgba(20, 33, 43, 0.035);
+  width: 100%;
+  border: 0;
+  background: linear-gradient(180deg, #123f4e, #1b6570);
+  color: #fff;
+  border-radius: 18px;
+  min-height: 54px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0;
+  padding: 8px 16px 6px;
+  font: inherit;
+  box-shadow: 0 8px 18px rgba(15, 61, 76, 0.16);
 }
-.edu-event-banner b { font-size: .98rem; font-weight: 650; }
+.edu-event-banner b {
+  font-size: .95rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.edu-event-arrow {
+  display: grid;
+  place-items: center;
+  line-height: 0;
+  margin-top: 1px;
+  transition: transform .18s ease;
+}
+.edu-events.open .edu-event-arrow { transform: rotate(180deg); }
+.edu-event-banner:active { transform: translateY(1px); }
 .edu-events-empty {
   margin: 8px 0 0;
   min-height: 56px;
