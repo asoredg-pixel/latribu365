@@ -881,7 +881,7 @@
       if (diff != null && diff >= 0 && diff < pages.length) pageIndex = diff;
     }
     var page = pageIndex >= 0 && pages[pageIndex] ? pages[pageIndex] : null;
-    var theme = sch.theme || (quote.book ? ("De " + quote.book) : "Devocional empresarial");
+    var theme = sch.theme || (quote.author ? quote.author : "Devocional empresarial");
     return {
       date: date,
       theme: theme,
@@ -5012,7 +5012,8 @@
       + '<span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
       + "</button>"
       + (quoteOpen
-        ? '<div class="edu-card-body"><p class="edu-meta">Inspirada en <strong>' + esc(plan.quote.book || "un libro") + "</strong>" + (plan.quote.author ? " · " + esc(plan.quote.author) : "") + "</p>"
+        ? '<div class="edu-card-body"><p class="edu-quote-line">' + esc(plan.quote.line || "") + "</p>"
+          + (plan.quote.author ? '<p class="edu-meta">' + esc(plan.quote.author) + "</p>" : "")
           + '<button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
         : "")
       + "</article>";
@@ -5374,7 +5375,7 @@
     plan = plan || eduDayPlan(eduViewDate());
     var q = plan.quote || {};
     var bgName = eduQuoteBgName(plan);
-    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm3";
     var W = 1080;
     var H = 1350;
     return Promise.all([
@@ -5428,8 +5429,7 @@
       ctx.shadowOffsetY = 0;
 
       var author = String(q.author || "").trim();
-      var bookName = String(q.book || "").trim();
-      var credit = author || bookName ? ("Inspirada en " + [bookName, author].filter(Boolean).join(" · ")) : "";
+      var credit = author;
       if (credit) {
         ctx.font = "700 26px 'Segoe UI', Helvetica, sans-serif";
         ctx.fillStyle = "rgba(255,255,255,0.92)";
@@ -5453,7 +5453,7 @@
             dataUrl: dataUrl,
             blob: blob,
             client: q.author || "Cita",
-            text: (q.line || "") + ((q.book || q.author) ? "\nInspirada en " + [q.book, q.author].filter(Boolean).join(", ") : ""),
+            text: (q.line || "") + (q.author ? "\n" + q.author : ""),
           });
         }, "image/jpeg", 0.92);
       });
@@ -5475,11 +5475,11 @@
       var y = 520;
       lines.forEach(function (ln, i) { ctx.fillText(ln, W / 2, y + i * 72); });
       ctx.font = "700 28px Segoe UI, sans-serif";
-      ctx.fillText("Inspirada en " + [q.book, q.author].filter(Boolean).join(" · "), W / 2, y + lines.length * 72 + 60);
+      ctx.fillText(String(q.author || "").trim(), W / 2, y + lines.length * 72 + 60);
       var dataUrl = canvas.toDataURL("image/jpeg", 0.9);
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
-          resolve({ key: key, dataUrl: dataUrl, blob: blob, client: q.author || "Cita", text: (q.line || "") + ((q.book || q.author) ? "\nInspirada en " + [q.book, q.author].filter(Boolean).join(", ") : "") });
+          resolve({ key: key, dataUrl: dataUrl, blob: blob, client: q.author || "Cita", text: (q.line || "") + (q.author ? "\n" + q.author : "") });
         }, "image/jpeg", 0.9);
       });
     });
@@ -5488,7 +5488,7 @@
   function ensureEduQuoteImage(force) {
     var plan = eduDayPlan(eduViewDate());
     var bgName = eduQuoteBgName(plan);
-    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm2";
+    var key = (plan.date || "") + "|" + plan.quoteIndex + "|" + bgName + "|wm3";
     if (!force && ui.eduQuoteCard && ui.eduQuoteCard.key === key && ui.eduQuoteCard.dataUrl) {
       return Promise.resolve(ui.eduQuoteCard);
     }
@@ -5584,7 +5584,7 @@
     return '<section class="admin-day-detail">'
       + '<p class="admin-day-kicker">Así lo verá el grupo</p>'
       + '<h3 class="admin-day-title">' + esc(eduLongDate(day)) + "</h3>"
-      + '<article class="admin-preview-card cita"><span>Frase del día</span><b>' + esc((plan.quote.book || "Libro") + (plan.quote.author ? " · " + plan.quote.author : "")) + "</b><p>" + esc(plan.quote.line || "") + "</p>"
+      + '<article class="admin-preview-card cita"><span>Frase del día</span><b>' + esc(plan.quote.author || "Autor") + "</b><p>" + esc(plan.quote.line || "") + "</p>"
       + '<button type="button" class="text-link" data-act="admin-day-edit" data-which="quote">' + (edit === "quote" ? "Cerrar" : "Ajustar") + "</button>"
       + quoteEdit + "</article>"
       + '<article class="admin-preview-card lectura"><span>Lectura</span><b>' + esc(plan.bookTitle || "Libro") + "</b><p>" + esc(plan.pageLabel) + "</p>"
