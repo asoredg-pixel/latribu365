@@ -5565,7 +5565,7 @@
       + "</div>"
       + '<div class="admin-cal-week">' + heads + "</div>"
       + '<div class="admin-cal-grid">' + cells + "</div>"
-      + '<p class="help">Hay 1000 frases automáticas, en orden y una por día. Cuando se acaba la 1000, vuelve a la primera. En cada día puedes ajustar la frase.</p>'
+      + '<p class="help">Hay ' + eduQuotePool().length + ' frases automáticas, una por día. Cuando se acaban, vuelve a la primera. En cada día puedes ajustar la frase.</p>'
       + '<p class="admin-cal-legend"><i class="read"></i>Lectura <i class="audio"></i>Audio <i class="quote"></i>Frase ajustada</p>'
       + "</article>";
   }
