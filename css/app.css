@@ -3008,13 +3008,17 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   font-family: "Fraunces", Georgia, serif;
   font-optical-sizing: auto;
   font-weight: 600;
-  font-size: clamp(1.2rem, 4.4vw, 1.48rem);
-  line-height: 1.2;
+  font-size: clamp(1.15rem, 4.2vw, 1.42rem);
+  line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--edu-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.edu-coach {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--edu-soft);
 }
 .edu-section-label {
   margin: 0;
@@ -3109,13 +3113,6 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 @keyframes eduExpandIn {
   from { opacity: 0; transform: translateY(-2px); }
   to { opacity: 1; transform: none; }
-}
-.edu-quote-line {
-  margin: 0 0 6px;
-  color: var(--edu-ink, #16323c);
-  font-weight: 600;
-  font-size: .98rem;
-  line-height: 1.4;
 }
 .edu-meta, .edu-ref {
   margin: 0 0 8px;

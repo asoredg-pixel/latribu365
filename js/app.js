@@ -4986,6 +4986,39 @@
       : '<span class="edu-check" aria-hidden="true"></span>';
   }
 
+  function eduHadDevotion() {
+    var days = db.checkins || {};
+    return Object.keys(days).some(function (iso) { return L.isCheckinDone(days[iso]); });
+  }
+
+  function eduCoachCopy(today, streak) {
+    var titles = [
+      "Haz hoy tu devocional empresarial.",
+      "Un rato de enfoque ordena el día del negocio.",
+      "Cita, lectura y audio: el día empieza por dentro.",
+      "Constancia pequeña, negocio más firme.",
+      "Antes de atender a otros, alinea tu mente.",
+      "El crecimiento diario sostiene tu liderazgo."
+    ];
+    var title = titles[L.lessonIndex(today, titles.length)] || titles[0];
+    var todayDone = L.isCheckinDone(db.checkins[today]);
+    var note;
+    if (streak >= 21 && todayDone) {
+      note = "Llevas " + streak + " días seguidos. El hábito ya está en marcha: mañana sigue igual.";
+    } else if (streak >= 21) {
+      note = "Llevas " + streak + " días. Hoy cierra el día y no sueltes el hábito.";
+    } else if (streak > 0 && todayDone) {
+      note = "Vas " + streak + " de 21 días. Mañana suma otro: así se forma el hábito.";
+    } else if (streak > 0) {
+      note = "Llevas " + streak + (streak === 1 ? " día" : " días") + ". Hoy suma uno más hacia los 21: en ese punto el hábito se asienta.";
+    } else if (eduHadDevotion()) {
+      note = "La racha se cortó. Hoy puedes retomarla y volver a contar hacia los 21 días.";
+    } else {
+      note = "Empieza hoy. Con 21 días seguidos se forma el hábito del devocional empresarial.";
+    }
+    return { title: title, note: note };
+  }
+
   function viewDay() {
     if (!dayDraft) loadDayDraft({ forceToday: true });
     else loadDayDraft();
@@ -4993,6 +5026,7 @@
     var plan = eduDayPlan(dayDraft.date);
     var prog = eduProgress(dayDraft.date);
     var streak = L.streakCount(db.checkins, today);
+    var coach = eduCoachCopy(today, streak);
     var days = L.recentDays(today, 7);
     var week = days.map(function (d) {
       var on = L.isCheckinDone(db.checkins[d]);
@@ -5012,9 +5046,7 @@
       + '<span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><b>Cita diaria</b>" + eduCheckHtml(prog.quoteSeen)
       + "</button>"
       + (quoteOpen
-        ? '<div class="edu-card-body"><p class="edu-quote-line">' + esc(plan.quote.line || "") + "</p>"
-          + (plan.quote.author ? '<p class="edu-meta">' + esc(plan.quote.author) + "</p>" : "")
-          + '<button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
+        ? '<div class="edu-card-body"><button type="button" class="btn edu-action" data-act="edu-quote-open">Leer</button></div>'
         : "")
       + "</article>";
     var passBody = "";
@@ -5067,8 +5099,8 @@
       + "</div>"
       + '<header class="edu-hero">'
       + '<p class="edu-date">' + esc(eduShortDate(dayDraft.date)) + (isTodayView ? "" : " · anterior") + "</p>"
-      + '<h2 class="edu-day-title">' + esc(plan.theme) + "</h2>"
-      + '<p class="edu-section-label">' + (isTodayView ? "Tus 3 pasos de hoy" : "Pasos de ese día") + "</p>"
+      + '<h2 class="edu-day-title">' + esc(coach.title) + "</h2>"
+      + '<p class="edu-coach">' + esc(coach.note) + "</p>"
       + "</header>"
       + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
       + eventsBlock
