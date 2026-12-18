@@ -861,9 +861,8 @@
     return !!(db && db.settings && db.settings.role === "admin");
   }
   function eduQuotePool() {
-    var base = (typeof PHRASES !== "undefined" && PHRASES.length) ? PHRASES : [];
-    var custom = (db.edu && db.edu.quotes) || [];
-    return base.concat(custom);
+    var list = window.N21_EDU_QUOTES;
+    return (Array.isArray(list) && list.length) ? list : [];
   }
   function eduDayPlan(iso) {
     ensureEdu();
@@ -5561,6 +5560,7 @@
       + "</div>"
       + '<div class="admin-cal-week">' + heads + "</div>"
       + '<div class="admin-cal-grid">' + cells + "</div>"
+      + '<p class="help">Hay 1000 frases automáticas, en orden y una por día. Cuando se acaba la 1000, vuelve a la primera. En cada día puedes ajustar la frase.</p>'
       + '<p class="admin-cal-legend"><i class="read"></i>Lectura <i class="audio"></i>Audio <i class="quote"></i>Frase ajustada</p>'
       + "</article>";
   }
@@ -5570,7 +5570,7 @@
     var edit = ui.adminDayEdit || "";
     var pool = eduQuotePool();
     var qOpts = pool.map(function (q, i) {
-      return '<option value="' + i + '"' + (Number(plan.quoteIndex) === i ? " selected" : "") + ">" + esc((q.author || "Autor") + ": " + String(q.line || "").slice(0, 48)) + "</option>";
+      return '<option value="' + i + '"' + (Number(plan.quoteIndex) === i ? " selected" : "") + ">" + (i + 1) + ". " + esc((q.author || "Autor") + ": " + String(q.line || "").slice(0, 42)) + "</option>";
     }).join("");
     var quoteEdit = edit === "quote"
       ? '<label class="field"><span>Ajustar frase de este día</span><select class="input" id="ad-quote">' + qOpts + "</select></label>"
@@ -5725,7 +5725,7 @@
     ensureEdu();
     if (ui.adminTab === "mes" || ui.adminTab === "audios") ui.adminTab = "edu";
     if (ui.adminTab === "libro") { ui.adminTab = "edu"; ui.adminEduPane = "libro"; }
-    if (ui.adminTab === "frases") { ui.adminTab = "edu"; ui.adminEduPane = "frases"; }
+    if (ui.adminTab === "frases") { ui.adminTab = "edu"; ui.adminEduPane = "cal"; }
     if (!ui.adminTab) ui.adminTab = "home";
     var body = "";
     if (ui.adminTab === "home") {
@@ -5743,26 +5743,13 @@
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="cal"><span class="edu-ico ico-lectura">' + icon("calendar") + "</span><span><b>Calendario</b><small>Mira cada día que se va a reflejar</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="audio"><span class="edu-ico ico-audio">' + icon("headphones") + "</span><span><b>Audio</b><small>Lista que se reproduce y se repite</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="libro"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Libros</b><small>Biblioteca, cola de lectura y lecturas</small></span></button>"
-        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="frases"><span class="edu-ico ico-cita">' + icon("quoteMarks") + "</span><span><b>Frases</b><small>La app las arma sola; aquí las ajustas</small></span></button>"
         + "</div>";
     } else if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
-      var pool = eduQuotePool();
-      var baseLen = (typeof PHRASES !== "undefined" && PHRASES.length) ? PHRASES.length : 0;
-      var rows = pool.map(function (q, i) {
-        var customIdx = i - baseLen;
-        var canDel = customIdx >= 0;
-        return '<article class="card edu-admin-row"><p class="phrase">' + esc(q.line) + '</p><small>' + esc(q.author || "") + (q.book ? " · " + esc(q.book) : "") + (canDel ? "" : " · base") + "</small>"
-          + (canDel
-            ? '<button type="button" class="text-link" data-act="admin-quote-del" data-i="' + customIdx + '">Quitar</button>'
-            : "") + "</article>";
-      }).join("") || '<p class="help">Sin frases. Agrega la primera.</p>';
-      body = backBar + '<article class="card"><h3>Nueva frase</h3>'
-        + '<label class="field"><span>Frase</span><textarea class="input" id="aq-line" rows="3" placeholder="Texto de la cita"></textarea></label>'
-        + '<label class="field"><span>Autor</span><input class="input" id="aq-author" placeholder="Autor"></label>'
-        + '<label class="field"><span>Libro</span><input class="input" id="aq-book" placeholder="Libro"></label>'
-        + '<button type="button" class="btn primary" data-act="admin-quote-add">Agregar frase</button></article>'
-        + '<p class="help">Si no tocas nada, cada día sale una frase automática de esta lista.</p>'
-        + '<h3 class="shop-label">Frases (' + pool.length + ")</h3>" + rows;
+      ui.adminEduPane = "cal";
+      var dayFrase = ui.adminDay || L.todayISO();
+      ui.adminDay = dayFrase;
+      if (!ui.adminMonth) ui.adminMonth = dayFrase.slice(0, 7);
+      body = backBar + adminCalHtml() + adminDayDetailHtml(dayFrase);
     } else if (ui.adminTab === "edu" && ui.adminEduPane === "audio") {
       body = backBar + adminAudioPaneHtml();
     } else if (ui.adminTab === "edu" && (ui.adminEduPane === "libro" || ui.adminEduPane === "proximo")) {
@@ -6409,39 +6396,6 @@
   function sessionEntered() {
     return portalPassed;
   }
-
-  var PHRASES = [
-    { line: "Haz que tu dinero trabaje, y tu tiempo vuelve a ser tuyo.", book: "Padre rico, padre pobre", author: "Robert T. Kiyosaki" },
-    { line: "El negocio se aprende poniéndolo en marcha, no solo leyéndolo.", book: "La escuela de negocios", author: "Robert T. Kiyosaki" },
-    { line: "La libertad empieza cuando dejas de cambiar todas tus horas por un cheque.", book: "El cuadrante del flujo de dinero", author: "Robert T. Kiyosaki" },
-    { line: "Un deseo claro, repetido cada día, termina abriendo el camino.", book: "Piense y hágase rico", author: "Napoleon Hill" },
-    { line: "Tu cuenta crece hasta donde te permites merecer.", book: "Los secretos de la mente millonaria", author: "T. Harv Eker" },
-    { line: "Aparta una parte de cada peso antes de decidir en qué gastarlo.", book: "El hombre más rico de Babilonia", author: "George S. Clason" },
-    { line: "La riqueza es lo que no se va y el tiempo que eso te devuelve.", book: "La psicología del dinero", author: "Morgan Housel" },
-    { line: "Quien decide el futuro primero deja de improvisar el presente.", book: "Dinero: domina el juego", author: "Tony Robbins" },
-    { line: "La gente se abre cuando se siente escuchada de verdad.", book: "Cómo ganar amigos e influir sobre las personas", author: "Dale Carnegie" },
-    { line: "La confianza se gana en lo pequeño y se nota en lo grande.", book: "Las 21 leyes irrefutables del liderazgo", author: "John C. Maxwell" },
-    { line: "Liderar es ayudar a otros a ver lo que todavía no ven en sí mismos.", book: "Desarrolle el líder que está en usted", author: "John C. Maxwell" },
-    { line: "Empieza por lo que sí depende de ti. Ahí nace el resultado.", book: "Los 7 hábitos de la gente altamente efectiva", author: "Stephen R. Covey" },
-    { line: "Una causa clara hace que la gente camine contigo.", book: "Líderes con una causa", author: "Alba Luz González" },
-    { line: "La oportunidad pasa. La libertad se elige a tiempo.", book: "Libertad y oportunidad", author: "Catalina Cortés y Fernando Palacio" },
-    { line: "Este negocio premia a quien sirve y no se rinde.", book: "Las maravillas de este negocio", author: "Mary Flor y Edio Aray" },
-    { line: "El tamaño de tu sueño pone el techo de tu esfuerzo.", book: "La magia de pensar en grande", author: "David J. Schwartz" },
-    { line: "Lo pequeño, repetido, cambia la vida que todavía nadie ve.", book: "Hábitos atómicos", author: "James Clear" },
-    { line: "El que escucha lo que de verdad quiere empieza a encontrar el camino.", book: "El alquimista", author: "Paulo Coelho" },
-    { line: "Suelta la excusa que ya te sabes de memoria.", book: "Tus zonas erróneas", author: "Wayne Dyer" },
-    { line: "Un para qué claro sostiene los días difíciles.", book: "El hombre en busca de sentido", author: "Viktor Frankl" },
-    { line: "Tu ánimo decide la calidad del siguiente paso.", book: "Poder sin límites", author: "Anthony Robbins" },
-    { line: "La idea vale cuando tus pies se mueven.", book: "Tienes que tomar acción", author: "Tim Foley" },
-    { line: "Trata tu negocio como una profesión y la gente lo va a notar.", book: "Go Pro", author: "Eric Worre" },
-    { line: "El primer año se gana con constancia, no con un golpe de suerte.", book: "Su primer año en el network marketing", author: "Mark Yarnell y Rene Reid Yarnell" },
-    { line: "Quien se toma esto en serio construye una profesión.", book: "Los nuevos profesionales", author: "Charles W. King y James W. Robinson" },
-    { line: "La ola favorece a quien aprende a nadar antes de quedarse mirando.", book: "Ola 4", author: "Richard Poe" },
-    { line: "El rango llega después de la persona en la que te conviertes.", book: "Tú puedes ser Diamante", author: "Bob Andrews" },
-    { line: "Si alguien abrió el camino aquí, también existe para ti.", book: "Primer Diamante en Colombia", author: "Alejandro Illera" },
-    { line: "Ayudar a otros a construir es la idea que se multiplica.", book: "La idea de Amway", author: "Ron Ball" },
-    { line: "Ganas de verdad cuando la persona de al lado también gana.", book: "Capitalismo solidario", author: "Rich DeVos" },
-  ];
 
   function flagMark(id) {
     var art = {
@@ -8286,28 +8240,6 @@
       else delete db.edu.schedule[dayClear];
       persist();
       toast("Volvió la frase automática.");
-      render();
-      return;
-    }
-    if (act === "admin-quote-add") {
-      if (!isAdmin()) return;
-      ensureEdu();
-      var line = (document.getElementById("aq-line") || {}).value || "";
-      var author = (document.getElementById("aq-author") || {}).value || "";
-      var bookQ = (document.getElementById("aq-book") || {}).value || "";
-      if (!String(line).trim()) { toast("Escribe la frase."); return; }
-      db.edu.quotes.push({ line: String(line).trim(), author: String(author).trim(), book: String(bookQ).trim() });
-      persist();
-      toast("Frase agregada.");
-      render();
-      return;
-    }
-    if (act === "admin-quote-del") {
-      if (!isAdmin()) return;
-      ensureEdu();
-      var qiDel = Number(t.dataset.i);
-      if (qiDel >= 0) db.edu.quotes.splice(qiDel, 1);
-      persist();
       render();
       return;
     }
