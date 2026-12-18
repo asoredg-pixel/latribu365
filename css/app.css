@@ -2063,6 +2063,7 @@ button.loyalty-pal-card.crono.on {
   gap: 8px;
   margin: 0 0 14px;
 }
+.cash-reg-pals { margin-top: 2px; }
 .cash-jump {
   display: flex;
   align-items: center;

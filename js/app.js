@@ -2819,6 +2819,7 @@
     if (stack.length <= 1) return;
     var leaving = route();
     stack.pop();
+    if (leaving.name === "caja-registros") ui.cajaRegReturn = false;
     if (resume && leaving.name === "form" && (leaving.kind === "producto" || leaving.kind === "cliente")) {
       draft = resume.draft;
       resume = null;
@@ -3561,6 +3562,7 @@
       "caja-cobrar": "Por cobrar",
       "caja-deudas": "Deudas",
       "caja-movimientos": "Movimientos de caja",
+      "caja-registros": ({ venta: "Ventas", compra: "Compras", ingreso: "Ingresos", sacada: "Sacadas" })[ui.cajaRegFilter] || "Registros",
       settings: "Ajustes",
       product: r.product || "Producto",
       day: "Educación",
@@ -4102,7 +4104,7 @@
   function viewHistory() {
     var mode = ui.histMode === "lista" ? "lista" : (ui.histMode === "caja" ? "caja" : "grafica");
     var tabs = '<div class="hist-tabs three">'
-      + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Caja</button>'
+      + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Registros</button>'
       + '<button type="button" class="hist-tab' + (mode === "grafica" ? " on" : "") + '" data-act="hist-mode" data-mode="grafica">Gráfica</button>'
       + '<button type="button" class="hist-tab' + (mode === "lista" ? " on" : "") + '" data-act="hist-mode" data-mode="lista">Datos</button>'
       + "</div>";
@@ -4273,7 +4275,33 @@
       + '<div class="cash-jumps">'
       + '<button type="button" class="cash-jump" data-act="push" data-to="caja-cobrar"><span><b>Por cobrar</b><small>' + esc(cobrarHint) + '</small></span><strong class="amt out">' + money(s.receivable) + "</strong></button>"
       + '<button type="button" class="cash-jump" data-act="push" data-to="caja-deudas"><span><b>Deudas</b><small>' + esc(deudaHint) + '</small></span><strong class="amt">' + money(s.debtTotal) + "</strong></button>"
+      + "</div>"
+      + '<div class="move-palettes cash-reg-pals">'
+      + [
+        { id: "venta", label: "Venta", tone: "sell", ico: "bag" },
+        { id: "compra", label: "Compra", tone: "buy", ico: "cart" },
+        { id: "ingreso", label: "Ingreso", tone: "in", ico: "deposit" },
+        { id: "sacada", label: "Sacada", tone: "out", ico: "withdraw" },
+      ].map(function (p) {
+        return '<button type="button" class="move-pal ' + p.tone + '" data-act="caja-registro" data-value="' + p.id + '"><span class="biz-ico ' + p.tone + '">' + icon(p.ico) + "</span><b>" + p.label + "</b></button>";
+      }).join("")
       + "</div>";
+  }
+
+  function viewCajaRegistros() {
+    var filter = ui.cajaRegFilter || "venta";
+    var titles = { venta: "Ventas", compra: "Compras", ingreso: "Ingresos", sacada: "Sacadas" };
+    var rows = movements().filter(function (m) { return m.group === filter; });
+    var limit = Math.max(20, L.num(ui.cajaRegLimit) || 20);
+    var shown = rows.slice(0, limit);
+    var more = rows.length > shown.length
+      ? '<button type="button" class="btn ghost" data-act="caja-reg-more">Más</button>'
+      : "";
+    return '<section class="screen plain">'
+      + '<article class="hero-card"><p class="kicker">Registros</p><h2>' + esc(titles[filter] || "Registros") + '</h2><p class="help">Toca uno para verlo o ajustarlo. Con la flecha vuelves a Registros.</p></article>'
+      + '<section class="card list-card">' + (shown.map(rowHtml).join("") || '<p class="help">No hay registros en esta lista.</p>') + "</section>"
+      + more
+      + "</section>";
   }
 
   function viewCajaMovimientos() {
@@ -6412,6 +6440,7 @@
     if (r.name === "caja-cobrar") return viewCajaCobrar();
     if (r.name === "caja-deudas") return viewCajaDeudas();
     if (r.name === "caja-movimientos") return viewCajaMovimientos();
+    if (r.name === "caja-registros") return viewCajaRegistros();
     if (r.name === "inventory") return viewInventory();
     if (r.name === "catalog") return viewCatalog();
     if (r.name === "product") return viewProduct();
@@ -7786,7 +7815,14 @@
     ui.q = "";
     ui.bankOpen = false;
     persist();
-    if (wasEdit) stack = [{ name: "history" }];
+    if (wasEdit) {
+      if (ui.cajaRegReturn) {
+        ui.histMode = "caja";
+        stack = [{ name: "history" }, { name: "caja-registros" }];
+      } else {
+        stack = [{ name: "history" }];
+      }
+    }
     else if (kind === "producto") stack = [{ name: "history" }, { name: "catalog" }];
     else if (kind === "cliente") stack = [{ name: "history" }, { name: "clients" }];
     else if (kind === "caja-fuente" || kind === "ingresar" || kind === "sacar" || kind === "traslado" || kind === "fuente" || kind === "personal" || wasWalletEdit) {
@@ -8826,6 +8862,20 @@
       var nextMode = t.dataset.mode || "grafica";
       ui.histMode = nextMode === "lista" || nextMode === "caja" ? nextMode : "grafica";
       ui.histLimit = 20;
+      ui.cajaRegReturn = false;
+      render();
+      return;
+    }
+    if (act === "caja-registro") {
+      ui.cajaRegFilter = t.dataset.value || "venta";
+      ui.cajaRegLimit = 20;
+      ui.cajaRegReturn = true;
+      ui.histMode = "caja";
+      push({ name: "caja-registros" });
+      return;
+    }
+    if (act === "caja-reg-more") {
+      ui.cajaRegLimit = (L.num(ui.cajaRegLimit) || 20) + 20;
       render();
       return;
     }
@@ -8834,6 +8884,7 @@
       ui.histFilter = ui.histFilter === nextFilter && nextFilter !== "Todos" ? "Todos" : nextFilter;
       if (ui.histMode !== "caja") ui.histMode = "lista";
       ui.histLimit = 20;
+      ui.cajaRegReturn = false;
       render();
       return;
     }
