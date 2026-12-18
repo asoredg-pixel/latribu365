@@ -3169,6 +3169,7 @@
       check: '<path d="M5 12.5 10 17.5 19 7"/>',
       chat: '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>',
       calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M8 14h3M13 14h3M8 17h3"/>',
+      calendarOff: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9 14.5h6"/>',
       withdraw: '<path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
       swap: '<path d="M7 8h11"/><path d="M14 5l4 3-4 3"/><path d="M17 16H6"/><path d="M10 13l-4 3 4 3"/>',
       deposit: '<path d="M12 21V9"/><path d="M8 13l4-4 4 4"/><path d="M5 5h14"/>',
@@ -5051,7 +5052,7 @@
       + "</article>";
     var passBody = "";
     if (passOpen) {
-      passBody = '<div class="edu-card-body"><p class="edu-ref">' + esc(plan.pageLabel) + "</p>"
+      passBody = '<div class="edu-card-body">'
         + (plan.page
           ? '<button type="button" class="btn edu-action" data-act="edu-passage-open">Leer</button>'
           : '<p class="help">Sin lectura programada.</p>')
@@ -5086,10 +5087,10 @@
         + "</button>";
     }).join("");
     var eventsBlock = '<section class="edu-events">'
-      + '<p class="edu-section-label">Seminarios, juntas y convenciones</p>'
+      + '<div class="edu-event-banner"><span class="edu-ico ico-evento">' + icon("calendar") + "</span><b>Eventos</b></div>"
       + (eventPals
         ? '<div class="edu-event-pals">' + eventPals + "</div>"
-        : '<p class="help edu-events-empty">Pronto verás aquí las próximas reuniones.</p>')
+        : '<div class="edu-events-empty" role="img" aria-label="Nada programado">' + icon("calendarOff") + "</div>")
       + "</section>";
     return '<section class="screen flat edu-day">'
       + '<div class="edu-top">'
