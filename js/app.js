@@ -4268,13 +4268,13 @@
       + '<div class="cash-split">' + walletCards + "</div>"
       + '<button type="button" class="btn ghost cash-add" data-act="form" data-kind="caja-fuente">' + icon("plus") + " Añadir otra fuente</button>"
       + '<div class="cash-actions cash-actions-2">'
-      + '<button type="button" class="btn ghost" data-act="push" data-to="caja-movimientos"><img class="reg-mark" src="img/reg-movimientos.png?v=183" width="28" height="28" alt=""> Movimientos</button>'
-      + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado"><img class="reg-mark" src="img/reg-trasladar.png?v=183" width="28" height="28" alt=""> Trasladar</button>'
+      + '<button type="button" class="btn ghost" data-act="push" data-to="caja-movimientos"><img class="reg-mark" src="img/reg-movimientos.png?v=184" width="28" height="28" alt=""> Movimientos</button>'
+      + '<button type="button" class="btn ghost" data-act="form" data-kind="traslado"><img class="reg-mark" src="img/reg-trasladar.png?v=184" width="28" height="28" alt=""> Trasladar</button>'
       + "</div>"
       + "</article>"
       + '<div class="move-palettes cash-reg-pals">'
-      + '<button type="button" class="move-pal cobrar" data-act="push" data-to="caja-cobrar"><img class="reg-tile-ico" src="img/reg-cobrar.png?v=183" width="48" height="48" alt=""><span><b>Por cobrar</b><small>' + esc(money(s.receivable)) + " · " + esc(cobrarHint) + "</small></span></button>"
-      + '<button type="button" class="move-pal deudas" data-act="push" data-to="caja-deudas"><img class="reg-tile-ico" src="img/reg-deudas.png?v=183" width="48" height="48" alt=""><span><b>Deudas</b><small>' + esc(money(s.debtTotal)) + " · " + esc(deudaHint) + "</small></span></button>"
+      + '<button type="button" class="move-pal cobrar" data-act="push" data-to="caja-cobrar"><img class="reg-tile-ico" src="img/reg-cobrar.png?v=184" width="48" height="48" alt=""><span><b>Por cobrar</b><small>' + esc(money(s.receivable)) + " · " + esc(cobrarHint) + "</small></span></button>"
+      + '<button type="button" class="move-pal deudas" data-act="push" data-to="caja-deudas"><img class="reg-tile-ico" src="img/reg-deudas.png?v=184" width="48" height="48" alt=""><span><b>Deudas</b><small>' + esc(money(s.debtTotal)) + " · " + esc(deudaHint) + "</small></span></button>"
       + [
         { id: "venta", label: "Venta", tone: "sell", ico: "bag" },
         { id: "compra", label: "Compra", tone: "buy", ico: "cart" },
