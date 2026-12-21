@@ -1345,10 +1345,33 @@
         });
       }
       cloudUser = cloud.user;
-      if (!cloudUser) {
+      startSessionWatch();
+      if (sessionExpired()) {
+        clearSessionMark();
+        portalPassed = false;
+        if (cloudUser && window.AvanzaCloud.signOut) {
+          return window.AvanzaCloud.signOut().catch(function () {}).then(function () {
+            cloudUser = null;
+            loginError = "La sesión se cerró por inactividad.";
+            render();
+          });
+        }
+        cloudUser = null;
+        loginError = "La sesión se cerró por inactividad.";
         render();
         return;
       }
+      if (!cloudUser) {
+        if (sessionFresh()) {
+          return resumeFreshSession().then(function (ok) {
+            if (ok) return startCloudSession();
+            render();
+          });
+        }
+        render();
+        return;
+      }
+      if (sessionFresh()) portalPassed = true;
       return startCloudSession();
     });
   }
@@ -6755,6 +6778,93 @@
     return portalPassed;
   }
 
+  var SESSION_KEY = "n21-session";
+  var SESSION_IDLE_MS = 60 * 60 * 1000;
+  var sessionResumeBusy = false;
+  var sessionWriteAt = 0;
+  var sessionWatchOn = false;
+
+  function readSessionMark() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
+    catch (e) { return null; }
+  }
+  function writeSessionMark(entered) {
+    var prev = readSessionMark() || {};
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        at: Date.now(),
+        entered: entered == null ? !!prev.entered : !!entered,
+      }));
+    } catch (e) {}
+  }
+  function clearSessionMark() {
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function sessionAgeMs() {
+    var mark = readSessionMark();
+    if (!mark || !mark.at) return Infinity;
+    return Date.now() - Number(mark.at);
+  }
+  function sessionFresh() {
+    var mark = readSessionMark();
+    return !!(mark && mark.entered && sessionAgeMs() < SESSION_IDLE_MS);
+  }
+  function sessionExpired() {
+    var mark = readSessionMark();
+    return !!(mark && mark.at && sessionAgeMs() >= SESSION_IDLE_MS);
+  }
+  function noteSessionActivity() {
+    if (!portalPassed) return;
+    var now = Date.now();
+    if (now - sessionWriteAt < 10000) return;
+    sessionWriteAt = now;
+    writeSessionMark(true);
+  }
+  function closeIdleSession() {
+    portalPassed = false;
+    clearSessionMark();
+    cloudUser = null;
+    loginError = "La sesión se cerró por inactividad.";
+    if (window.AvanzaCloud && window.AvanzaCloud.signOut) {
+      window.AvanzaCloud.signOut().catch(function () {});
+    }
+    render();
+  }
+  function resumeFreshSession() {
+    if (!sessionFresh() || !window.AvanzaCloud || !window.AvanzaCloud.enter) return Promise.resolve(false);
+    if (cloudUser) {
+      portalPassed = true;
+      return Promise.resolve(true);
+    }
+    if (sessionResumeBusy) return Promise.resolve(false);
+    sessionResumeBusy = true;
+    return window.AvanzaCloud.enter().then(function (user) {
+      cloudUser = user || null;
+      sessionResumeBusy = false;
+      if (!cloudUser) return false;
+      portalPassed = true;
+      return true;
+    }).catch(function () {
+      sessionResumeBusy = false;
+      return false;
+    });
+  }
+  function startSessionWatch() {
+    if (sessionWatchOn) return;
+    sessionWatchOn = true;
+    ["pointerdown", "pointermove", "keydown", "touchstart", "scroll", "wheel"].forEach(function (name) {
+      window.addEventListener(name, noteSessionActivity, { passive: true });
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") checkIdleSession();
+    });
+    setInterval(checkIdleSession, 30000);
+  }
+  function checkIdleSession() {
+    if (!portalPassed && !sessionFresh()) return;
+    if (sessionExpired() || (portalPassed && !sessionFresh() && readSessionMark())) closeIdleSession();
+  }
+
   function flagMark(id) {
     var art = {
       AR: '<rect width="32" height="32" fill="#74ACDF"/><rect y="10.6" width="32" height="10.8" fill="#fff"/><circle cx="16" cy="16" r="3.1" fill="#F6B40E"/>',
@@ -7133,6 +7243,7 @@
       portalPassed = true;
       db.settings.seenWelcome = true;
       ui.countryOpen = false;
+      writeSessionMark(true);
       persist();
       render();
     }).catch(function () {
@@ -7241,6 +7352,17 @@
       return;
     }
     if (window.AvanzaCloud && window.AvanzaCloud.enabled && !cloudUser) {
+      if (sessionFresh() && !sessionResumeBusy) {
+        app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
+        resumeFreshSession().then(function (ok) {
+          if (ok) startCloudSession();
+          else {
+            clearSessionMark();
+            render();
+          }
+        });
+        return;
+      }
       app.innerHTML = viewGate();
       mountCaptcha();
       return;
@@ -7249,6 +7371,11 @@
       app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
       return;
     }
+    if (sessionExpired()) {
+      closeIdleSession();
+      return;
+    }
+    if (!sessionEntered() && sessionFresh()) portalPassed = true;
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
@@ -9596,6 +9723,7 @@
       portalPassed = true;
       db.settings.seenWelcome = true;
       ui.countryOpen = false;
+      writeSessionMark(true);
       persist();
       render();
       return;
@@ -10258,6 +10386,13 @@
     cloudUser = ev.detail || null;
     if (!authReady) return;
     if (!cloudUser) {
+      if (sessionFresh()) {
+        resumeFreshSession().then(function (ok) {
+          if (ok) startCloudSession();
+          else render();
+        });
+        return;
+      }
       render();
       return;
     }
