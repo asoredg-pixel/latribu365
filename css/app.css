@@ -2074,10 +2074,17 @@ button.loyalty-pal-card.crono.on {
   border: 1px solid var(--line);
   background: #fff;
   border-radius: 16px;
-  padding: 14px 14px;
+  padding: 10px 14px;
   box-shadow: var(--shadow);
   color: inherit;
 }
+.cash-jump-ico {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+.cash-jump > span { flex: 1; min-width: 0; }
 .cash-jump b {
   display: block;
   font-size: 1rem;
@@ -2262,6 +2269,12 @@ button.loyalty-pal-card.crono.on {
   font-size: .86rem;
 }
 .cash-actions .btn svg { width: 18px; height: 18px; }
+.cash-actions .btn .reg-mark {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
 .cash-hero .help { color: var(--muted); margin: 0; }
 .biz-ico.in { background: #fff0d6; color: #8a5a00; }
 .chip.add-chip {
