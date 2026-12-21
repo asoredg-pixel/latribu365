@@ -2233,6 +2233,12 @@
     }
     return "";
   }
+  function purchaseListTitle(base, group) {
+    var title = base || "Compra";
+    var pts = purchaseGroupPoints(group);
+    if (pts !== "" && pts != null) title += " · " + formatBuyPoints(pts) + " pts";
+    return title;
+  }
   function buyPointsField() {
     return '<label class="field"><span>Puntos de la compra</span><input class="input" data-field="buyPoints" inputmode="decimal" value="' + esc(draft.buyPoints || "") + '" placeholder="Ej. 181,08"></label>';
   }
@@ -4145,12 +4151,10 @@
           + (preview ? " · " + preview : "")
           + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : "");
       }
-      var buyPts = purchaseGroupPoints(group);
-      if (buyPts !== "" && buyPts != null) detail += " · " + formatBuyPoints(buyPts) + " pts";
       rows.push({
         date: p.date,
         kind: "Compra",
-        title: p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")),
+        title: purchaseListTitle(p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")), group),
         detail: detail,
         amount: amount,
         sign: "out",
@@ -4235,12 +4239,10 @@
           + (preview ? " · " + preview : "")
           + (paid ? " · " + paid : "");
       }
-      var buyPtsCaja = purchaseGroupPoints(group);
-      if (buyPtsCaja !== "" && buyPtsCaja != null) detail += " · " + formatBuyPoints(buyPtsCaja) + " pts";
       rows.push({
         date: p.date,
         kind: "Compra",
-        title: p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")),
+        title: purchaseListTitle(p.document || (group.length > 1 ? "Factura" : (p.product || "Compra")), group),
         detail: detail,
         amount: amount,
         sign: "out",
