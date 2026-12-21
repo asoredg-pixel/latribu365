@@ -3241,38 +3241,130 @@
     }
     return buyTotals().total;
   }
+  function purchaseIdKey(id) {
+    return id == null ? "" : String(id);
+  }
+  function purchaseEditRows() {
+    if (!draft || draft.kind !== "compra" || !draft.editId) return [];
+    var ids = {};
+    (draft.editPurchaseIds || []).forEach(function (id) {
+      var key = purchaseIdKey(id);
+      if (key) ids[key] = true;
+    });
+    var rows = (db.purchases || []).filter(function (p) { return p && ids[purchaseIdKey(p.id)]; });
+    if (rows.length) return rows;
+    var seed = (db.purchases || []).filter(function (p) { return p && purchaseIdKey(p.id) === purchaseIdKey(draft.editId); })[0];
+    if (seed) return purchasesGroupedWith(seed);
+    var doc = String(draft.document || "").trim().toUpperCase();
+    if (!doc) return [];
+    return (db.purchases || []).filter(function (p) {
+      return String(p.document || "").trim().toUpperCase() === doc;
+    });
+  }
   function purchaseOldTotal() {
     if (!draft || draft.kind !== "compra" || !draft.editId) return 0;
-    if (draft.editPurchaseIds && draft.editPurchaseIds.length) {
-      return (db.purchases || []).reduce(function (s, p) {
-        return draft.editPurchaseIds.indexOf(p.id) >= 0 ? s + L.num(p.cost) : s;
-      }, 0);
+    var rows = purchaseEditRows();
+    if (rows.length) {
+      return rows.reduce(function (s, p) { return s + L.costOfPurchase(p); }, 0);
     }
-    var one = (db.purchases || []).filter(function (p) { return p.id === draft.editId; })[0];
-    return one ? L.num(one.cost) : 0;
+    if (draft.editOldTotal != null && draft.editOldTotal !== "") return L.num(draft.editOldTotal);
+    return 0;
   }
   // En ajuste solo se exige caja por el incremento respecto a lo ya registrado.
   function purchaseCashExtra() {
     var need = purchaseNeedAmount();
-    if (!(need > 0)) return 0;
-    if (!draft.editId) return need;
+    if (!draft || !draft.editId) return need > 0 ? need : 0;
     return Math.max(0, need - purchaseOldTotal());
   }
-  function purchaseWalletCredit(from) {
-    if (!draft || draft.kind !== "compra" || !draft.editId) return 0;
-    var ch = L.cashChannel(from, db) || from;
-    var credit = 0;
-    if (draft.editPurchaseIds && draft.editPurchaseIds.length) {
-      (db.purchases || []).forEach(function (p) {
-        if (draft.editPurchaseIds.indexOf(p.id) >= 0 && L.cashChannel(p.paidWith, db) === ch) {
-          credit += L.num(p.cost);
-        }
-      });
-    } else {
-      var one = (db.purchases || []).filter(function (p) { return p.id === draft.editId; })[0];
-      if (one && L.cashChannel(one.paidWith, db) === ch) credit += L.num(one.cost);
+  function purchaseAdjustFundWallet(extra) {
+    if (!(extra > 0.01)) return "";
+    var selected = L.cashChannel(draft && draft.paidWith, db) || (draft && draft.paidWith) || "";
+    if (selected && walletBalance(selected) + 0.01 >= extra) return selected;
+    var names = L.walletNames(db);
+    for (var i = 0; i < names.length; i++) {
+      if (walletBalance(names[i]) + 0.01 >= extra) return names[i];
     }
-    return credit;
+    return "";
+  }
+  function purchaseEditCashPlan() {
+    var rows = purchaseEditRows();
+    var oldTotal = purchaseOldTotal();
+    var newTotal = purchaseNeedAmount();
+    var extra = Math.max(0, newTotal - oldTotal);
+    var selected = L.cashChannel(draft && draft.paidWith, db) || (draft && draft.paidWith) || "";
+    var original = "";
+    var refund = {};
+    var legacy = rows.length > 0;
+    if (!rows.length) legacy = false;
+    rows.forEach(function (p) {
+      if (!p.legacy && L.purchaseMovesCash(p)) legacy = false;
+      var ch = L.cashChannel(p.paidWith, db);
+      if (!original && ch) original = ch;
+      if (L.purchaseMovesCash(p) && ch) refund[ch] = (refund[ch] || 0) + L.costOfPurchase(p);
+    });
+    if (!original) original = selected;
+    function covered(wallet) {
+      if (!wallet) return false;
+      return walletBalance(wallet) + (refund[wallet] || 0) + 0.01 >= newTotal;
+    }
+    if (!(extra > 0.01)) {
+      var paySame = selected || original;
+      if (!legacy && selected && !covered(selected)) paySame = original || selected;
+      return { ok: true, extra: 0, paidWith: paySame, legacy: legacy, fundFrom: "", move: "" };
+    }
+    var fund = purchaseAdjustFundWallet(extra);
+    if (!fund) return { ok: false, extra: extra, paidWith: selected || original, legacy: legacy, fundFrom: "", move: "" };
+    if (!legacy && covered(selected)) {
+      return { ok: true, extra: extra, paidWith: selected, legacy: false, fundFrom: "", move: "" };
+    }
+    if (legacy) {
+      return { ok: true, extra: extra, paidWith: selected || original, legacy: true, fundFrom: fund, move: "sacar" };
+    }
+    var linePay = original || selected;
+    if (fund === linePay) {
+      return { ok: true, extra: extra, paidWith: linePay, legacy: false, fundFrom: "", move: "" };
+    }
+    return { ok: true, extra: extra, paidWith: linePay, legacy: false, fundFrom: fund, move: "traslado" };
+  }
+  function purchaseEditShortMessage() {
+    if (!draft || draft.kind !== "compra" || !draft.editId) return "";
+    var plan = purchaseEditCashPlan();
+    if (plan.ok) return "";
+    var bits = L.walletNames(db).map(function (n) { return n + ": " + money(walletBalance(n)); });
+    return "El ajuste aumenta la factura en " + money(plan.extra) + " y ninguna fuente tiene ese saldo. " + bits.join(" · ") + ".";
+  }
+  function applyPurchaseAdjustCash(plan, d) {
+    if (!plan || !(plan.extra > 0.01) || !plan.fundFrom) return;
+    db.cashMoves = db.cashMoves || [];
+    if (plan.move === "sacar") {
+      db.cashMoves.push({
+        id: L.uid("x"),
+        date: d.date,
+        kind: "sacar",
+        amount: plan.extra,
+        from: plan.fundFrom,
+        to: "",
+        note: "Ajuste factura " + (d.document || ""),
+        by: person(),
+        legacy: false,
+        reason: "uso",
+        debtId: "",
+      });
+      return;
+    }
+    if (plan.move === "traslado" && plan.fundFrom !== plan.paidWith) {
+      db.cashMoves.push({
+        id: L.uid("x"),
+        date: d.date,
+        kind: "traslado",
+        amount: plan.extra,
+        from: plan.fundFrom,
+        to: plan.paidWith,
+        note: "Ajuste factura " + (d.document || ""),
+        by: person(),
+        legacy: false,
+      });
+    }
   }
   function cashShortMessage() {
     if (!draft) return "";
@@ -3284,6 +3376,7 @@
       from = L.cashChannel(draft.from, db) || L.efectivoName(db);
       verb = "sacar";
     } else if (draft.kind === "compra") {
+      if (draft.editId) return purchaseEditShortMessage();
       if (!draft.paidWith) return "";
       amt = purchaseCashExtra();
       from = L.cashChannel(draft.paidWith, db) || draft.paidWith;
@@ -4454,6 +4547,7 @@
           ivaPct: "0",
           document: oneShip.document || "",
           buyPoints: formatBuyPoints(oneShip.buyPoints),
+          editOldTotal: L.costOfPurchase(oneShip),
           type: "Envío",
           paidWith: L.cashLabel(oneShip.paidWith) || "",
           note: oneShip.note || "",
@@ -4465,6 +4559,7 @@
       return defaultDraft("compra", {
         editId: buyGroup[0].id,
         editPurchaseIds: buyGroup.map(function (g) { return g.id; }),
+        editOldTotal: buyGroup.reduce(function (s, g) { return s + L.costOfPurchase(g); }, 0),
         date: buyGroup[0].date,
         document: buyGroup[0].document || "",
         buyPoints: formatBuyPoints(purchaseGroupPoints(buyGroup)),
@@ -6560,6 +6655,7 @@
           + field("Nota", "note", "text")
           + '<div class="preview"><span class="help">Total de esta línea</span><b>' + money(editCost) + "</b></div>"
           + buyPointsField()
+          + '<p class="help">En el ajuste solo se pide caja si la factura aumenta. Los puntos se pueden guardar con el saldo actual de caja.</p>'
           + '<p class="err" id="cash-short"' + (shortBuyEdit ? "" : " hidden") + ">" + esc(shortBuyEdit) + "</p>";
       } else {
         var linesBuy = buyLines();
@@ -6582,6 +6678,7 @@
           + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
           + "</div>"
           + buyPointsField()
+          + (draft.editId ? '<p class="help">En el ajuste solo se pide caja si la factura aumenta. Quitar un producto se puede guardar. Agregar uno pide que alguna fuente tenga ese valor. Los puntos se pueden guardar con el saldo actual de caja.</p>' : "")
           + '<p class="err" id="cash-short"' + (shortBuy ? "" : " hidden") + ">" + esc(shortBuy) + "</p>";
       }
     } else if (kind === "consumo") {
@@ -7976,7 +8073,9 @@
       if (!L.cashChannel(d.paidWith)) return fail("Elige con qué fuente de caja se pagó.");
       var shortBuySave = cashShortMessage();
       if (shortBuySave) return fail(shortBuySave);
-      var paidWith = L.cashLabel(d.paidWith);
+      var editPlan = d.editId ? purchaseEditCashPlan() : null;
+      if (editPlan && !editPlan.ok) return fail(purchaseEditShortMessage() || "El ajuste no se puede pagar con la caja.");
+      var paidWith = L.cashLabel((editPlan && editPlan.paidWith) || d.paidWith);
       var buyPointsSave = readBuyPointsOrFail(d.buyPoints);
       if (buyPointsSave === null) return fail("Revisa los puntos de la compra.");
       var editInvoice = !!(d.editId && d.editPurchaseIds && d.editPurchaseIds.length);
@@ -7985,7 +8084,7 @@
         var qEdit = parseMoney(d.qty);
         var amtEdit = parseMoney(d.amount || d.lineNoTax);
         if (!(qEdit > 0) || !(amtEdit >= 0) || !Number.isFinite(amtEdit)) return fail("Revisa cantidad y valor de compra.");
-        var editBuy = (db.purchases || []).filter(function (p) { return p.id === d.editId; })[0];
+        var editBuy = (db.purchases || []).filter(function (p) { return purchaseIdKey(p.id) === purchaseIdKey(d.editId); })[0];
         if (!editBuy) return fail("No encuentro esa compra.");
         if (editBuy.type !== "Envío") ensureProduct(d.product);
         editBuy.date = d.date;
@@ -7999,7 +8098,7 @@
         editBuy.note = d.note || "";
         editBuy.paidWith = paidWith;
         editBuy.arrival = "Recibida";
-        editBuy.legacy = false;
+        editBuy.legacy = !!(editPlan && editPlan.legacy);
         if (buyPointsSave === "") delete editBuy.buyPoints;
         else editBuy.buyPoints = buyPointsSave;
         var pointGroup = purchasesGroupedWith(editBuy);
@@ -8007,6 +8106,7 @@
           if (buyPointsSave === "") delete row.buyPoints;
           else row.buyPoints = buyPointsSave;
         });
+        applyPurchaseAdjustCash(editPlan, d);
         afterSave("Compra ajustada.");
       } else {
         var linesSave = Array.isArray(d.buyLines) ? d.buyLines : [];
@@ -8029,18 +8129,18 @@
         if (shipOn && !(shipAmt > 0)) return fail("Escribe el valor del envío o marca que no aplica.");
         var keepBuyGroup = L.uid("kg");
         if (editInvoice) {
-          var seedBuy = (db.purchases || []).filter(function (p) { return p.id === d.editId; })[0];
-          var oldBuys = (d.editPurchaseIds && d.editPurchaseIds.length
-            ? (db.purchases || []).filter(function (p) { return d.editPurchaseIds.indexOf(p.id) >= 0; })
-            : purchasesGroupedWith(seedBuy));
+          var oldBuys = purchaseEditRows();
+          var seedBuy = oldBuys[0] || (db.purchases || []).filter(function (p) { return purchaseIdKey(p.id) === purchaseIdKey(d.editId); })[0];
+          if (!oldBuys.length && seedBuy) oldBuys = purchasesGroupedWith(seedBuy);
           var dropBuy = {};
-          oldBuys.forEach(function (p) { dropBuy[p.id] = true; });
-          if (seedBuy) dropBuy[seedBuy.id] = true;
+          oldBuys.forEach(function (p) { dropBuy[purchaseIdKey(p.id)] = true; });
+          if (seedBuy) dropBuy[purchaseIdKey(seedBuy.id)] = true;
           keepBuyGroup = (seedBuy && seedBuy.purchaseGroup)
             || (oldBuys[0] && oldBuys[0].purchaseGroup)
             || keepBuyGroup;
-          db.purchases = (db.purchases || []).filter(function (p) { return !dropBuy[p.id]; });
+          db.purchases = (db.purchases || []).filter(function (p) { return !dropBuy[purchaseIdKey(p.id)]; });
         }
+        var saveLegacy = !!(editInvoice && editPlan && editPlan.legacy);
         ready.forEach(function (row) {
           ensureProduct(row.product);
           db.purchases.push({
@@ -8058,7 +8158,7 @@
             arrival: "Recibida",
             by: person(),
             purchaseGroup: keepBuyGroup,
-            legacy: false,
+            legacy: saveLegacy,
           });
           if (buyPointsSave !== "") db.purchases[db.purchases.length - 1].buyPoints = buyPointsSave;
         });
@@ -8078,10 +8178,11 @@
             arrival: "Recibida",
             by: person(),
             purchaseGroup: keepBuyGroup,
-            legacy: false,
+            legacy: saveLegacy,
           });
           if (buyPointsSave !== "") db.purchases[db.purchases.length - 1].buyPoints = buyPointsSave;
         }
+        if (editInvoice) applyPurchaseAdjustCash(editPlan, d);
         afterSave(editInvoice
           ? (shipOn
             ? ("Factura ajustada: " + ready.length + " producto(s) + envío " + money(shipAmt) + ".")
@@ -9400,7 +9501,7 @@
     }
     if (act === "choice") {
       pullDraft();
-      if (draft.kind === "compra" && t.dataset.name === "paidWith" && t.dataset.cashShort === "1") {
+      if (draft.kind === "compra" && t.dataset.name === "paidWith" && t.dataset.cashShort === "1" && !draft.editId) {
         var needPick = purchaseCashExtra();
         toast((t.dataset.value || "Esa fuente") + " no alcanza para pagar " + money(needPick) + " adicionales. Elige otra con saldo suficiente.");
         return;
