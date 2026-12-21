@@ -1215,11 +1215,24 @@
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        var q = 0.7;
+        var q = 0.72;
         var url = canvas.toDataURL("image/jpeg", q);
-        while (url.length > maxChars && q > 0.42) {
+        while (url.length > maxChars && q > 0.4) {
           q -= 0.08;
           url = canvas.toDataURL("image/jpeg", q);
+        }
+        while (url.length > maxChars && canvas.width > 280) {
+          var nextW = Math.max(280, Math.round(canvas.width * 0.82));
+          var nextH = Math.max(1, Math.round(canvas.height * (nextW / canvas.width)));
+          var smaller = document.createElement("canvas");
+          smaller.width = nextW;
+          smaller.height = nextH;
+          var sctx = smaller.getContext("2d");
+          sctx.fillStyle = "#ffffff";
+          sctx.fillRect(0, 0, nextW, nextH);
+          sctx.drawImage(canvas, 0, 0, nextW, nextH);
+          canvas = smaller;
+          url = canvas.toDataURL("image/jpeg", 0.58);
         }
         resolve(url.length < src.length ? url : src);
       };
@@ -1231,15 +1244,14 @@
     try { return JSON.stringify(state || {}).length; }
     catch (e) { return 0; }
   }
-  function fitCloudState(state) {
-    if (!state || cloudPayloadSize(state) < 860000) return Promise.resolve(false);
+  function shrinkEduImages(state, maxSide, maxChars) {
     var jobs = [];
     var edu = state.edu || {};
     (edu.events || []).forEach(function (ev) {
       if (!ev) return;
       var images = Array.isArray(ev.images) && ev.images.length ? ev.images : (ev.image ? [ev.image] : []);
       images.forEach(function (src, idx) {
-        jobs.push(recompressDataUrl(src, 820, 42000).then(function (url) {
+        jobs.push(recompressDataUrl(src, maxSide, maxChars).then(function (url) {
           images[idx] = url;
         }));
       });
@@ -1247,7 +1259,7 @@
     });
     (edu.club || []).forEach(function (rule) {
       if (!rule || !rule.image) return;
-      jobs.push(recompressDataUrl(rule.image, 820, 42000).then(function (url) {
+      jobs.push(recompressDataUrl(rule.image, maxSide, maxChars).then(function (url) {
         rule.image = url;
       }));
     });
@@ -1259,6 +1271,18 @@
       });
       return true;
     });
+  }
+  function fitCloudState(state) {
+    if (!state || cloudPayloadSize(state) < 860000) return Promise.resolve(false);
+    return shrinkEduImages(state, 720, 28000).then(function () {
+      if (cloudPayloadSize(state) <= 900000) return true;
+      return shrinkEduImages(state, 560, 16000);
+    });
+  }
+  function cloudSaved() {
+    if (mode !== "cloud") return true;
+    var pack = readLocal();
+    return !(pack && pack.dirty);
   }
   function keepLocalClubProgress(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
@@ -1324,11 +1348,31 @@
   }
 
   function persist() {
-    if (saving) { saveQueued = true; return; }
+    if (saving) {
+      saveQueued = true;
+      persist.follow = persist.follow || [];
+      return new Promise(function (resolve) { persist.follow.push(resolve); });
+    }
     saving = true;
-    persistOnce().finally(function () {
+    return persistOnce().then(function () {
+      return cloudSaved();
+    }, function () {
+      return false;
+    }).then(function (ok) {
       saving = false;
-      if (saveQueued) { saveQueued = false; persist(); }
+      if (saveQueued) {
+        saveQueued = false;
+        return persist().then(function (nextOk) {
+          var queued = persist.follow || [];
+          persist.follow = [];
+          queued.forEach(function (resolve) { resolve(nextOk); });
+          return nextOk;
+        });
+      }
+      var waiters = persist.follow || [];
+      persist.follow = [];
+      waiters.forEach(function (resolve) { resolve(ok); });
+      return ok;
     });
   }
 
@@ -1444,7 +1488,10 @@
         mode = "cloud";
         ensureShape();
         watchCloud();
-        persist();
+        persist().then(function (ok) {
+          if (ok) toast("Los cambios de este equipo quedaron guardados.");
+          render();
+        });
         render();
         return;
       }
@@ -1454,12 +1501,20 @@
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
           adoptCloud(remote);
-          persist();
+          persist().then(function (ok) {
+            if (ok) toast("Los cambios de este equipo quedaron guardados.");
+            render();
+          });
           return;
         }
         adoptCloud(remote);
         if (cloudPayloadSize(db) >= 860000) {
-          fitCloudState(db).then(function () { persist(); render(); });
+          fitCloudState(db).then(function () {
+            persist().then(function (ok) {
+              if (ok) toast("Ya se pueden guardar eventos, imágenes y el club.");
+              render();
+            });
+          });
         }
         return;
       }
@@ -9410,9 +9465,10 @@
         });
       }
       clearAdminClubForm();
-      persist();
-      toast(clubExisting ? "Encuentro actualizado." : "Encuentro publicado.");
       render();
+      persist().then(function (ok) {
+        if (ok) toast(clubExisting ? "Encuentro actualizado." : "Encuentro publicado.");
+      });
       return;
     }
     if (act === "admin-event-new") {
@@ -9527,9 +9583,10 @@
       ui.adminEventImages = [];
       ui.adminEventDraft = null;
       ui.adminEventForm = false;
-      persist();
-      toast(existing ? "Evento actualizado." : "Evento publicado.");
       render();
+      persist().then(function (ok) {
+        if (ok) toast(existing ? "Evento actualizado." : "Evento publicado.");
+      });
       return;
     }
     if (act === "admin-day") {
@@ -11032,7 +11089,7 @@
       if (!room) { toast("Máximo 5 imágenes por evento."); return; }
       var toLoad = eventPics.slice(0, room);
       Promise.all(toLoad.map(function (file) {
-        return squeezePhoto(file, { max: 820, maxChars: 42000 });
+        return squeezePhoto(file, { max: 720, maxChars: 28000 });
       })).then(function (urls) {
         ui.adminEventImages = ui.adminEventImages.concat(urls);
         ui.adminTab = "eventos";
@@ -11046,7 +11103,7 @@
       var clubPic = e.target.files[0];
       e.target.value = "";
       pullAdminClubDraft();
-      squeezePhoto(clubPic, { max: 820, maxChars: 42000 }).then(function (url) {
+      squeezePhoto(clubPic, { max: 720, maxChars: 28000 }).then(function (url) {
         ui.adminClubImage = url;
         ui.adminTab = "edu";
         ui.adminEduPane = "club";
