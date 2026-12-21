@@ -2064,6 +2064,22 @@ button.loyalty-pal-card.crono.on {
   margin: 0 0 14px;
 }
 .cash-reg-pals { margin-top: 2px; }
+.cash-reg-pals .move-pal { min-height: 68px; }
+.cash-reg-pals .move-pal span { min-width: 0; }
+.cash-reg-pals .move-pal small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .74rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.reg-tile-ico {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
 .cash-jump {
   display: flex;
   align-items: center;
