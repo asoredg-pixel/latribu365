@@ -7036,15 +7036,41 @@
     return row[key];
   }
 
-  function addOneMonthISO(iso) {
+  function addMonthsISO(iso, months) {
     var p = String(iso || L.todayISO()).split("-");
     var y = Number(p[0]);
-    var m = Number(p[1]) + 1;
+    var m = Number(p[1]) + Number(months || 0);
     var day = Number(p[2]);
-    if (m > 12) { m = 1; y += 1; }
+    while (m > 12) { m -= 12; y += 1; }
     var last = new Date(y, m, 0).getDate();
     if (day > last) day = last;
     return y + "-" + String(m).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+  }
+
+  function leadDueMonths(planId) {
+    if (planId === "short") return 1;
+    if (planId === "mid") return 4;
+    return 12;
+  }
+
+  function leadDueMax(planId) {
+    return addMonthsISO(L.todayISO(), leadDueMonths(planId));
+  }
+
+  function clampLeadDue(planId, due) {
+    var value = String(due || "").trim();
+    if (!value) return "";
+    var today = L.todayISO();
+    var max = leadDueMax(planId);
+    if (value < today) return today;
+    if (value > max) return max;
+    return value;
+  }
+
+  function leadDueHint(planId) {
+    if (planId === "short") return "Máximo un mes.";
+    if (planId === "mid") return "Máximo 4 meses.";
+    return "Máximo 12 meses.";
   }
 
   function ensureLeadGoals() {
@@ -7066,7 +7092,9 @@
         });
       }
     });
-    if (!db.leadGoals.short.due) db.leadGoals.short.due = addOneMonthISO(L.todayISO());
+    LEAD_GOAL_PLANES.forEach(function (plan) {
+      db.leadGoals[plan.id].due = clampLeadDue(plan.id, db.leadGoals[plan.id].due);
+    });
     return db.leadGoals;
   }
 
@@ -7235,9 +7263,7 @@
         var review = sum.row.lastReview
           ? "Última revisión: " + L.formatLong(sum.row.lastReview)
           : "Todavía no hay una revisión guardada.";
-        var dueField = plan.id === "short"
-          ? '<p class="lead-due-auto">Fecha prevista: ' + esc(L.formatLong(sum.row.due)) + " · un mes</p>"
-          : '<label class="field"><span>Fecha prevista de este plazo</span><input class="input" type="date" data-lead-due="' + esc(plan.id) + '" value="' + esc(sum.row.due || "") + '"></label>';
+        var dueField = '<label class="field"><span>Fecha prevista de este plazo</span><input class="input" type="date" data-lead-due="' + esc(plan.id) + '" min="' + esc(today) + '" max="' + esc(leadDueMax(plan.id)) + '" value="' + esc(sum.row.due || "") + '"></label><p class="help lead-due-hint">' + esc(leadDueHint(plan.id)) + "</p>";
         body = '<div class="lead-card-body">'
           + dueField
           + leadPctBar(sum.pct, "Avance hacia la meta de " + plan.title.toLowerCase())
@@ -7288,7 +7314,12 @@
     }
     if (el.dataset.leadDue) {
       if (!db.leadGoals[el.dataset.leadDue]) return false;
-      db.leadGoals[el.dataset.leadDue].due = el.value;
+      var nextDue = clampLeadDue(el.dataset.leadDue, el.value);
+      if (el.value && nextDue !== el.value) {
+        el.value = nextDue;
+        toast(leadDueHint(el.dataset.leadDue));
+      }
+      db.leadGoals[el.dataset.leadDue].due = nextDue;
       return true;
     }
     return false;
