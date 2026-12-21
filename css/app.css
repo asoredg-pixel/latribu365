@@ -3790,14 +3790,6 @@ body.lib-dragging-books .lib-queue-book { cursor: grabbing; }
   border-radius: 12px; min-height: 40px; padding: 0 12px; font: inherit; font-weight: 650;
 }
 .lead-goal-mark.on { background: #e5f4ec; border-color: #b7d7c4; color: #1c6b45; }
-.lead-strat { margin: 4px 0 12px; }
-.lead-strat .help { margin: 0 0 8px; }
-.lead-strat-btn {
-  display: inline-flex; margin: 0 6px 6px 0;
-  border: 1px solid #d7e3e6; background: #fff; color: #0f3d4c;
-  border-radius: 999px; min-height: 36px; padding: 0 12px; font: inherit; font-weight: 650;
-}
-.lead-strat-btn.on { background: #0f3d4c; color: #fff; border-color: #0f3d4c; }
 .lead-goals .btn.primary { width: 100%; margin-top: 4px; }
 .lead-due-hint { margin: -6px 0 12px; }
 .lead-pct { margin: 8px 0 10px; }

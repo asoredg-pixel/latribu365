@@ -6987,9 +6987,7 @@
         { key: "pvGroup", label: "PVs grupales", kind: "num" },
         { key: "people815", label: "Personas dando 8 o 15 planes", kind: "num" },
       ],
-      strategies: true,
       notes: [
-        { key: "strategyNote", label: "Estrategias para nuevos auspicios, eventos, PVs y próximo nivel" },
         { key: "reward", label: "Recompensa por alcanzar la meta del mes" },
       ],
     },
@@ -7085,12 +7083,6 @@
       (plan.notes || []).forEach(function (note) {
         if (row[note.key] == null) row[note.key] = "";
       });
-      if (plan.strategies) {
-        if (!row.strategies || typeof row.strategies !== "object") row.strategies = {};
-        ["ausp", "events", "pvs", "next"].forEach(function (key) {
-          row.strategies[key] = !!row.strategies[key];
-        });
-      }
     });
     LEAD_GOAL_PLANES.forEach(function (plan) {
       db.leadGoals[plan.id].due = clampLeadDue(plan.id, db.leadGoals[plan.id].due);
@@ -7247,16 +7239,6 @@
             + mark
             + "</article>";
         }).join("");
-        var strat = "";
-        if (plan.strategies) {
-          var labels = { ausp: "Nuevos auspicios", events: "Eventos", pvs: "PVs", next: "Próximo nivel BI 10+, BC 20+" };
-          strat = '<div class="lead-strat"><p class="help">Conversen sobre estrategias para:</p>'
-            + Object.keys(labels).map(function (key) {
-              var on = sum.row.strategies && sum.row.strategies[key] ? " on" : "";
-              return '<button type="button" class="lead-strat-btn' + on + '" data-act="lead-strategy" data-plan="' + esc(plan.id) + '" data-key="' + key + '">' + labels[key] + "</button>";
-            }).join("")
-            + "</div>";
-        }
         var notes = (plan.notes || []).map(function (note) {
           return '<label class="field"><span>' + esc(note.label) + '</span><textarea class="input" data-lead-note="' + esc(plan.id + "." + note.key) + '">' + esc(sum.row[note.key] || "") + "</textarea></label>";
         }).join("");
@@ -7268,7 +7250,6 @@
           + dueField
           + leadPctBar(sum.pct, "Avance hacia la meta de " + plan.title.toLowerCase())
           + itemsHtml
-          + strat
           + notes
           + '<p class="help">' + esc(review) + "</p>"
           + '<button type="button" class="btn primary" data-act="lead-review" data-plan="' + esc(plan.id) + '">Guardar revisión</button>'
@@ -9716,16 +9697,6 @@
     }
     if (act === "lead-expand") {
       ui.leadExpand = ui.leadExpand === t.dataset.which ? "" : t.dataset.which;
-      render();
-      return;
-    }
-    if (act === "lead-strategy") {
-      ensureLeadGoals();
-      var stratPlan = db.leadGoals[t.dataset.plan];
-      if (!stratPlan) return;
-      stratPlan.strategies = stratPlan.strategies || {};
-      stratPlan.strategies[t.dataset.key] = !stratPlan.strategies[t.dataset.key];
-      persist();
       render();
       return;
     }
