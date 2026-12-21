@@ -1187,7 +1187,38 @@
     catch (e) { return null; }
   }
   function writeLocal(pack) {
-    localStorage.setItem("avanza-state-v1", JSON.stringify(pack));
+    try { localStorage.setItem("avanza-state-v1", JSON.stringify(pack)); }
+    catch (e) {}
+  }
+  function keepLocalClubProgress(localState, remoteState) {
+    if (!localState || !remoteState) return remoteState;
+    var localClub = localState.edu && Array.isArray(localState.edu.club) ? localState.edu.club : [];
+    remoteState.edu = remoteState.edu || {};
+    if (!Array.isArray(remoteState.edu.club)) remoteState.edu.club = [];
+    var have = {};
+    remoteState.edu.club.forEach(function (rule) { if (rule && rule.id) have[rule.id] = true; });
+    localClub.forEach(function (rule) {
+      if (rule && rule.id && !have[rule.id]) remoteState.edu.club.push(rule);
+    });
+    var localChecks = localState.checkins || {};
+    remoteState.checkins = remoteState.checkins || {};
+    Object.keys(localChecks).forEach(function (iso) {
+      var src = localChecks[iso] && localChecks[iso].clubDone;
+      if (!src || typeof src !== "object") return;
+      remoteState.checkins[iso] = remoteState.checkins[iso] || {};
+      var dest = remoteState.checkins[iso].clubDone;
+      if (!dest || typeof dest !== "object") dest = {};
+      Object.keys(src).forEach(function (key) { if (src[key]) dest[key] = true; });
+      remoteState.checkins[iso].clubDone = dest;
+    });
+    return remoteState;
+  }
+  function pendingLocalCloud(remote) {
+    var local = readLocal();
+    if (!local || !local.dirty || !local.state) return null;
+    var remoteRev = remote && remote.state ? (remote.rev || 0) : 0;
+    if ((local.baseRev || 0) !== remoteRev) return null;
+    return local;
   }
 
   function persist() {
@@ -1296,6 +1327,17 @@
 
   function startCloudSession() {
     return window.AvanzaCloud.load().then(function (remote) {
+      var pending = pendingLocalCloud(remote);
+      if (pending) {
+        db = pending.state;
+        rev = remote && remote.state ? (remote.rev || 0) : (pending.baseRev || 0);
+        mode = "cloud";
+        ensureShape();
+        watchCloud();
+        persist();
+        render();
+        return;
+      }
       if (remote && booksIn(remote.state)) {
         adoptCloud(remote);
         return;
@@ -1377,8 +1419,9 @@
   }
 
   function persistOnce() {
-    writeLocal({ baseRev: rev, state: db, dirty: mode === "local" });
+    writeLocal({ baseRev: rev, state: db, dirty: true });
     if (mode === "cloud" && window.AvanzaCloud) {
+      var localClubState = db;
       return window.AvanzaCloud.save(rev, db).then(function (next) {
         rev = next;
         ignoreCloudRev = next;
@@ -1386,12 +1429,13 @@
         mirrorServer();
       }).catch(function (err) {
         if (err && err.remote && err.remote.state) {
-          db = err.remote.state;
+          db = keepLocalClubProgress(localClubState, err.remote.state);
           rev = err.remote.rev || 0;
           ensureShape();
-          writeLocal({ baseRev: rev, state: db, dirty: false });
-          toast("Había un cambio más reciente. Actualicé la pantalla.");
+          writeLocal({ baseRev: rev, state: db, dirty: true });
+          toast("Había un cambio más reciente. Conservé el Club de Crecimiento.");
           render();
+          saveQueued = true;
           return;
         }
         writeLocal({ baseRev: rev, state: db, dirty: true });
