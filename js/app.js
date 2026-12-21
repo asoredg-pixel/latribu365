@@ -13,6 +13,8 @@
   ui.adminClubId = "";
   ui.adminClubImage = "";
   ui.adminClubDraft = null;
+  ui.leadExpand = "";
+  var leadSaveTimer = 0;
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -1487,6 +1489,7 @@
     ensureIncomeOrigins();
     db.checkins = db.checkins || {};
     ensureEdu();
+    ensureLeadGoals();
     if (!db.settings.owner) db.settings.owner = "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
     db.settings.people = [db.settings.owner];
@@ -3597,6 +3600,7 @@
       grow: '<path d="M12 4.6c-3.4-.2-7.2 1.4-7.5 5.5-.3 3.4 1.5 6.4 3.9 8.1 1.4 1 3.3 1.4 3.6.2V4.6z"/><path d="M6.4 8.4c1.5-.5 3 .2 3.8 1.3M5.6 11.8c1.7.3 3.2-.3 4.4.9M6.8 15.2c1.3.7 2.8 1 4.2.4"/><path d="M12 9.1l6.4-2.6 2.9 3.3-6.4 2.6z"/><path d="M15 11.6v3.5c0 1.4.5 2.3 1.8 2.7"/><path d="M19.4 10.4v6.4"/><path d="M18.5 16.9c.45.7 1.5.7 1.95 0"/>',
       // Liderazgo: equipo + flecha curva + diamante
       gem: '<circle cx="6.6" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M4 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><circle cx="12" cy="13.2" r="1.85" fill="currentColor" stroke="none"/><path d="M8.7 20.2c.45-2.2 2-3.35 3.3-3.35s2.85 1.15 3.3 3.35" fill="currentColor" stroke="none"/><circle cx="17.4" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M14.8 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><path d="M5.8 12.2c1.2-3.6 5.2-5.6 9.2-4.2"/><path d="M13.2 6.4l1.9 1.5.1-2.5"/><path d="M17.5 3.5l2.05 1.55-2.05 3.7-2.05-3.7 2.05-1.55z"/><path d="M17.5 3.5v1.55"/><path d="M20.6 2.4v1.5M19.85 3.15h1.5"/>',
+      target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12h2.2M19 12h2.2"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -3973,6 +3977,7 @@
       product: r.product || "Producto",
       day: "Educación",
       lead: "Liderazgo",
+      "lead-goals": "Metas",
       admin: "Admin",
       move: "Movimiento",
     };
@@ -3982,7 +3987,7 @@
   function sectionName() {
     var name = route().name;
     if (name === "day") return "day";
-    if (name === "lead") return "lead";
+    if (name === "lead" || name === "lead-goals") return "lead";
     if (name === "admin" || String(name || "").indexOf("admin") === 0) return "admin";
     return "home";
   }
@@ -6905,48 +6910,283 @@
       + '<button class="btn danger" data-act="delete" data-bucket="' + esc(m.bucket) + '" data-id="' + esc(m.id) + '">Eliminar registro</button></section></section>';
   }
 
-  function leadLine() {
-    var lines = [
-      "Liderar hoy es escribirle a una persona, no esperar el discurso perfecto.",
-      "Un avance reconocido se repite. Un avance ignorado se apaga.",
-      "El siguiente paso claro vale más que una charla larga.",
-      "Tu grupo copia lo que haces esta semana, no lo que prometes para el mes.",
-      "Preguntar cómo va alguien ya es liderazgo.",
-      "Una cita en el calendario es un compromiso. Un luego no lo es.",
-      "Reconoce el esfuerzo antes de pedir el siguiente resultado.",
-    ];
-    var day = Number(String(L.todayISO()).slice(8)) || 1;
-    return lines[(day - 1) % lines.length];
+  var LEAD_GOAL_PLANES = [
+    {
+      id: "short",
+      title: "Corto plazo",
+      sub: "Meta del próximo mes",
+      items: [
+        { key: "plans", label: "Cuántos planes darás", kind: "num" },
+        { key: "auspPers", label: "Auspicios personales", kind: "num" },
+        { key: "auspGroup", label: "Auspicios grupales", kind: "num" },
+        { key: "linesSem", label: "Líneas en el próximo Seminario", kind: "num" },
+        { key: "totalSem", label: "Total del grupo en el próximo Seminario", kind: "num" },
+        { key: "pvPers", label: "PVs personales", kind: "num" },
+        { key: "pvGroup", label: "PVs grupales", kind: "num" },
+        { key: "people815", label: "Personas dando 8 o 15 planes", kind: "num" },
+      ],
+      strategies: true,
+      notes: [
+        { key: "strategyNote", label: "Estrategias para nuevos auspicios, eventos, PVs y próximo nivel" },
+        { key: "reward", label: "Recompensa por alcanzar la meta del mes" },
+      ],
+    },
+    {
+      id: "mid",
+      title: "Mediano plazo",
+      sub: "Para la próxima Convención",
+      items: [
+        { key: "pin", label: "Cuál pin tendrás: BI 10+, BC 20+ o BC 3x10", kind: "text" },
+        { key: "linesConv", label: "Líneas en la próxima Convención", kind: "num" },
+        { key: "totalConv", label: "Total del grupo en la próxima Convención", kind: "num" },
+        { key: "front3", label: "Frontales facturando más del 3%", kind: "num" },
+        { key: "people815", label: "Personas dando 8 o 15 planes", kind: "num" },
+      ],
+      notes: [
+        { key: "needToDo", label: "Qué necesitas hacer para que esto suceda" },
+      ],
+    },
+    {
+      id: "long",
+      title: "Largo plazo",
+      sub: "Aproximadamente en 12 meses",
+      items: [
+        { key: "pin", label: "Nivel o Pin que deseas alcanzar", kind: "text" },
+        { key: "income", label: "Ingresos mensuales que deseas tener", kind: "num" },
+      ],
+      notes: [
+        { key: "meaning", label: "Qué significaría para ti alcanzar este logro" },
+        { key: "reward", label: "Recompensa por alcanzar esta meta" },
+      ],
+    },
+  ];
+
+  function emptyLeadItem() {
+    return { goal: "", now: "", due: "", done: false };
   }
 
-  function leadStreak(today) {
-    var n = 0;
-    var cursor = today;
-    function done(iso) {
-      var row = db.checkins[iso] && db.checkins[iso].lead;
-      return !!(row && row.wrote && row.recognized && row.next);
+  function ensureLeadItem(row, key) {
+    if (!row[key] || typeof row[key] !== "object") row[key] = emptyLeadItem();
+    if (row[key].goal == null) row[key].goal = "";
+    if (row[key].now == null) row[key].now = "";
+    if (row[key].due == null) row[key].due = "";
+    row[key].done = !!row[key].done;
+    return row[key];
+  }
+
+  function ensureLeadGoals() {
+    db.leadGoals = db.leadGoals && typeof db.leadGoals === "object" ? db.leadGoals : {};
+    LEAD_GOAL_PLANES.forEach(function (plan) {
+      var row = db.leadGoals[plan.id];
+      if (!row || typeof row !== "object") row = {};
+      db.leadGoals[plan.id] = row;
+      if (row.due == null) row.due = "";
+      if (row.lastReview == null) row.lastReview = "";
+      plan.items.forEach(function (it) { ensureLeadItem(row, it.key); });
+      (plan.notes || []).forEach(function (note) {
+        if (row[note.key] == null) row[note.key] = "";
+      });
+      if (plan.strategies) {
+        if (!row.strategies || typeof row.strategies !== "object") row.strategies = {};
+        ["ausp", "events", "pvs", "next"].forEach(function (key) {
+          row.strategies[key] = !!row.strategies[key];
+        });
+      }
+    });
+    return db.leadGoals;
+  }
+
+  function parseLeadNum(raw) {
+    var t = String(raw ?? "").trim().replace(/\s/g, "");
+    if (!t) return null;
+    if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    var n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function persistLeadSoon() {
+    clearTimeout(leadSaveTimer);
+    leadSaveTimer = setTimeout(function () { persist(); }, 450);
+  }
+
+  function leadItemHasGoal(item, kind) {
+    if (!item) return false;
+    if (kind === "text") return !!String(item.goal || "").trim();
+    return parseLeadNum(item.goal) != null;
+  }
+
+  function leadItemReached(item, kind) {
+    if (!item) return false;
+    if (item.done) return true;
+    if (!leadItemHasGoal(item, kind)) return false;
+    if (kind === "text") {
+      var goal = foldSearch(item.goal);
+      var now = foldSearch(item.now);
+      return !!(goal && now && goal === now);
     }
-    if (!done(cursor)) {
-      cursor = L.addDays(cursor, -1);
-      if (!done(cursor)) return 0;
-    }
-    while (done(cursor)) {
-      n += 1;
-      cursor = L.addDays(cursor, -1);
-      if (n > 4000) break;
-    }
-    return n;
+    var target = parseLeadNum(item.goal);
+    var current = parseLeadNum(item.now);
+    if (target == null || current == null) return false;
+    return current >= target;
+  }
+
+  function leadItemDue(item, planDue) {
+    return (item && item.due) || planDue || "";
+  }
+
+  function leadItemStatus(item, kind, planDue, today) {
+    if (!leadItemHasGoal(item, kind)) return { id: "empty", label: "Sin meta", tone: "mute" };
+    if (leadItemReached(item, kind)) return { id: "done", label: "Alcanzada", tone: "good" };
+    var due = leadItemDue(item, planDue);
+    if (due && today > due) return { id: "miss", label: "No alcanzada a la fecha", tone: "bad" };
+    if (due && today === due) return { id: "due", label: "Vence hoy", tone: "warn" };
+    return { id: "track", label: "En seguimiento", tone: "warn" };
+  }
+
+  function leadPlanSummary(plan, today) {
+    ensureLeadGoals();
+    var row = db.leadGoals[plan.id];
+    var set = 0;
+    var done = 0;
+    var miss = 0;
+    plan.items.forEach(function (it) {
+      var item = row[it.key];
+      if (!leadItemHasGoal(item, it.kind)) return;
+      set += 1;
+      var st = leadItemStatus(item, it.kind, row.due, today);
+      if (st.id === "done") done += 1;
+      if (st.id === "miss") miss += 1;
+    });
+    var status = { id: "empty", label: "Sin metas", tone: "mute" };
+    if (set && done === set) status = { id: "done", label: "Alcanzada", tone: "good" };
+    else if (miss) status = { id: "miss", label: "No alcanzada a la fecha", tone: "bad" };
+    else if (set && row.due && today === row.due) status = { id: "due", label: "Vence hoy", tone: "warn" };
+    else if (set) status = { id: "track", label: "En seguimiento", tone: "warn" };
+    return { set: set, done: done, miss: miss, status: status, row: row };
+  }
+
+  function leadGoalField(planId, item, field, label, type) {
+    var row = db.leadGoals[planId][item.key] || emptyLeadItem();
+    var extra = type === "date" ? "" : (item.kind === "num" ? ' inputmode="decimal"' : "");
+    return '<label class="field lead-goal-field"><span>' + esc(label) + '</span><input class="input" data-lead-goal="' + esc(planId + "." + item.key + "." + field) + '" type="' + (type || "text") + '"' + extra + ' value="' + esc(row[field] || "") + '"></label>';
   }
 
   function viewLead() {
+    ensureLeadGoals();
     var today = L.todayISO();
-    var lead = (db.checkins[today] && db.checkins[today].lead) || {};
-    var streak = leadStreak(today);
-    function step(key, title, text) {
-      var on = lead[key] ? " on" : "";
-      return '<button type="button" class="lead-step' + on + '" data-act="lead-check" data-key="' + key + '"><span class="mark">' + (lead[key] ? "✓" : "") + '</span><span><b>' + title + '</b><small>' + text + '</small></span></button>';
+    var cards = LEAD_GOAL_PLANES.map(function (plan) {
+      var sum = leadPlanSummary(plan, today);
+      var note = sum.set
+        ? (sum.done + " de " + sum.set + " alcanzadas")
+        : "Aún no hay metas escritas";
+      if (sum.row.due) note += " · " + eduShortDate(sum.row.due);
+      return '<span class="lead-goal-mini"><b>' + esc(plan.title) + "</b><small>" + esc(note) + "</small></span>";
+    }).join("");
+    return '<section class="screen flat lead-day">'
+      + '<h2 class="day-title">Liderazgo</h2>'
+      + '<p class="help lead-intro">Primero estableces tus metas. Ese es el ejemplo para el grupo.</p>'
+      + '<div class="lead-stack">'
+      + '<article class="lead-card">'
+      + '<button type="button" class="lead-card-head" data-act="push" data-to="lead-goals">'
+      + '<span class="lead-ico ico-metas">' + icon("target") + "</span>"
+      + "<b>Metas</b>"
+      + '<span class="lead-card-go" aria-hidden="true">›</span>'
+      + "</button>"
+      + '<div class="lead-card-preview">' + cards + "</div>"
+      + "</article>"
+      + "</div>"
+      + "</section>";
+  }
+
+  function viewLeadGoals() {
+    ensureLeadGoals();
+    var today = L.todayISO();
+    var blocks = LEAD_GOAL_PLANES.map(function (plan) {
+      var sum = leadPlanSummary(plan, today);
+      var open = ui.leadExpand === plan.id;
+      var body = "";
+      if (open) {
+        var itemsHtml = plan.items.map(function (it) {
+          var item = sum.row[it.key];
+          var st = leadItemStatus(item, it.kind, sum.row.due, today);
+          var mark = it.kind === "text"
+            ? '<button type="button" class="lead-goal-mark' + (item.done || st.id === "done" ? " on" : "") + '" data-act="lead-goal-done" data-plan="' + esc(plan.id) + '" data-key="' + esc(it.key) + '">' + (item.done || st.id === "done" ? "Alcanzada" : "Marcar alcanzada") + "</button>"
+            : "";
+          return '<article class="lead-goal-item">'
+            + '<div class="lead-goal-item-top"><b>' + esc(it.label) + '</b><span class="pill ' + st.tone + '">' + esc(st.label) + "</span></div>"
+            + '<div class="lead-goal-grid">'
+            + leadGoalField(plan.id, it, "goal", "Meta")
+            + leadGoalField(plan.id, it, "now", "Avance")
+            + "</div>"
+            + leadGoalField(plan.id, it, "due", "Fecha prevista", "date")
+            + mark
+            + "</article>";
+        }).join("");
+        var strat = "";
+        if (plan.strategies) {
+          var labels = { ausp: "Nuevos auspicios", events: "Eventos", pvs: "PVs", next: "Próximo nivel BI 10+, BC 20+" };
+          strat = '<div class="lead-strat"><p class="help">Conversen sobre estrategias para:</p>'
+            + Object.keys(labels).map(function (key) {
+              var on = sum.row.strategies && sum.row.strategies[key] ? " on" : "";
+              return '<button type="button" class="lead-strat-btn' + on + '" data-act="lead-strategy" data-plan="' + esc(plan.id) + '" data-key="' + key + '">' + labels[key] + "</button>";
+            }).join("")
+            + "</div>";
+        }
+        var notes = (plan.notes || []).map(function (note) {
+          return '<label class="field"><span>' + esc(note.label) + '</span><textarea class="input" data-lead-note="' + esc(plan.id + "." + note.key) + '">' + esc(sum.row[note.key] || "") + "</textarea></label>";
+        }).join("");
+        var review = sum.row.lastReview
+          ? "Última revisión: " + L.formatLong(sum.row.lastReview)
+          : "Todavía no hay una revisión guardada.";
+        body = '<div class="lead-card-body">'
+          + '<label class="field"><span>Fecha prevista de este plazo</span><input class="input" type="date" data-lead-due="' + esc(plan.id) + '" value="' + esc(sum.row.due || "") + '"></label>'
+          + itemsHtml
+          + strat
+          + notes
+          + '<p class="help">' + esc(review) + "</p>"
+          + '<button type="button" class="btn primary" data-act="lead-review" data-plan="' + esc(plan.id) + '">Guardar revisión</button>'
+          + "</div>";
+      }
+      var meta = sum.set ? (sum.done + " de " + sum.set + " · " + sum.status.label) : sum.status.label;
+      if (sum.row.due) meta += " · " + eduShortDate(sum.row.due);
+      return '<article class="lead-card' + (open ? " open" : "") + '">'
+        + '<button type="button" class="lead-card-head" data-act="lead-expand" data-which="' + esc(plan.id) + '">'
+        + '<span class="lead-ico ico-' + esc(plan.id) + '">' + icon(plan.id === "long" ? "gem" : plan.id === "mid" ? "calendar" : "target") + "</span>"
+        + "<span class=\"lead-card-copy\"><b>" + esc(plan.title) + "</b><small>" + esc(plan.sub + " · " + meta) + "</small></span>"
+        + '<span class="pill ' + sum.status.tone + '">' + esc(sum.status.label) + "</span>"
+        + "</button>"
+        + body
+        + "</article>";
+    }).join("");
+    return '<section class="screen plain lead-goals">'
+      + '<p class="help">Escribe cada meta, anota el avance y pon la fecha prevista. La app revisa si a esa fecha se alcanzó o no.</p>'
+      + '<div class="lead-stack">' + blocks + "</div>"
+      + "</section>";
+  }
+
+  function pullLeadField(el) {
+    if (!el || !el.dataset) return false;
+    ensureLeadGoals();
+    if (el.dataset.leadGoal) {
+      var parts = String(el.dataset.leadGoal).split(".");
+      if (parts.length !== 3 || !db.leadGoals[parts[0]]) return false;
+      var item = ensureLeadItem(db.leadGoals[parts[0]], parts[1]);
+      item[parts[2]] = el.value;
+      return true;
     }
-    return '<section class="screen flat lead-day"><p class="streak-note">' + (streak ? "Racha de " + streak + (streak === 1 ? " día" : " días") : "Tres pasos de hoy") + '</p><h2 class="day-title">Liderazgo</h2><article class="g-card"><p class="phrase">' + esc(leadLine()) + '</p><p class="help">La comunidad del grupo, con avances de cada persona, queda para más adelante. Hoy solo marcas tu práctica.</p></article><div class="lead-list">' + step("wrote", "Escribí", "A una persona del grupo o a un cliente.") + step("recognized", "Reconocí", "Un avance, aunque sea pequeño.") + step("next", "Dejé el siguiente paso", "Una cita, un mensaje o una tarea concreta.") + "</div></section>";
+    if (el.dataset.leadNote) {
+      var note = String(el.dataset.leadNote).split(".");
+      if (note.length !== 2 || !db.leadGoals[note[0]]) return false;
+      db.leadGoals[note[0]][note[1]] = el.value;
+      return true;
+    }
+    if (el.dataset.leadDue) {
+      if (!db.leadGoals[el.dataset.leadDue]) return false;
+      db.leadGoals[el.dataset.leadDue].due = el.value;
+      return true;
+    }
+    return false;
   }
 
   function view() {
@@ -6974,6 +7214,7 @@
     if (r.name === "agenda") return viewAgenda();
     if (r.name === "day") return viewDay();
     if (r.name === "lead") return viewLead();
+    if (r.name === "lead-goals") return viewLeadGoals();
     if (r.name === "admin") return viewAdmin();
     if (r.name === "settings") return viewSettings();
     if (r.name === "history") return viewHistory();
@@ -9337,6 +9578,44 @@
       render();
       return;
     }
+    if (act === "lead-expand") {
+      ui.leadExpand = ui.leadExpand === t.dataset.which ? "" : t.dataset.which;
+      render();
+      return;
+    }
+    if (act === "lead-strategy") {
+      ensureLeadGoals();
+      var stratPlan = db.leadGoals[t.dataset.plan];
+      if (!stratPlan) return;
+      stratPlan.strategies = stratPlan.strategies || {};
+      stratPlan.strategies[t.dataset.key] = !stratPlan.strategies[t.dataset.key];
+      persist();
+      render();
+      return;
+    }
+    if (act === "lead-goal-done") {
+      ensureLeadGoals();
+      var donePlan = db.leadGoals[t.dataset.plan];
+      if (!donePlan) return;
+      var doneItem = ensureLeadItem(donePlan, t.dataset.key);
+      doneItem.done = !doneItem.done;
+      persist();
+      render();
+      return;
+    }
+    if (act === "lead-review") {
+      ensureLeadGoals();
+      var reviewPlan = db.leadGoals[t.dataset.plan];
+      if (!reviewPlan) return;
+      document.querySelectorAll("[data-lead-goal], [data-lead-note], [data-lead-due]").forEach(function (el) {
+        pullLeadField(el);
+      });
+      reviewPlan.lastReview = L.todayISO();
+      persist();
+      toast("Revisión de metas guardada.");
+      render();
+      return;
+    }
     if (act === "push") {
       ui.q = "";
       ui.fabOpen = false;
@@ -10332,6 +10611,10 @@
   }
 
   function onInput(e) {
+    if (e.target && e.target.dataset && (e.target.dataset.leadGoal || e.target.dataset.leadNote || e.target.dataset.leadDue)) {
+      if (pullLeadField(e.target)) persistLeadSoon();
+      return;
+    }
     if (e.target && e.target.id === "nb-paste") {
       ui.adminNextPaste = e.target.value;
       return;
@@ -10481,6 +10764,13 @@
     }
   });
   app.addEventListener("change", function (e) {
+    if (e.target && e.target.dataset && (e.target.dataset.leadGoal || e.target.dataset.leadNote || e.target.dataset.leadDue)) {
+      if (pullLeadField(e.target)) {
+        persist();
+        if (route().name === "lead-goals" || route().name === "lead") render();
+      }
+      return;
+    }
     if (e.target.dataset.invoice === "pick" && e.target.files && e.target.files[0]) {
       if (!draft || draft.kind !== "compra" || draft.editId) return;
       pullDraft();
