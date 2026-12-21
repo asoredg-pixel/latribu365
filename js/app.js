@@ -297,7 +297,7 @@
     eduClubRules().forEach(function (rule) {
       if (!rule || !rule.id) return;
       if (rule.mode === "weekday") {
-        for (var i = 1; i <= 28; i++) {
+        for (var i = 1; i <= 3; i++) {
           var iso = L.addDays(today, i);
           if (eduClubRuleMatches(rule, iso)) out.push(eduClubAsEvent(rule, iso));
         }
