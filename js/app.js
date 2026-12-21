@@ -3562,7 +3562,7 @@
       "caja-cobrar": "Por cobrar",
       "caja-deudas": "Deudas",
       "caja-movimientos": "Movimientos de caja",
-      "caja-registros": ({ venta: "Ventas", compra: "Compras", ingreso: "Ingresos", sacada: "Sacadas" })[ui.cajaRegFilter] || "Registros",
+      "caja-registros": ({ venta: "Ventas", compra: "Compras", ingreso: "Ingresos", sacada: "Sacadas" })[ui.cajaRegFilter] || "Caja",
       settings: "Ajustes",
       product: r.product || "Producto",
       day: "Educación",
@@ -4104,7 +4104,7 @@
   function viewHistory() {
     var mode = ui.histMode === "caja" || ui.histMode === "lista" ? "caja" : "grafica";
     var tabs = '<div class="hist-tabs">'
-      + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Registros</button>'
+      + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Caja</button>'
       + '<button type="button" class="hist-tab' + (mode === "grafica" ? " on" : "") + '" data-act="hist-mode" data-mode="grafica">Gráfica</button>'
       + "</div>";
     var body = mode === "caja" ? viewMoney() : viewHistoryChart();
@@ -4295,7 +4295,7 @@
       ? '<button type="button" class="btn ghost" data-act="caja-reg-more">Más</button>'
       : "";
     return '<section class="screen plain">'
-      + '<article class="hero-card"><p class="kicker">Registros</p><h2>' + esc(titles[filter] || "Registros") + '</h2><p class="help">Toca uno para verlo o ajustarlo. Con la flecha vuelves a Registros.</p></article>'
+      + '<article class="hero-card"><p class="kicker">Caja</p><h2>' + esc(titles[filter] || "Caja") + '</h2><p class="help">Toca uno para verlo o ajustarlo. Con la flecha vuelves a Caja.</p></article>'
       + '<section class="card list-card">' + (shown.map(rowHtml).join("") || '<p class="help">No hay registros en esta lista.</p>') + "</section>"
       + more
       + "</section>";
