@@ -2183,7 +2183,67 @@
       }
     }
     out.lines = expandFreeKitLines(out.lines);
+    out.buyPoints = parseInvoiceBuyPoints(full);
     return out;
+  }
+  function parseBuyPoints(raw) {
+    var t = String(raw ?? "").trim().replace(/\s/g, "");
+    if (!t) return null;
+    if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    var n = Number(t);
+    if (!Number.isFinite(n) || n < 0) return NaN;
+    return Math.round(n * 100) / 100;
+  }
+  function formatBuyPoints(n) {
+    if (n == null || n === "") return "";
+    var v = Number(n);
+    if (!Number.isFinite(v)) return "";
+    return String(v).replace(".", ",");
+  }
+  function parseInvoiceBuyPoints(text) {
+    var full = String(text || "");
+    var label = /PTOS?\.?\s*ESTA\s*COMPRA|PUNTOS?\s+(?:DE\s+)?(?:ESTA\s+)?COMPRA/i;
+    var same = full.match(/PTOS?\.?\s*ESTA\s*COMPRA\s*[:\-]?\s*([\d.]+,\d{1,2}|\d+[.,]\d+|\d+)/i)
+      || full.match(/PUNTOS?\s+(?:DE\s+)?(?:ESTA\s+)?COMPRA\s*[:\-]?\s*([\d.]+,\d{1,2}|\d+[.,]\d+|\d+)/i);
+    if (same) {
+      var direct = parseBuyPoints(same[1]);
+      if (Number.isFinite(direct)) return direct;
+    }
+    var lines = full.split(/\n+/);
+    for (var i = 0; i < lines.length; i++) {
+      if (!label.test(lines[i])) continue;
+      var tail = lines[i].match(/([\d.]+,\d{1,2}|\d+[.,]\d+)\s*$/);
+      if (tail) {
+        var onLine = parseBuyPoints(tail[1]);
+        if (Number.isFinite(onLine)) return onLine;
+      }
+      var next = String(lines[i + 1] || "").match(/^\s*([\d.]+,\d{1,2}|\d+[.,]\d+|\d+)\s*$/);
+      if (next) {
+        var below = parseBuyPoints(next[1]);
+        if (Number.isFinite(below)) return below;
+      }
+    }
+    return null;
+  }
+  function purchaseGroupPoints(group) {
+    var rows = group || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].buyPoints != null && rows[i].buyPoints !== "") return rows[i].buyPoints;
+    }
+    return "";
+  }
+  function buyPointsField() {
+    return '<label class="field"><span>Puntos de la compra</span><input class="input" data-field="buyPoints" inputmode="decimal" value="' + esc(draft.buyPoints || "") + '" placeholder="Ej. 181,08"></label>';
+  }
+  function compraUsesBuyLines() {
+    return !!(draft && draft.kind === "compra" && (!draft.editId || (draft.editPurchaseIds && draft.editPurchaseIds.length)));
+  }
+  function readBuyPointsOrFail(raw) {
+    if (!String(raw || "").trim()) return "";
+    var n = parseBuyPoints(raw);
+    if (!Number.isFinite(n)) return null;
+    return n;
   }
   function applyInvoiceScan(parsed, fileName) {
     if (!draft || draft.kind !== "compra" || draft.editId) return;
@@ -2209,12 +2269,16 @@
     } else {
       draft.shipApply = "No";
     }
+    if (parsed.buyPoints != null && Number.isFinite(parsed.buyPoints)) {
+      draft.buyPoints = formatBuyPoints(parsed.buyPoints);
+      filled += 1;
+    }
     draft.invoiceScanName = fileName || "";
     if (!filled) {
       toast("Leí el archivo, pero no reconocí productos. Revisa o completa a mano.");
       return;
     }
-    toast("Factura leída: " + filled + " dato(s). Revisa cantidades y valores.");
+    toast("Factura leída: " + filled + " dato(s). Revisa cantidades, valores y puntos.");
   }
   function scanInvoiceFile(file) {
     if (!file || !draft || draft.kind !== "compra" || draft.editId) return;
@@ -3988,6 +4052,8 @@
           + (preview ? " · " + preview : "")
           + (p.paidWith ? " · " + L.cashLabel(p.paidWith) : "");
       }
+      var buyPts = purchaseGroupPoints(group);
+      if (buyPts !== "" && buyPts != null) detail += " · " + formatBuyPoints(buyPts) + " pts";
       rows.push({
         date: p.date,
         kind: "Compra",
@@ -4076,6 +4142,8 @@
           + (preview ? " · " + preview : "")
           + (paid ? " · " + paid : "");
       }
+      var buyPtsCaja = purchaseGroupPoints(group);
+      if (buyPtsCaja !== "" && buyPtsCaja != null) detail += " · " + formatBuyPoints(buyPtsCaja) + " pts";
       rows.push({
         date: p.date,
         kind: "Compra",
@@ -4385,6 +4453,7 @@
           amount: String(shipCost),
           ivaPct: "0",
           document: oneShip.document || "",
+          buyPoints: formatBuyPoints(oneShip.buyPoints),
           type: "Envío",
           paidWith: L.cashLabel(oneShip.paidWith) || "",
           note: oneShip.note || "",
@@ -4398,6 +4467,7 @@
         editPurchaseIds: buyGroup.map(function (g) { return g.id; }),
         date: buyGroup[0].date,
         document: buyGroup[0].document || "",
+        buyPoints: formatBuyPoints(purchaseGroupPoints(buyGroup)),
         paidWith: L.cashLabel(buyGroup[0].paidWith) || "",
         note: buyGroup[0].note || "",
         ivaPct: "0",
@@ -6343,6 +6413,7 @@
       if (!Array.isArray(d.buyLines) || !d.buyLines.length) d.buyLines = [createBuyLine()];
       if (!d.shipApply) d.shipApply = "No";
       if (!d.shipAmount) d.shipAmount = defaultShipAmount();
+      if (d.buyPoints == null) d.buyPoints = "";
     }
     if (kind === "compra" && d.editId) {
       d.ivaPct = "0";
@@ -6488,6 +6559,7 @@
           + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith")
           + field("Nota", "note", "text")
           + '<div class="preview"><span class="help">Total de esta línea</span><b>' + money(editCost) + "</b></div>"
+          + buyPointsField()
           + '<p class="err" id="cash-short"' + (shortBuyEdit ? "" : " hidden") + ">" + esc(shortBuyEdit) + "</p>";
       } else {
         var linesBuy = buyLines();
@@ -6509,6 +6581,7 @@
           + (buySum.shipOn ? '<div class="kv"><span>Envío</span><strong>' + money(buySum.ship) + "</strong></div>" : "")
           + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
           + "</div>"
+          + buyPointsField()
           + '<p class="err" id="cash-short"' + (shortBuy ? "" : " hidden") + ">" + esc(shortBuy) + "</p>";
       }
     } else if (kind === "consumo") {
@@ -7621,7 +7694,7 @@
         draft[el.dataset.field] = el.value;
       }
     });
-    if (draft.kind === "compra" && !draft.editId) {
+    if (compraUsesBuyLines()) {
       document.querySelectorAll("[data-buy-line]").forEach(function (el) {
         var idx = Number(el.dataset.buyLine);
         var lines = buyLines();
@@ -7904,6 +7977,8 @@
       var shortBuySave = cashShortMessage();
       if (shortBuySave) return fail(shortBuySave);
       var paidWith = L.cashLabel(d.paidWith);
+      var buyPointsSave = readBuyPointsOrFail(d.buyPoints);
+      if (buyPointsSave === null) return fail("Revisa los puntos de la compra.");
       var editInvoice = !!(d.editId && d.editPurchaseIds && d.editPurchaseIds.length);
       if (d.editId && !editInvoice) {
         if (!d.product) return fail("Elige o escribe el producto.");
@@ -7925,6 +8000,13 @@
         editBuy.paidWith = paidWith;
         editBuy.arrival = "Recibida";
         editBuy.legacy = false;
+        if (buyPointsSave === "") delete editBuy.buyPoints;
+        else editBuy.buyPoints = buyPointsSave;
+        var pointGroup = purchasesGroupedWith(editBuy);
+        pointGroup.forEach(function (row) {
+          if (buyPointsSave === "") delete row.buyPoints;
+          else row.buyPoints = buyPointsSave;
+        });
         afterSave("Compra ajustada.");
       } else {
         var linesSave = Array.isArray(d.buyLines) ? d.buyLines : [];
@@ -7978,6 +8060,7 @@
             purchaseGroup: keepBuyGroup,
             legacy: false,
           });
+          if (buyPointsSave !== "") db.purchases[db.purchases.length - 1].buyPoints = buyPointsSave;
         });
         if (shipOn) {
           db.purchases.push({
@@ -7997,6 +8080,7 @@
             purchaseGroup: keepBuyGroup,
             legacy: false,
           });
+          if (buyPointsSave !== "") db.purchases[db.purchases.length - 1].buyPoints = buyPointsSave;
         }
         afterSave(editInvoice
           ? (shipOn
@@ -10173,7 +10257,7 @@
         }
       }
     }
-    if (draft && draft.kind === "compra" && !draft.editId && e.target.dataset.buyLine != null) {
+    if (compraUsesBuyLines() && e.target.dataset.buyLine != null) {
       var idxB = Number(e.target.dataset.buyLine);
       var buyLsIn = buyLines();
       if (buyLsIn[idxB]) {
