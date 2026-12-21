@@ -4102,13 +4102,12 @@
   }
 
   function viewHistory() {
-    var mode = ui.histMode === "lista" ? "lista" : (ui.histMode === "caja" ? "caja" : "grafica");
-    var tabs = '<div class="hist-tabs three">'
+    var mode = ui.histMode === "caja" || ui.histMode === "lista" ? "caja" : "grafica";
+    var tabs = '<div class="hist-tabs">'
       + '<button type="button" class="hist-tab' + (mode === "caja" ? " on" : "") + '" data-act="hist-mode" data-mode="caja">Registros</button>'
       + '<button type="button" class="hist-tab' + (mode === "grafica" ? " on" : "") + '" data-act="hist-mode" data-mode="grafica">Gráfica</button>'
-      + '<button type="button" class="hist-tab' + (mode === "lista" ? " on" : "") + '" data-act="hist-mode" data-mode="lista">Datos</button>'
       + "</div>";
-    var body = mode === "caja" ? viewMoney() : (mode === "lista" ? viewHistoryList() : viewHistoryChart());
+    var body = mode === "caja" ? viewMoney() : viewHistoryChart();
     return '<section class="screen plain">' + tabs + body + "</section>";
   }
 
@@ -8858,7 +8857,7 @@
     }
     if (act === "hist-mode") {
       var nextMode = t.dataset.mode || "grafica";
-      ui.histMode = nextMode === "lista" || nextMode === "caja" ? nextMode : "grafica";
+      ui.histMode = nextMode === "caja" ? "caja" : "grafica";
       ui.histLimit = 20;
       ui.cajaRegReturn = false;
       render();
