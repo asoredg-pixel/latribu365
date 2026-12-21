@@ -297,12 +297,10 @@
     eduClubRules().forEach(function (rule) {
       if (!rule || !rule.id) return;
       if (rule.mode === "weekday") {
-        var next = "";
-        for (var i = 1; i <= 62; i++) {
+        for (var i = 1; i <= 28; i++) {
           var iso = L.addDays(today, i);
-          if (eduClubRuleMatches(rule, iso)) { next = iso; break; }
+          if (eduClubRuleMatches(rule, iso)) out.push(eduClubAsEvent(rule, iso));
         }
-        if (next) out.push(eduClubAsEvent(rule, next));
       } else if (String(rule.date || "") > today && eduClubRuleMatches(rule, rule.date)) {
         out.push(eduClubAsEvent(rule, rule.date));
       }
@@ -1192,6 +1190,76 @@
     try { localStorage.setItem("avanza-state-v1", JSON.stringify(pack)); }
     catch (e) {}
   }
+  function keepLocalEduEdits(localState, remoteState) {
+    if (!localState || !remoteState) return remoteState;
+    remoteState.edu = remoteState.edu || {};
+    if (localState.edu && Array.isArray(localState.edu.events)) remoteState.edu.events = localState.edu.events;
+    if (localState.edu && Array.isArray(localState.edu.club)) remoteState.edu.club = localState.edu.club;
+    return keepLocalClubProgress(localState, remoteState);
+  }
+  function recompressDataUrl(src, maxSide, maxChars) {
+    return new Promise(function (resolve) {
+      if (!src || String(src).indexOf("data:image") !== 0 || src.length <= maxChars) {
+        resolve(src || "");
+        return;
+      }
+      var img = new Image();
+      img.onload = function () {
+        var scale = Math.min(maxSide / img.width, maxSide / img.height, 1);
+        var w = Math.max(1, Math.round(img.width * scale));
+        var h = Math.max(1, Math.round(img.height * scale));
+        var canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        var q = 0.7;
+        var url = canvas.toDataURL("image/jpeg", q);
+        while (url.length > maxChars && q > 0.42) {
+          q -= 0.08;
+          url = canvas.toDataURL("image/jpeg", q);
+        }
+        resolve(url.length < src.length ? url : src);
+      };
+      img.onerror = function () { resolve(src); };
+      img.src = src;
+    });
+  }
+  function cloudPayloadSize(state) {
+    try { return JSON.stringify(state || {}).length; }
+    catch (e) { return 0; }
+  }
+  function fitCloudState(state) {
+    if (!state || cloudPayloadSize(state) < 860000) return Promise.resolve(false);
+    var jobs = [];
+    var edu = state.edu || {};
+    (edu.events || []).forEach(function (ev) {
+      if (!ev) return;
+      var images = Array.isArray(ev.images) && ev.images.length ? ev.images : (ev.image ? [ev.image] : []);
+      images.forEach(function (src, idx) {
+        jobs.push(recompressDataUrl(src, 820, 42000).then(function (url) {
+          images[idx] = url;
+        }));
+      });
+      ev.images = images;
+    });
+    (edu.club || []).forEach(function (rule) {
+      if (!rule || !rule.image) return;
+      jobs.push(recompressDataUrl(rule.image, 820, 42000).then(function (url) {
+        rule.image = url;
+      }));
+    });
+    return Promise.all(jobs).then(function () {
+      (edu.events || []).forEach(function (ev) {
+        if (!ev) return;
+        ev.images = (ev.images || []).filter(Boolean);
+        ev.image = ev.images[0] || "";
+      });
+      return true;
+    });
+  }
   function keepLocalClubProgress(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
     var localClub = localState.edu && Array.isArray(localState.edu.club) ? localState.edu.club : [];
@@ -1302,7 +1370,7 @@
         db = remote.state;
         rev = remote.rev;
         if (dirty && localState) {
-          db = keepLocalClubProgress(localState, db);
+          db = keepLocalEduEdits(localState, db);
           db = keepLocalLeadGoals(localState, db);
         }
         ensureShape();
@@ -1383,13 +1451,16 @@
       if (remote && booksIn(remote.state)) {
         var localPack = readLocal();
         if (localPack && localPack.dirty && localPack.state) {
-          remote.state = keepLocalClubProgress(localPack.state, remote.state);
+          remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
           adoptCloud(remote);
           persist();
           return;
         }
         adoptCloud(remote);
+        if (cloudPayloadSize(db) >= 860000) {
+          fitCloudState(db).then(function () { persist(); render(); });
+        }
         return;
       }
       var remoteRev = remote && remote.state ? (remote.rev || 0) : 0;
@@ -1472,7 +1543,13 @@
     writeLocal({ baseRev: rev, state: db, dirty: true });
     if (mode === "cloud" && window.AvanzaCloud) {
       var localClubState = db;
-      return window.AvanzaCloud.save(rev, db).then(function (next) {
+      return fitCloudState(db).then(function () {
+        writeLocal({ baseRev: rev, state: db, dirty: true });
+        if (cloudPayloadSize(db) > 980000) {
+          toast("Las imágenes ocupan demasiado. No pude guardar el cambio en la nube.");
+        }
+        return window.AvanzaCloud.save(rev, db);
+      }).then(function (next) {
         rev = next;
         ignoreCloudRev = next;
         persistOnce.tries = 0;
@@ -1481,7 +1558,7 @@
       }).catch(function (err) {
         if (err && err.remote && err.remote.state) {
           persistOnce.tries = 0;
-          db = keepLocalClubProgress(localClubState, err.remote.state);
+          db = keepLocalEduEdits(localClubState, err.remote.state);
           db = keepLocalLeadGoals(localClubState, db);
           rev = err.remote.rev || 0;
           ensureShape();
@@ -4930,6 +5007,19 @@
           while (url.length > maxChars && q > 0.4) {
             q -= 0.08;
             url = canvas.toDataURL("image/jpeg", q);
+          }
+          while (url.length > maxChars && canvas.width > 360) {
+            var nextW = Math.max(360, Math.round(canvas.width * 0.82));
+            var nextH = Math.max(1, Math.round(canvas.height * (nextW / canvas.width)));
+            var smaller = document.createElement("canvas");
+            smaller.width = nextW;
+            smaller.height = nextH;
+            var sctx = smaller.getContext("2d");
+            sctx.fillStyle = "#ffffff";
+            sctx.fillRect(0, 0, nextW, nextH);
+            sctx.drawImage(canvas, 0, 0, nextW, nextH);
+            canvas = smaller;
+            url = canvas.toDataURL("image/jpeg", 0.62);
           }
           resolve(url);
         };
@@ -10942,7 +11032,7 @@
       if (!room) { toast("Máximo 5 imágenes por evento."); return; }
       var toLoad = eventPics.slice(0, room);
       Promise.all(toLoad.map(function (file) {
-        return squeezePhoto(file, { max: 1200, maxChars: 260000 });
+        return squeezePhoto(file, { max: 820, maxChars: 42000 });
       })).then(function (urls) {
         ui.adminEventImages = ui.adminEventImages.concat(urls);
         ui.adminTab = "eventos";
@@ -10956,7 +11046,7 @@
       var clubPic = e.target.files[0];
       e.target.value = "";
       pullAdminClubDraft();
-      squeezePhoto(clubPic, { max: 1200, maxChars: 260000 }).then(function (url) {
+      squeezePhoto(clubPic, { max: 820, maxChars: 42000 }).then(function (url) {
         ui.adminClubImage = url;
         ui.adminTab = "edu";
         ui.adminEduPane = "club";
