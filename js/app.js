@@ -139,7 +139,7 @@
     ensureNextEduBook();
   }
   function eduEventTypes() {
-    return ["Junta de negocio", "Seminario", "Convención"];
+    return ["Junta de negocio", "Seminario", "Convención", "Masterclass"];
   }
   function eduEventsSorted() {
     ensureEdu();
