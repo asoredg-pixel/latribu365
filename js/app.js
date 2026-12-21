@@ -3662,7 +3662,6 @@
       ["catalog", "Productos", "box", "push"],
       ["agenda", "Fidelización", "chat", "push"],
       ["cotizar", "Cotizar", "quote", "push"],
-      ["settings", "Ajustes", "gear", "push"],
     ];
     var links = items.map(function (it) {
       var badge = it[0] === "agenda" ? countBadge(pending, "drawer-badge") : "";
@@ -3673,7 +3672,6 @@
 
   function header() {
     var r = route();
-    if (r.name === "day") return "";
     var gear = '<button type="button" class="icon-btn gear" data-act="push" data-to="settings" aria-label="Configuración">' + icon("gear") + "</button>";
     var burger = '<button type="button" class="icon-btn" data-act="menu" aria-label="Menú">' + icon("menu") + "</button>";
     if (r.name === "day" || r.name === "lead" || r.name === "admin" || r.name === "home" || r.name === "history" || r.name === "register") {

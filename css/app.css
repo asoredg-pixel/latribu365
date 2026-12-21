@@ -2994,7 +2994,6 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   --edu-soft: #5a6b78;
   --edu-line: rgba(20, 33, 43, 0.08);
   --edu-panel: #ffffff;
-  padding-top: calc(12px + env(safe-area-inset-top, 0px));
 }
 .edu-day .edu-top { margin-bottom: 6px; }
 .edu-day .streak-note {
