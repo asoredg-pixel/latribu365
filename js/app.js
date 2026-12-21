@@ -5312,10 +5312,13 @@
       var thumb = thumbs[0]
         ? '<img class="edu-event-thumb" src="' + esc(thumbs[0]) + '" alt="">'
         : '<span class="edu-event-thumb empty">' + icon("calendar") + "</span>";
+      var eventSub = ev.club
+        ? (eduClubWeekdayName(eduIsoWeekday(ev.date || "")) + " · " + eduShortDate(ev.date || "") + (ev.time ? " · " + ev.time : ""))
+        : ((ev.type || "Evento") + " · " + eduShortDate(ev.date || "") + (ev.time ? " · " + ev.time : "") + (ev.place ? " · " + ev.place : ""));
       return '<button type="button" class="edu-event-pal" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
         + thumb
         + '<span class="edu-event-copy"><b>' + esc(ev.title || ev.type || "Evento") + "</b>"
-        + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.time ? " · " + esc(ev.time) : "") + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
+        + "<small>" + esc(eventSub) + "</small></span>"
         + "</button>";
     }).join("");
     var eventsBlock = '<section class="edu-events">'
