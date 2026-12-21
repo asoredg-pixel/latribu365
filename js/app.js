@@ -1215,6 +1215,38 @@
     });
     return remoteState;
   }
+  function filledLeadValue(v) {
+    return v != null && String(v).trim() !== "";
+  }
+  function keepLocalLeadGoals(localState, remoteState) {
+    if (!localState || !remoteState) return remoteState;
+    var localGoals = localState.leadGoals;
+    if (!localGoals || typeof localGoals !== "object") return remoteState;
+    remoteState.leadGoals = remoteState.leadGoals && typeof remoteState.leadGoals === "object" ? remoteState.leadGoals : {};
+    Object.keys(localGoals).forEach(function (planId) {
+      var src = localGoals[planId];
+      if (!src || typeof src !== "object") return;
+      var dest = remoteState.leadGoals[planId];
+      if (!dest || typeof dest !== "object") dest = {};
+      remoteState.leadGoals[planId] = dest;
+      Object.keys(src).forEach(function (key) {
+        var sv = src[key];
+        if (sv && typeof sv === "object" && !Array.isArray(sv) && ("goal" in sv || "now" in sv || "due" in sv || "done" in sv)) {
+          dest[key] = dest[key] && typeof dest[key] === "object" ? dest[key] : {};
+          ["goal", "now", "due"].forEach(function (field) {
+            if (filledLeadValue(sv[field])) dest[key][field] = sv[field];
+          });
+          if (sv.done) dest[key].done = true;
+        } else if (key === "strategies" && sv && typeof sv === "object") {
+          dest.strategies = dest.strategies && typeof dest.strategies === "object" ? dest.strategies : {};
+          Object.keys(sv).forEach(function (sk) { if (sv[sk]) dest.strategies[sk] = true; });
+        } else if (filledLeadValue(sv)) {
+          dest[key] = sv;
+        }
+      });
+    });
+    return remoteState;
+  }
   function pendingLocalCloud(remote) {
     var local = readLocal();
     if (!local || !local.dirty || !local.state) return null;
@@ -1264,11 +1296,19 @@
         return;
       }
       if (remote.rev > rev) {
+        var localState = db;
+        var pack = readLocal();
+        var dirty = !!(pack && pack.dirty);
         db = remote.state;
         rev = remote.rev;
+        if (dirty && localState) {
+          db = keepLocalClubProgress(localState, db);
+          db = keepLocalLeadGoals(localState, db);
+        }
         ensureShape();
-        writeLocal({ baseRev: rev, state: db, dirty: false });
-        toast("Llegó un cambio desde otro celular.");
+        writeLocal({ baseRev: rev, state: db, dirty: dirty });
+        if (dirty) persist();
+        else toast("Llegó un cambio desde otro celular.");
         render();
       }
     });
@@ -1341,6 +1381,14 @@
         return;
       }
       if (remote && booksIn(remote.state)) {
+        var localPack = readLocal();
+        if (localPack && localPack.dirty && localPack.state) {
+          remote.state = keepLocalClubProgress(localPack.state, remote.state);
+          remote.state = keepLocalLeadGoals(localPack.state, remote.state);
+          adoptCloud(remote);
+          persist();
+          return;
+        }
         adoptCloud(remote);
         return;
       }
@@ -1427,19 +1475,27 @@
       return window.AvanzaCloud.save(rev, db).then(function (next) {
         rev = next;
         ignoreCloudRev = next;
+        persistOnce.tries = 0;
         writeLocal({ baseRev: rev, state: db, dirty: false });
         mirrorServer();
       }).catch(function (err) {
         if (err && err.remote && err.remote.state) {
+          persistOnce.tries = 0;
           db = keepLocalClubProgress(localClubState, err.remote.state);
+          db = keepLocalLeadGoals(localClubState, db);
           rev = err.remote.rev || 0;
           ensureShape();
           writeLocal({ baseRev: rev, state: db, dirty: true });
-          toast("Había un cambio más reciente. Conservé el Club de Crecimiento.");
-          render();
           saveQueued = true;
           return;
         }
+        persistOnce.tries = (persistOnce.tries || 0) + 1;
+        if (persistOnce.tries < 3) {
+          return new Promise(function (resolve) {
+            setTimeout(function () { resolve(persistOnce()); }, 800);
+          });
+        }
+        persistOnce.tries = 0;
         writeLocal({ baseRev: rev, state: db, dirty: true });
         toast("No pude guardar en Firebase. Quedó en este celular.");
       });
@@ -3134,6 +3190,12 @@
     }
     if (stack.length <= 1) return;
     var leaving = route();
+    if (leaving.name === "lead-goals") {
+      document.querySelectorAll("[data-lead-goal], [data-lead-note], [data-lead-due]").forEach(function (el) {
+        pullLeadField(el);
+      });
+      persist();
+    }
     stack.pop();
     if (leaving.name === "caja-registros") ui.cajaRegReturn = false;
     if (resume && leaving.name === "form" && (leaving.kind === "producto" || leaving.kind === "cliente")) {
@@ -6974,6 +7036,17 @@
     return row[key];
   }
 
+  function addOneMonthISO(iso) {
+    var p = String(iso || L.todayISO()).split("-");
+    var y = Number(p[0]);
+    var m = Number(p[1]) + 1;
+    var day = Number(p[2]);
+    if (m > 12) { m = 1; y += 1; }
+    var last = new Date(y, m, 0).getDate();
+    if (day > last) day = last;
+    return y + "-" + String(m).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+  }
+
   function ensureLeadGoals() {
     db.leadGoals = db.leadGoals && typeof db.leadGoals === "object" ? db.leadGoals : {};
     LEAD_GOAL_PLANES.forEach(function (plan) {
@@ -6993,6 +7066,7 @@
         });
       }
     });
+    if (!db.leadGoals.short.due) db.leadGoals.short.due = addOneMonthISO(L.todayISO());
     return db.leadGoals;
   }
 
@@ -7032,7 +7106,18 @@
   }
 
   function leadItemDue(item, planDue) {
-    return (item && item.due) || planDue || "";
+    return planDue || "";
+  }
+
+  function leadItemPct(item, kind) {
+    if (!leadItemHasGoal(item, kind)) return null;
+    if (kind === "text") return leadItemReached(item, kind) ? 100 : 0;
+    var target = parseLeadNum(item.goal);
+    var current = parseLeadNum(item.now);
+    if (target == null) return null;
+    if (target <= 0) return current && current > 0 ? 100 : 0;
+    if (current == null) return 0;
+    return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
   }
 
   function leadItemStatus(item, kind, planDue, today) {
@@ -7050,20 +7135,30 @@
     var set = 0;
     var done = 0;
     var miss = 0;
+    var pctSum = 0;
     plan.items.forEach(function (it) {
       var item = row[it.key];
       if (!leadItemHasGoal(item, it.kind)) return;
       set += 1;
+      var pct = leadItemPct(item, it.kind);
+      pctSum += pct == null ? 0 : pct;
       var st = leadItemStatus(item, it.kind, row.due, today);
       if (st.id === "done") done += 1;
       if (st.id === "miss") miss += 1;
     });
+    var pct = set ? Math.round(pctSum / set) : 0;
     var status = { id: "empty", label: "Sin metas", tone: "mute" };
-    if (set && done === set) status = { id: "done", label: "Alcanzada", tone: "good" };
+    if (set && pct >= 100) status = { id: "done", label: "Alcanzada", tone: "good" };
     else if (miss) status = { id: "miss", label: "No alcanzada a la fecha", tone: "bad" };
     else if (set && row.due && today === row.due) status = { id: "due", label: "Vence hoy", tone: "warn" };
     else if (set) status = { id: "track", label: "En seguimiento", tone: "warn" };
-    return { set: set, done: done, miss: miss, status: status, row: row };
+    return { set: set, done: done, miss: miss, pct: pct, status: status, row: row };
+  }
+
+  function leadPctBar(pct, label) {
+    var n = Math.max(0, Math.min(100, Number(pct) || 0));
+    return '<div class="lead-pct"><div class="lead-pct-top"><span>' + esc(label) + "</span><b>" + n + "%</b></div>"
+      + '<div class="lead-pct-bar" aria-hidden="true"><i style="width:' + n + '%"></i></div></div>';
   }
 
   function leadGoalField(planId, item, field, label, type) {
@@ -7078,10 +7173,10 @@
     var cards = LEAD_GOAL_PLANES.map(function (plan) {
       var sum = leadPlanSummary(plan, today);
       var note = sum.set
-        ? (sum.done + " de " + sum.set + " alcanzadas")
+        ? (sum.pct + "% de la meta · " + sum.done + " de " + sum.set + " submetas")
         : "Aún no hay metas escritas";
       if (sum.row.due) note += " · " + eduShortDate(sum.row.due);
-      return '<span class="lead-goal-mini"><b>' + esc(plan.title) + "</b><small>" + esc(note) + "</small></span>";
+      return '<span class="lead-goal-mini"><b>' + esc(plan.title) + "</b><small>" + esc(note) + "</small>" + (sum.set ? leadPctBar(sum.pct, "Avance") : "") + "</span>";
     }).join("");
     return '<section class="screen flat lead-day">'
       + '<h2 class="day-title">Liderazgo</h2>'
@@ -7110,6 +7205,7 @@
         var itemsHtml = plan.items.map(function (it) {
           var item = sum.row[it.key];
           var st = leadItemStatus(item, it.kind, sum.row.due, today);
+          var pct = leadItemPct(item, it.kind);
           var mark = it.kind === "text"
             ? '<button type="button" class="lead-goal-mark' + (item.done || st.id === "done" ? " on" : "") + '" data-act="lead-goal-done" data-plan="' + esc(plan.id) + '" data-key="' + esc(it.key) + '">' + (item.done || st.id === "done" ? "Alcanzada" : "Marcar alcanzada") + "</button>"
             : "";
@@ -7119,7 +7215,7 @@
             + leadGoalField(plan.id, it, "goal", "Meta")
             + leadGoalField(plan.id, it, "now", "Avance")
             + "</div>"
-            + leadGoalField(plan.id, it, "due", "Fecha prevista", "date")
+            + (pct == null ? "" : leadPctBar(pct, "Avance de esta submeta"))
             + mark
             + "</article>";
         }).join("");
@@ -7139,8 +7235,12 @@
         var review = sum.row.lastReview
           ? "Última revisión: " + L.formatLong(sum.row.lastReview)
           : "Todavía no hay una revisión guardada.";
+        var dueField = plan.id === "short"
+          ? '<p class="lead-due-auto">Fecha prevista: ' + esc(L.formatLong(sum.row.due)) + " · un mes</p>"
+          : '<label class="field"><span>Fecha prevista de este plazo</span><input class="input" type="date" data-lead-due="' + esc(plan.id) + '" value="' + esc(sum.row.due || "") + '"></label>';
         body = '<div class="lead-card-body">'
-          + '<label class="field"><span>Fecha prevista de este plazo</span><input class="input" type="date" data-lead-due="' + esc(plan.id) + '" value="' + esc(sum.row.due || "") + '"></label>'
+          + dueField
+          + leadPctBar(sum.pct, "Avance hacia la meta de " + plan.title.toLowerCase())
           + itemsHtml
           + strat
           + notes
@@ -7148,7 +7248,7 @@
           + '<button type="button" class="btn primary" data-act="lead-review" data-plan="' + esc(plan.id) + '">Guardar revisión</button>'
           + "</div>";
       }
-      var meta = sum.set ? (sum.done + " de " + sum.set + " · " + sum.status.label) : sum.status.label;
+      var meta = sum.set ? (sum.pct + "% · " + sum.status.label) : sum.status.label;
       if (sum.row.due) meta += " · " + eduShortDate(sum.row.due);
       return '<article class="lead-card' + (open ? " open" : "") + '">'
         + '<button type="button" class="lead-card-head" data-act="lead-expand" data-which="' + esc(plan.id) + '">'
@@ -7159,9 +7259,14 @@
         + body
         + "</article>";
     }).join("");
+    var totals = LEAD_GOAL_PLANES.map(function (plan) {
+      var sum = leadPlanSummary(plan, today);
+      return leadPctBar(sum.pct, "Meta alcanzada · " + plan.title);
+    }).join("");
     return '<section class="screen plain lead-goals">'
-      + '<p class="help">Escribe cada meta, anota el avance y pon la fecha prevista. La app revisa si a esa fecha se alcanzó o no.</p>'
+      + '<p class="help">Cada plazo tiene una fecha general y submetas. El avance de cada submeta suma al porcentaje de la meta de corto, mediano y largo plazo.</p>'
       + '<div class="lead-stack">' + blocks + "</div>"
+      + '<section class="lead-totals"><h3>Porcentaje de meta alcanzada</h3>' + totals + "</section>"
       + "</section>";
   }
 

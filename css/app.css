@@ -3799,3 +3799,24 @@ body.lib-dragging-books .lib-queue-book { cursor: grabbing; }
 }
 .lead-strat-btn.on { background: #0f3d4c; color: #fff; border-color: #0f3d4c; }
 .lead-goals .btn.primary { width: 100%; margin-top: 4px; }
+.lead-due-auto {
+  margin: 0 0 12px; font-weight: 650; color: #0f3d4c;
+}
+.lead-pct { margin: 8px 0 10px; }
+.lead-pct-top {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size: .82rem; color: #5a6b78; margin: 0 0 4px;
+}
+.lead-pct-top b { color: #0f3d4c; }
+.lead-pct-bar {
+  height: 8px; border-radius: 99px; background: #efe6d6; overflow: hidden;
+}
+.lead-pct-bar i {
+  display: block; height: 100%; background: linear-gradient(90deg, #0f3d4c, #2a8f8a);
+}
+.lead-goal-mini .lead-pct { margin: 8px 0 0; }
+.lead-totals {
+  margin-top: 16px; padding: 14px;
+  background: #fff; border: 1px solid rgba(20, 33, 43, 0.08); border-radius: 16px;
+}
+.lead-totals h3 { margin: 0 0 8px; font-size: 1rem; }
