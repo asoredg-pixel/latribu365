@@ -564,26 +564,42 @@
     return ((n % total) + total) % total;
   }
 
-  function isCheckinDone(c) {
-    if (!c) return false;
-    // Devocional empresarial: cita + pasaje + audio.
-    if (c.quoteSeen != null || c.passageDone != null || c.audioDone != null) {
-      return !!(c.quoteSeen && c.passageDone && c.audioDone);
+  function clubKeysDone(c, needsClub) {
+    if (!needsClub) return true;
+    if (needsClub === true) return !!(c && c.clubDone);
+    var keys = Array.isArray(needsClub) ? needsClub : [];
+    if (!keys.length) return true;
+    var map = c && c.clubDone && typeof c.clubDone === "object" ? c.clubDone : {};
+    for (var i = 0; i < keys.length; i++) {
+      if (!map[keys[i]]) return false;
     }
-    // Legacy: lectura + meta.
-    return !!(c.read && c.goalDone && String(c.goal || "").trim());
+    return true;
   }
 
-  function streakCount(checkins, today) {
+  function isCheckinDone(c, needsClub) {
+    if (!c) return false;
+    // Devocional empresarial: cita + pasaje + audio, y Club de Crecimiento si ese día hay encuentro.
+    if (c.quoteSeen != null || c.passageDone != null || c.audioDone != null || c.clubDone != null) {
+      return !!(c.quoteSeen && c.passageDone && c.audioDone && clubKeysDone(c, needsClub));
+    }
+    // Legacy: lectura + meta.
+    return !!(c.read && c.goalDone && String(c.goal || "").trim() && clubKeysDone(c, needsClub));
+  }
+
+  function streakCount(checkins, today, clubNeeds) {
     var n = 0;
     var cursor = today;
-    var todayDone = isCheckinDone(checkins[today]);
+    function done(iso) {
+      var needs = typeof clubNeeds === "function" ? clubNeeds(iso) : false;
+      return isCheckinDone(checkins[iso], needs);
+    }
+    var todayDone = done(today);
     if (!todayDone) {
       var y = addDays(today, -1);
-      if (!isCheckinDone(checkins[y])) return 0;
+      if (!done(y)) return 0;
       cursor = y;
     }
-    while (isCheckinDone(checkins[cursor])) {
+    while (done(cursor)) {
       n += 1;
       cursor = addDays(cursor, -1);
       if (n > 4000) break;

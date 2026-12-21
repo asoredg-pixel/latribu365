@@ -9,6 +9,10 @@
   var resume = null;
   var dayDraft = null;
   var ui = { menu: false, shopTab: "venta", fabOpen: false, stockFilter: "Todos", histFilter: "Todos", histMode: "grafica", histLimit: 20, cashMovesLimit: 30, loyaltyFilter: "Todos", loyaltyCronoMode: "semana", loyaltyWeekStart: "", loyaltyMonth: "", loyaltyDay: "", q: "", error: "", showLater: false, catalogLine: "", catalogItem: "", editFor: "", editLine: "", editItem: "", countryOpen: false, bankOpen: false, phrase: null, phraseTyped: false, clientOpen: { datos: false, ventas: false, cobrar: false }, clientMoves: { salesLimit: 20, paysLimit: 20, rangeOpen: false, from: "", to: "", active: false }, edu: "hoy", eduOverlay: null, eduExpand: "", eduReader: false, eduAudio: false, eduAudioPlaying: false, eduEventId: "", eduEventsOpen: false, eduAutoQuote: "", adminTab: "home", adminDay: "", adminMonth: "", adminEduPane: "", adminDayEdit: "", adminBookTarget: "actual", adminEventForm: false, adminBookPaste: "", adminNextPaste: "", adminPageEdit: -1, adminEventId: "", adminEventImages: [], adminEventDraft: null, adminBookQuery: "", adminBookHits: [], adminBookBusy: false, adminBookNote: "", adminBookFocus: false, adminBookCaret: 0, adminPickedTitle: "", adminPickedAuthor: "" };
+  ui.adminClubForm = false;
+  ui.adminClubId = "";
+  ui.adminClubImage = "";
+  ui.adminClubDraft = null;
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -119,6 +123,7 @@
     if (!Array.isArray(db.edu.quotes)) db.edu.quotes = [];
     db.edu.schedule = db.edu.schedule || {};
     if (!Array.isArray(db.edu.events)) db.edu.events = [];
+    if (!Array.isArray(db.edu.club)) db.edu.club = [];
     if (!Array.isArray(db.edu.audios)) db.edu.audios = [];
     if (!db.edu.audioStart) db.edu.audioStart = L.todayISO();
     (db.edu.events || []).forEach(function (e) {
@@ -126,6 +131,13 @@
       if (!Array.isArray(e.images) || !e.images.length) e.images = e.image ? [e.image] : [];
       e.images = e.images.filter(function (src) { return src && String(src).indexOf("data:image") === 0; });
       e.image = e.images[0] || "";
+    });
+    (db.edu.club || []).forEach(function (rule) {
+      if (!rule) return;
+      if (rule.image && String(rule.image).indexOf("data:image") !== 0) rule.image = "";
+      if (!Array.isArray(rule.weekdays)) rule.weekdays = [];
+      rule.weekdays = rule.weekdays.map(Number).filter(function (n) { return n >= 0 && n <= 6; });
+      if (rule.mode !== "weekday") rule.mode = "date";
     });
     if (!db.edu.book || typeof db.edu.book !== "object") {
       db.edu.book = { id: "", title: "", author: "", pages: [], startDate: L.todayISO() };
@@ -166,11 +178,18 @@
     return !!date && date < L.todayISO();
   }
   function eduEventsVisible() {
-    return eduEventsSorted().filter(function (ev) { return !eduEventIsPast(ev); });
+    var list = eduEventsSorted().filter(function (ev) { return !eduEventIsPast(ev); }).concat(eduClubFutureEvents());
+    list.sort(function (a, b) {
+      return String(a.date || "").localeCompare(String(b.date || ""))
+        || String(a.time || "").localeCompare(String(b.time || ""))
+        || String(a.title || "").localeCompare(String(b.title || ""));
+    });
+    return list;
   }
   function eduEventById(id) {
     ensureEdu();
-    return (db.edu.events || []).filter(function (e) { return e.id === id; })[0] || null;
+    var found = (db.edu.events || []).filter(function (e) { return e.id === id; })[0] || null;
+    return found || eduClubVirtualById(id);
   }
   function eduEventImages(ev) {
     if (!ev) return [];
@@ -181,17 +200,178 @@
     if (!ev) return "";
     var lines = [];
     lines.push((ev.type || "Evento") + ": " + (ev.title || "Reunión"));
-    lines.push(eduShortDate(ev.date || "") + (ev.place ? " · " + ev.place : ""));
+    lines.push(eduShortDate(ev.date || "") + (ev.time ? " · " + ev.time : "") + (ev.place ? " · " + ev.place : ""));
     if (ev.note) lines.push(ev.note);
     var zoom = safeUrl(ev.zoomUrl);
     if (zoom) {
       lines.push("Zoom: " + zoom);
       if (ev.zoomCode) lines.push("Código: " + ev.zoomCode);
     }
+    var youtube = safeUrl(ev.youtubeUrl);
+    if (youtube) lines.push("YouTube: " + youtube);
     var other = safeUrl(ev.otherUrl);
     if (other) lines.push("Enlace: " + other);
     lines.push("¡Te invito a participar!");
     return lines.join("\n");
+  }
+  function eduClubWeekdayName(n) {
+    return ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][Number(n)] || "";
+  }
+  function eduIsoWeekday(iso) {
+    var p = String(iso || "").split("-");
+    if (p.length < 3) return -1;
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay();
+  }
+  function eduClubRules() {
+    ensureEdu();
+    return db.edu.club || [];
+  }
+  function eduClubRuleMatches(rule, iso) {
+    if (!rule || !iso) return false;
+    var from = String(rule.activeFrom || "");
+    if (from && iso < from) return false;
+    if (rule.mode === "weekday") {
+      var days = Array.isArray(rule.weekdays) ? rule.weekdays : [];
+      return days.indexOf(eduIsoWeekday(iso)) >= 0;
+    }
+    return String(rule.date || "") === iso;
+  }
+  function eduClubMeetingsOn(iso) {
+    var out = [];
+    eduClubRules().forEach(function (rule) {
+      if (!rule || !rule.id || !eduClubRuleMatches(rule, iso)) return;
+      out.push({
+        key: rule.id + ":" + iso,
+        ruleId: rule.id,
+        date: iso,
+        time: rule.time || "",
+        image: rule.image || "",
+        zoomUrl: rule.zoomUrl || "",
+        youtubeUrl: rule.youtubeUrl || "",
+        title: "Club de Crecimiento",
+      });
+    });
+    out.sort(function (a, b) { return String(a.time || "").localeCompare(String(b.time || "")); });
+    return out;
+  }
+  function eduClubKeys(iso) {
+    return eduClubMeetingsOn(iso).map(function (m) { return m.key; });
+  }
+  function eduClubMeetingDone(iso, key) {
+    var c = (db.checkins || {})[iso] || {};
+    var map = c.clubDone && typeof c.clubDone === "object" ? c.clubDone : {};
+    return !!map[key];
+  }
+  function eduDayDone(iso) {
+    var keys = eduClubKeys(iso);
+    return L.isCheckinDone((db.checkins || {})[iso], keys.length ? keys : false);
+  }
+  function eduStreak(today) {
+    return L.streakCount(db.checkins || {}, today, function (iso) {
+      var keys = eduClubKeys(iso);
+      return keys.length ? keys : false;
+    });
+  }
+  function eduClubAsEvent(rule, iso) {
+    var image = (rule && rule.image) || "";
+    return {
+      id: "club:" + rule.id + ":" + iso,
+      club: true,
+      type: "Club de Crecimiento",
+      title: "Club de Crecimiento",
+      date: iso,
+      time: (rule && rule.time) || "",
+      place: "",
+      image: image,
+      images: image ? [image] : [],
+      zoomUrl: (rule && rule.zoomUrl) || "",
+      youtubeUrl: (rule && rule.youtubeUrl) || "",
+      note: "",
+    };
+  }
+  function eduClubFutureEvents() {
+    var today = L.todayISO();
+    var out = [];
+    eduClubRules().forEach(function (rule) {
+      if (!rule || !rule.id) return;
+      if (rule.mode === "weekday") {
+        var next = "";
+        for (var i = 1; i <= 62; i++) {
+          var iso = L.addDays(today, i);
+          if (eduClubRuleMatches(rule, iso)) { next = iso; break; }
+        }
+        if (next) out.push(eduClubAsEvent(rule, next));
+      } else if (String(rule.date || "") > today && eduClubRuleMatches(rule, rule.date)) {
+        out.push(eduClubAsEvent(rule, rule.date));
+      }
+    });
+    return out;
+  }
+  function eduClubVirtualById(id) {
+    var raw = String(id || "");
+    if (raw.indexOf("club:") !== 0) return null;
+    var rest = raw.slice(5);
+    var date = rest.slice(-10);
+    var ruleId = rest.slice(0, Math.max(0, rest.length - 11));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !ruleId) return null;
+    var rule = eduClubRules().filter(function (r) { return r && r.id === ruleId; })[0];
+    if (!rule || !eduClubRuleMatches(rule, date)) return null;
+    return eduClubAsEvent(rule, date);
+  }
+  function isZoomUrl(u) {
+    var ok = safeUrl(u);
+    if (!ok) return false;
+    try {
+      var host = new URL(ok).hostname.toLowerCase();
+      return host === "zoom.us" || host.slice(-8) === ".zoom.us" || host === "zoom.com" || host.slice(-9) === ".zoom.com";
+    } catch (e) {
+      return false;
+    }
+  }
+  function isYoutubeUrl(u) {
+    var ok = safeUrl(u);
+    if (!ok) return false;
+    try {
+      var host = new URL(ok).hostname.toLowerCase().replace(/^www\./, "");
+      return host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be" || host === "youtube-nocookie.com";
+    } catch (e) {
+      return false;
+    }
+  }
+  function clearAdminClubForm() {
+    ui.adminClubForm = false;
+    ui.adminClubId = "";
+    ui.adminClubImage = "";
+    ui.adminClubDraft = null;
+  }
+  function pullAdminClubDraft() {
+    if (!document.getElementById("club-time") && !document.getElementById("club-zoom")) return;
+    var prev = ui.adminClubDraft || {};
+    ui.adminClubDraft = {
+      mode: prev.mode === "weekday" ? "weekday" : "date",
+      date: ((document.getElementById("club-date") || {}).value || prev.date || "").trim(),
+      weekdays: Array.isArray(prev.weekdays) ? prev.weekdays.slice() : [],
+      time: ((document.getElementById("club-time") || {}).value || prev.time || "").trim(),
+      zoomUrl: ((document.getElementById("club-zoom") || {}).value || prev.zoomUrl || "").trim(),
+      youtubeUrl: ((document.getElementById("club-youtube") || {}).value || prev.youtubeUrl || "").trim(),
+      activeFrom: prev.activeFrom || "",
+    };
+  }
+  function refreshEduLegacy(iso) {
+    var c = eduCheckin(iso);
+    if (eduDayDone(iso)) {
+      c.read = true;
+      c.goalDone = true;
+      if (!String(c.goal || "").trim()) c.goal = "Devocional empresarial";
+    }
+  }
+  function markEduClubDone(iso, key) {
+    if (!iso || !key) return;
+    var c = eduCheckin(iso);
+    if (!c.clubDone || typeof c.clubDone !== "object") c.clubDone = {};
+    c.clubDone[key] = true;
+    refreshEduLegacy(iso);
+    persist();
   }
   function pullAdminEventDraft() {
     if (!document.getElementById("ae-title")) return;
@@ -919,11 +1099,7 @@
     var c = eduCheckin(eduViewDate());
     c[flag] = !!value;
     // Compatibilidad con racha legacy
-    if (c.quoteSeen && c.passageDone && c.audioDone) {
-      c.read = true;
-      c.goalDone = true;
-      if (!String(c.goal || "").trim()) c.goal = "Devocional empresarial";
-    }
+    refreshEduLegacy(eduViewDate());
     persist();
   }
   function spotifyUriFromUrl(raw) {
@@ -3183,6 +3359,8 @@
       // Comillas tipográficas (mismo peso de trazo que Lectura / Audio)
       quoteMarks: '<path d="M9 18c2.2-2 3.2-4 3.2-6.2A3.2 3.2 0 1 0 9 14.8"/><path d="M17.5 18c2.2-2 3.2-4 3.2-6.2A3.2 3.2 0 1 0 17.5 14.8"/>',
       bookOpen: '<path d="M12 6.2c-1.7-1-4.2-1.5-7-.8v12.2c2.7-.7 5.1-.2 7 .8 1.7-1 4.2-1.5 7-.8V5.4c-2.7-.7-5.1-.2-7 .8z"/><path d="M12 6.2v12.2"/>',
+      zoom: '<rect x="3" y="7" width="12.5" height="10" rx="2"/><path d="M15.5 10.2 21 8v8l-5.5-2.2z"/>',
+      youtube: '<rect x="3" y="6.5" width="18" height="11" rx="3"/><path d="M10.2 9.6v4.8l4.6-2.4z" fill="currentColor" stroke="none"/>',
       // Negocio: tienda con toldo + carrito
       biz: '<path d="M3.2 9.4h11"/><path d="M4 9.4l.9-3.6h8.6l.9 3.6"/><path d="M4.2 5.8l1.4-2h8.8l1.4 2"/><path d="M5 9.4V19h9V9.4"/><path d="M8.2 19v-4.2h2.6V19"/><path d="M12.4 11.2h2.1l1.55 6.5h5.3l1.15-5.1H15"/><circle cx="16.4" cy="20.1" r="1"/><circle cx="20" cy="20.1" r="1"/>',
       // Educación: hemisferio cerebral + birrete académico
@@ -5015,7 +5193,7 @@
 
   function eduHadDevotion() {
     var days = db.checkins || {};
-    return Object.keys(days).some(function (iso) { return L.isCheckinDone(days[iso]); });
+    return Object.keys(days).some(function (iso) { return eduDayDone(iso); });
   }
 
   function eduCoachCopy(today, streak) {
@@ -5028,7 +5206,7 @@
       "El crecimiento diario sostiene tu liderazgo."
     ];
     var title = titles[L.lessonIndex(today, titles.length)] || titles[0];
-    var todayDone = L.isCheckinDone(db.checkins[today]);
+    var todayDone = eduDayDone(today);
     var note;
     if (streak >= 21 && todayDone) {
       note = "Llevas " + streak + " días seguidos. El hábito ya está en marcha: mañana sigue igual.";
@@ -5052,17 +5230,19 @@
     var today = L.todayISO();
     var plan = eduDayPlan(dayDraft.date);
     var prog = eduProgress(dayDraft.date);
-    var streak = L.streakCount(db.checkins, today);
+    var streak = eduStreak(today);
     var coach = eduCoachCopy(today, streak);
     var days = L.recentDays(today, 7);
     var week = days.map(function (d) {
-      var on = L.isCheckinDone(db.checkins[d]);
+      var on = eduDayDone(d);
       var selected = d === dayDraft.date ? " selected" : "";
       var isToday = d === today ? " is-today" : "";
       return '<button type="button" class="wday' + (on ? " on" : "") + selected + isToday + '" data-act="edu-pick-day" data-date="' + esc(d) + '" aria-label="' + esc(eduShortDate(d)) + '"><b>' + weekLetter(d) + "</b>" + (on ? '<span class="wday-fire" aria-hidden="true">🔥</span>' : "<i></i>") + "</button>";
     }).join("");
-    var steps = (prog.quoteSeen ? 1 : 0) + (prog.passageDone ? 1 : 0) + (prog.audioDone ? 1 : 0);
-    var fill = Math.round(steps / 3 * 100);
+    var clubMeets = eduClubMeetingsOn(dayDraft.date);
+    var clubSteps = clubMeets.filter(function (m) { return eduClubMeetingDone(dayDraft.date, m.key); }).length;
+    var steps = (prog.quoteSeen ? 1 : 0) + (prog.passageDone ? 1 : 0) + (prog.audioDone ? 1 : 0) + clubSteps;
+    var fill = Math.round(steps / (3 + clubMeets.length) * 100);
     if (ui.edu === "eventos") ui.edu = "hoy";
     var quoteOpen = ui.eduExpand === "quote";
     var passOpen = ui.eduExpand === "passage";
@@ -5099,6 +5279,33 @@
       + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="audio">'
       + '<span class="edu-ico ico-audio">' + icon("headphones") + "</span><b>Audio</b>" + eduCheckHtml(prog.audioDone)
       + "</button>" + audioBody + "</article>";
+    var clubCards = clubMeets.map(function (meet) {
+      var which = "club:" + meet.key;
+      var open = ui.eduExpand === which;
+      var done = eduClubMeetingDone(dayDraft.date, meet.key);
+      var zoomOk = safeUrl(meet.zoomUrl);
+      var ytOk = safeUrl(meet.youtubeUrl);
+      var body = "";
+      if (open) {
+        body = '<div class="edu-card-body edu-club-body">'
+          + (meet.image ? '<img class="edu-club-image" src="' + esc(meet.image) + '" alt="Club de Crecimiento">' : "")
+          + '<p class="edu-meta">' + esc(meet.date === L.todayISO() ? "Hoy" : eduShortDate(meet.date)) + (meet.time ? " · " + esc(meet.time) : "") + "</p>"
+          + '<div class="edu-club-links">'
+          + (zoomOk
+            ? '<button type="button" class="btn edu-club-link" data-act="edu-club-join" data-key="' + esc(meet.key) + '" data-url="' + esc(zoomOk) + '"><span class="edu-club-link-ico">' + icon("zoom") + "</span>Zoom</button>"
+            : "")
+          + (ytOk
+            ? '<button type="button" class="btn edu-club-link youtube" data-act="edu-club-join" data-key="' + esc(meet.key) + '" data-url="' + esc(ytOk) + '"><span class="edu-club-link-ico">' + icon("youtube") + "</span>YouTube</button>"
+            : "")
+          + "</div>"
+          + (done ? "" : '<button type="button" class="btn edu-action" data-act="edu-club-done" data-key="' + esc(meet.key) + '">Ya participé</button>')
+          + "</div>";
+      }
+      return '<article class="edu-card' + (open ? " open" : "") + (done ? " done-able" : "") + '">'
+        + '<button type="button" class="edu-card-head" data-act="edu-expand" data-which="' + esc(which) + '">'
+        + '<span class="edu-ico ico-club">' + icon("people") + "</span><b>Club de Crecimiento</b>" + eduCheckHtml(done)
+        + "</button>" + body + "</article>";
+    }).join("");
     var events = eduEventsVisible();
     var eventPals = events.map(function (ev) {
       var thumbs = eduEventImages(ev);
@@ -5108,7 +5315,7 @@
       return '<button type="button" class="edu-event-pal" data-act="edu-event-open" data-id="' + esc(ev.id) + '">'
         + thumb
         + '<span class="edu-event-copy"><b>' + esc(ev.title || ev.type || "Evento") + "</b>"
-        + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
+        + "<small>" + esc(ev.type || "Evento") + " · " + esc(eduShortDate(ev.date || "")) + (ev.time ? " · " + esc(ev.time) : "") + (ev.place ? " · " + esc(ev.place) : "") + "</small></span>"
         + "</button>";
     }).join("");
     var eventsBlock = '<section class="edu-events">'
@@ -5134,7 +5341,7 @@
       + '<header class="edu-hero">'
       + '<h2 class="edu-day-title">' + esc(coach.title) + "</h2>"
       + "</header>"
-      + '<div class="edu-stack">' + quoteCard + passCard + audioCard + "</div>"
+      + '<div class="edu-stack">' + quoteCard + passCard + audioCard + clubCards + "</div>"
       + eventsBlock
       + "</section>";
   }
@@ -5289,6 +5496,7 @@
     var ev = eduEventById(ui.eduEventId);
     if (!ev || eduEventIsPast(ev)) return "";
     var zoomOk = safeUrl(ev.zoomUrl);
+    var youtubeOk = safeUrl(ev.youtubeUrl);
     var otherOk = safeUrl(ev.otherUrl);
     var imgs = eduEventImages(ev);
     var gallery = imgs.length
@@ -5298,11 +5506,14 @@
       : "";
     var links = "";
     if (zoomOk) {
-      links += '<a class="btn primary edu-event-link" href="' + esc(zoomOk) + '" target="_blank" rel="noopener">Entrar por Zoom</a>';
+      links += '<a class="btn primary edu-event-link" href="' + esc(zoomOk) + '" target="_blank" rel="noopener"><span class="edu-club-link-ico">' + icon("zoom") + "</span>Entrar por Zoom</a>";
       if (ev.zoomCode) {
         links += '<div class="edu-event-code"><span>Código de acceso</span><strong>' + esc(ev.zoomCode) + "</strong>"
           + '<button type="button" class="text-link" data-act="edu-event-copy-code" data-code="' + esc(ev.zoomCode) + '">Copiar</button></div>';
       }
+    }
+    if (youtubeOk) {
+      links += '<a class="btn ghost edu-event-link" href="' + esc(youtubeOk) + '" target="_blank" rel="noopener"><span class="edu-club-link-ico">' + icon("youtube") + "</span>Ver en YouTube</a>";
     }
     if (otherOk) {
       links += '<a class="btn ghost edu-event-link" href="' + esc(otherOk) + '" target="_blank" rel="noopener">Otro enlace de ingreso</a>';
@@ -5316,7 +5527,7 @@
       + "</div></div>"
       + gallery
       + '<h3 class="edu-event-title">' + esc(ev.title || "Evento") + "</h3>"
-      + '<p class="edu-event-meta">' + esc(eduShortDate(ev.date || "")) + (ev.place ? " · " + esc(ev.place) : "") + "</p>"
+      + '<p class="edu-event-meta">' + esc(eduShortDate(ev.date || "")) + (ev.time ? " · " + esc(ev.time) : "") + (ev.place ? " · " + esc(ev.place) : "") + "</p>"
       + (ev.note ? '<p class="help">' + esc(ev.note) + "</p>" : "")
       + (links ? '<div class="edu-event-links">' + links + "</div>" : "")
       + "</div></div>";
@@ -5787,6 +5998,79 @@
       + '<h3 class="shop-label">Lecturas del siguiente libro (' + nextPages.length + ")</h3>"
       + adminBookReadingsHtml(next, false);
   }
+  function eduClubRuleLabel(rule) {
+    if (!rule) return "";
+    if (rule.mode === "weekday") {
+      var names = (rule.weekdays || []).slice().sort(function (a, b) {
+        return ((a + 6) % 7) - ((b + 6) % 7);
+      }).map(eduClubWeekdayName).filter(Boolean);
+      return (names.length ? names.join(", ") : "Sin día") + (rule.time ? " · " + rule.time : "");
+    }
+    return eduShortDate(rule.date || "") + (rule.time ? " · " + rule.time : "");
+  }
+  function adminClubPaneHtml() {
+    ensureEdu();
+    var editRule = ui.adminClubId ? eduClubRules().filter(function (r) { return r.id === ui.adminClubId; })[0] : null;
+    var showForm = !!(editRule || ui.adminClubForm);
+    var draft = ui.adminClubDraft || (editRule ? {
+      mode: editRule.mode === "weekday" ? "weekday" : "date",
+      date: editRule.date || "",
+      weekdays: Array.isArray(editRule.weekdays) ? editRule.weekdays.slice() : [],
+      time: editRule.time || "",
+      zoomUrl: editRule.zoomUrl || "",
+      youtubeUrl: editRule.youtubeUrl || "",
+      activeFrom: editRule.activeFrom || "",
+    } : {
+      mode: "date",
+      date: L.todayISO(),
+      weekdays: [],
+      time: "19:00",
+      zoomUrl: "",
+      youtubeUrl: "",
+      activeFrom: "",
+    });
+    var image = ui.adminClubImage || "";
+    var dayBtns = [1, 2, 3, 4, 5, 6, 0].map(function (n) {
+      var on = (draft.weekdays || []).indexOf(n) >= 0;
+      return '<button type="button" class="club-day' + (on ? " on" : "") + '" data-act="admin-club-weekday" data-day="' + n + '">' + esc(eduClubWeekdayName(n).slice(0, 3)) + "</button>";
+    }).join("");
+    var rows = eduClubRules().map(function (rule) {
+      var thumb = rule.image
+        ? '<img class="edu-event-thumb" src="' + esc(rule.image) + '" alt="">'
+        : '<span class="edu-event-thumb empty">' + icon("people") + "</span>";
+      return '<article class="card edu-admin-row club-admin-row">' + thumb
+        + "<div><strong>Club de Crecimiento</strong>"
+        + '<p class="help">' + esc(eduClubRuleLabel(rule)) + "</p>"
+        + '<div class="edu-admin-event-acts">'
+        + '<button type="button" class="text-link" data-act="admin-club-edit" data-id="' + esc(rule.id) + '">Editar</button>'
+        + '<button type="button" class="text-link" data-act="admin-club-del" data-id="' + esc(rule.id) + '">Quitar</button>'
+        + "</div></div></article>";
+    }).join("") || '<p class="help">Aún no hay encuentros. Agenda el primero.</p>';
+    var form = showForm
+      ? ('<article class="card"><h3>' + (editRule ? "Editar encuentro" : "Nuevo encuentro") + "</h3>"
+        + '<p class="help">El día del encuentro entra en la racha. Si es futuro, aparece en eventos.</p>'
+        + '<div class="club-mode">'
+        + '<button type="button" class="club-mode-btn' + (draft.mode !== "weekday" ? " on" : "") + '" data-act="admin-club-mode" data-mode="date">Fecha</button>'
+        + '<button type="button" class="club-mode-btn' + (draft.mode === "weekday" ? " on" : "") + '" data-act="admin-club-mode" data-mode="weekday">Día de la semana</button>'
+        + "</div>"
+        + (draft.mode === "weekday"
+          ? '<div class="field"><span>Días</span><div class="club-days">' + dayBtns + "</div></div>"
+          : '<label class="field"><span>Fecha</span><input class="input" id="club-date" type="date" value="' + esc(draft.date || "") + '"></label>')
+        + '<label class="field"><span>Hora</span><input class="input" id="club-time" type="time" value="' + esc(draft.time || "") + '"></label>'
+        + '<label class="field club-link-field"><span><span class="edu-club-link-ico">' + icon("zoom") + '</span>Zoom</span><input class="input" id="club-zoom" value="' + esc(draft.zoomUrl || "") + '" placeholder="https://zoom.us/j/..."></label>'
+        + '<label class="field club-link-field"><span><span class="edu-club-link-ico">' + icon("youtube") + '</span>YouTube</span><input class="input" id="club-youtube" value="' + esc(draft.youtubeUrl || "") + '" placeholder="https://youtube.com/..."></label>'
+        + '<div class="edu-admin-event-photo">'
+        + (image
+          ? '<div class="edu-admin-event-shot"><img src="' + esc(image) + '" alt="Imagen del encuentro"><button type="button" class="text-link" data-act="admin-club-photo-del">Quitar esta imagen</button></div>'
+          : '<p class="help">Sin imagen todavía. Puedes cargar una.</p>')
+        + (image ? "" : '<label class="btn ghost">Cargar imagen<input type="file" accept="image/*" data-club-photo="pick" hidden></label>')
+        + "</div>"
+        + '<button type="button" class="btn primary" data-act="admin-club-save">' + (editRule ? "Guardar cambios" : "Publicar encuentro") + "</button>"
+        + '<button type="button" class="btn ghost" data-act="admin-club-cancel">Cancelar</button>'
+        + "</article>")
+      : '<button type="button" class="btn primary admin-new-event" data-act="admin-club-new">+ Nuevo encuentro</button>';
+    return form + '<h3 class="shop-label">Club de Crecimiento (' + eduClubRules().length + ")</h3>" + rows;
+  }
   function viewAdmin() {
     if (!isAdmin()) {
       return '<section class="screen flat"><article class="hero-card"><h2>Admin</h2><p class="help">Solo el administrador puede entrar aquí.</p></article></section>';
@@ -5812,6 +6096,7 @@
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="cal"><span class="edu-ico ico-lectura">' + icon("calendar") + "</span><span><b>Calendario</b><small>Mira cada día que se va a reflejar</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="audio"><span class="edu-ico ico-audio">' + icon("headphones") + "</span><span><b>Audio</b><small>Lista que se reproduce y se repite</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="libro"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Libros</b><small>Biblioteca, cola de lectura y lecturas</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-edu-pane" data-to="club"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Club de Crecimiento</b><small>Encuentros virtuales del devocional</small></span></button>"
         + "</div>";
     } else if (ui.adminTab === "edu" && ui.adminEduPane === "frases") {
       ui.adminEduPane = "cal";
@@ -5823,6 +6108,8 @@
       body = backBar + adminAudioPaneHtml();
     } else if (ui.adminTab === "edu" && (ui.adminEduPane === "libro" || ui.adminEduPane === "proximo")) {
       body = backBar + adminBookPaneHtml();
+    } else if (ui.adminTab === "edu" && ui.adminEduPane === "club") {
+      body = backBar + adminClubPaneHtml();
     } else if (ui.adminTab === "edu" && ui.adminEduPane === "cal") {
       var day = ui.adminDay || L.todayISO();
       ui.adminDay = day;
@@ -8059,6 +8346,23 @@
       }
       return;
     }
+    if (act === "edu-club-join") {
+      var joinUrl = safeUrl(t.dataset.url || "");
+      var joinKey = t.dataset.key || "";
+      if (!joinUrl) { toast("Revisa el enlace del encuentro."); return; }
+      if (joinKey) markEduClubDone(eduViewDate(), joinKey);
+      window.open(joinUrl, "_blank", "noopener");
+      render();
+      return;
+    }
+    if (act === "edu-club-done") {
+      var doneKey = t.dataset.key || "";
+      if (!doneKey) return;
+      markEduClubDone(eduViewDate(), doneKey);
+      toast("Club de Crecimiento marcado.");
+      render();
+      return;
+    }
     if (act === "edu-event-open") {
       var openId = t.dataset.id || "";
       var openEv = eduEventById(openId);
@@ -8125,6 +8429,7 @@
         if (!ui.adminMonth) ui.adminMonth = ui.adminDay.slice(0, 7);
       }
       if (ui.adminTab !== "edu") ui.adminEduPane = "";
+      if (ui.adminTab !== "edu" || !ui.adminEduPane) clearAdminClubForm();
       if (ui.adminTab !== "eventos") {
         ui.adminEventId = "";
         ui.adminEventImages = [];
@@ -8139,6 +8444,7 @@
       ui.adminTab = "edu";
       ui.adminEduPane = t.dataset.to || "";
       ui.adminPageEdit = -1;
+      if (ui.adminEduPane !== "club") clearAdminClubForm();
       render();
       return;
     }
@@ -8152,6 +8458,153 @@
       if (!isAdmin()) return;
       var whichDay = t.dataset.which || "";
       ui.adminDayEdit = ui.adminDayEdit === whichDay ? "" : whichDay;
+      render();
+      return;
+    }
+    if (act === "admin-club-new") {
+      if (!isAdmin()) return;
+      ui.adminTab = "edu";
+      ui.adminEduPane = "club";
+      ui.adminClubForm = true;
+      ui.adminClubId = "";
+      ui.adminClubImage = "";
+      ui.adminClubDraft = {
+        mode: "date",
+        date: L.todayISO(),
+        weekdays: [],
+        time: "19:00",
+        zoomUrl: "",
+        youtubeUrl: "",
+        activeFrom: "",
+      };
+      render();
+      return;
+    }
+    if (act === "admin-club-edit") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var clubEditId = t.dataset.id || "";
+      var clubFound = eduClubRules().filter(function (r) { return r.id === clubEditId; })[0];
+      if (!clubFound) { toast("Encuentro no encontrado."); return; }
+      ui.adminTab = "edu";
+      ui.adminEduPane = "club";
+      ui.adminClubForm = true;
+      ui.adminClubId = clubEditId;
+      ui.adminClubImage = clubFound.image || "";
+      ui.adminClubDraft = {
+        mode: clubFound.mode === "weekday" ? "weekday" : "date",
+        date: clubFound.date || "",
+        weekdays: Array.isArray(clubFound.weekdays) ? clubFound.weekdays.slice() : [],
+        time: clubFound.time || "",
+        zoomUrl: clubFound.zoomUrl || "",
+        youtubeUrl: clubFound.youtubeUrl || "",
+        activeFrom: clubFound.activeFrom || "",
+      };
+      render();
+      return;
+    }
+    if (act === "admin-club-cancel") {
+      if (!isAdmin()) return;
+      clearAdminClubForm();
+      render();
+      return;
+    }
+    if (act === "admin-club-mode") {
+      if (!isAdmin()) return;
+      pullAdminClubDraft();
+      ui.adminClubDraft = ui.adminClubDraft || {};
+      ui.adminClubDraft.mode = t.dataset.mode === "weekday" ? "weekday" : "date";
+      ui.adminClubForm = true;
+      render();
+      return;
+    }
+    if (act === "admin-club-weekday") {
+      if (!isAdmin()) return;
+      pullAdminClubDraft();
+      ui.adminClubDraft = ui.adminClubDraft || { mode: "weekday", weekdays: [] };
+      ui.adminClubDraft.mode = "weekday";
+      var dayNum = Number(t.dataset.day);
+      var days = Array.isArray(ui.adminClubDraft.weekdays) ? ui.adminClubDraft.weekdays.slice() : [];
+      var at = days.indexOf(dayNum);
+      if (at >= 0) days.splice(at, 1);
+      else if (dayNum >= 0 && dayNum <= 6) days.push(dayNum);
+      ui.adminClubDraft.weekdays = days;
+      ui.adminClubForm = true;
+      render();
+      return;
+    }
+    if (act === "admin-club-photo-del") {
+      if (!isAdmin()) return;
+      pullAdminClubDraft();
+      ui.adminClubImage = "";
+      ui.adminClubForm = true;
+      render();
+      return;
+    }
+    if (act === "admin-club-del") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      var clubDelId = t.dataset.id || "";
+      db.edu.club = (db.edu.club || []).filter(function (r) { return r.id !== clubDelId; });
+      if (ui.adminClubId === clubDelId) clearAdminClubForm();
+      persist();
+      toast("Encuentro quitado.");
+      render();
+      return;
+    }
+    if (act === "admin-club-save") {
+      if (!isAdmin()) return;
+      ensureEdu();
+      pullAdminClubDraft();
+      var clubDraft = ui.adminClubDraft || {};
+      var clubMode = clubDraft.mode === "weekday" ? "weekday" : "date";
+      var clubDate = String(clubDraft.date || "").trim();
+      var clubDays = Array.isArray(clubDraft.weekdays) ? clubDraft.weekdays.map(Number).filter(function (n) { return n >= 0 && n <= 6; }) : [];
+      var clubTime = String(clubDraft.time || "").trim();
+      var clubZoom = String(clubDraft.zoomUrl || "").trim();
+      var clubYoutube = String(clubDraft.youtubeUrl || "").trim();
+      var clubExisting = ui.adminClubId ? eduClubRules().filter(function (r) { return r.id === ui.adminClubId; })[0] : null;
+      if (clubMode === "date") {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(clubDate)) { toast("Elige la fecha del encuentro."); return; }
+        if (clubDate < L.todayISO() && !(clubExisting && clubExisting.date === clubDate)) {
+          toast("Elige hoy o una fecha futura.");
+          return;
+        }
+      } else if (!clubDays.length) {
+        toast("Elige al menos un día de la semana.");
+        return;
+      }
+      if (/^\d{2}:\d{2}:\d{2}$/.test(clubTime)) clubTime = clubTime.slice(0, 5);
+      if (!/^\d{2}:\d{2}$/.test(clubTime)) { toast("Elige la hora del encuentro."); return; }
+      if (clubZoom && !isZoomUrl(clubZoom)) { toast("Revisa el enlace de Zoom."); return; }
+      if (clubYoutube && !isYoutubeUrl(clubYoutube)) { toast("Revisa el enlace de YouTube."); return; }
+      if (!clubZoom && !clubYoutube) { toast("Pon el enlace de Zoom o de YouTube."); return; }
+      var clubImage = ui.adminClubImage && String(ui.adminClubImage).indexOf("data:image") === 0 ? ui.adminClubImage : "";
+      if (clubExisting) {
+        clubExisting.mode = clubMode;
+        clubExisting.date = clubMode === "date" ? clubDate : "";
+        clubExisting.weekdays = clubMode === "weekday" ? clubDays : [];
+        clubExisting.time = clubTime;
+        clubExisting.zoomUrl = clubZoom;
+        clubExisting.youtubeUrl = clubYoutube;
+        clubExisting.image = clubImage;
+        if (!clubExisting.activeFrom) clubExisting.activeFrom = L.todayISO();
+      } else {
+        db.edu.club.push({
+          id: L.uid("club"),
+          mode: clubMode,
+          date: clubMode === "date" ? clubDate : "",
+          weekdays: clubMode === "weekday" ? clubDays : [],
+          time: clubTime,
+          zoomUrl: clubZoom,
+          youtubeUrl: clubYoutube,
+          image: clubImage,
+          activeFrom: L.todayISO(),
+        });
+      }
+      clearAdminClubForm();
+      persist();
+      toast(clubExisting ? "Encuentro actualizado." : "Encuentro publicado.");
       render();
       return;
     }
@@ -8582,8 +9035,14 @@
     if (act === "back") {
       if (route().name === "admin" && ui.adminTab && ui.adminTab !== "home") {
         if (ui.adminTab === "edu" && ui.adminEduPane) {
+          if (ui.adminEduPane === "club" && (ui.adminClubForm || ui.adminClubId)) {
+            clearAdminClubForm();
+            render();
+            return;
+          }
           ui.adminEduPane = "";
           ui.adminDayEdit = "";
+          clearAdminClubForm();
           render();
           return;
         }
@@ -9386,7 +9845,7 @@
       dayDraft.goal = dayDraft.goal.trim();
       storeDay(true);
       persist();
-      toast("Día cerrado. Racha de " + L.streakCount(db.checkins, dayDraft.date) + ".");
+      toast("Día cerrado. Racha de " + eduStreak(dayDraft.date) + ".");
       render();
       return;
     }
@@ -9730,6 +10189,21 @@
       })).then(function (urls) {
         ui.adminEventImages = ui.adminEventImages.concat(urls);
         ui.adminTab = "eventos";
+        render();
+      }).catch(function () {
+        toast("No pude leer esa imagen. Prueba con otra.");
+      });
+      return;
+    }
+    if (e.target.dataset.clubPhoto === "pick" && e.target.files && e.target.files[0]) {
+      var clubPic = e.target.files[0];
+      e.target.value = "";
+      pullAdminClubDraft();
+      squeezePhoto(clubPic, { max: 1200, maxChars: 260000 }).then(function (url) {
+        ui.adminClubImage = url;
+        ui.adminTab = "edu";
+        ui.adminEduPane = "club";
+        ui.adminClubForm = true;
         render();
       }).catch(function () {
         toast("No pude leer esa imagen. Prueba con otra.");
