@@ -14,9 +14,8 @@ import {
   getRedirectResult,
   linkWithPopup,
   linkWithRedirect,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  linkWithPhoneNumber,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore,
@@ -43,11 +42,18 @@ const ref = doc(fs, "negocio", "latribu365");
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
-let phoneConfirm = null;
-let phoneVerifier = null;
-
 function currentUser() {
   return auth.currentUser || null;
+}
+
+function phoneEmail(phone) {
+  var digits = String(phone || "").replace(/\D+/g, "");
+  return digits + "@phone.latribu365.app";
+}
+
+function leaveAnonymous() {
+  if (auth.currentUser && auth.currentUser.isAnonymous) return signOut(auth);
+  return Promise.resolve();
 }
 
 function isAnonymousUser(user) {
@@ -72,7 +78,6 @@ const cloud = {
     return isAnonymousUser(auth.currentUser);
   },
   signOut: function () {
-    phoneConfirm = null;
     return signOut(auth);
   },
   finishRedirect: function () {
@@ -100,40 +105,15 @@ const cloud = {
       return cred && cred.user ? cred.user : auth.currentUser;
     });
   },
-  preparePhone: function (buttonId) {
-    if (phoneVerifier) {
-      try { phoneVerifier.clear(); } catch (e) {}
-      phoneVerifier = null;
-    }
-    phoneVerifier = new RecaptchaVerifier(auth, buttonId, { size: "invisible" });
-    return phoneVerifier.render();
+  registerPhone: function (phone, password) {
+    return leaveAnonymous().then(function () {
+      return createUserWithEmailAndPassword(auth, phoneEmail(phone), String(password || ""));
+    }).then(function (cred) { return cred.user; });
   },
-  sendPhoneCode: function (phone) {
-    var user = currentUser();
-    var send = user && user.isAnonymous
-      ? linkWithPhoneNumber(user, phone, phoneVerifier)
-      : signInWithPhoneNumber(auth, phone, phoneVerifier);
-    return send.then(function (result) {
-      phoneConfirm = result;
-      return true;
-    }).catch(function (err) {
-      if (err && err.code === "auth/credential-already-in-use" && user && user.isAnonymous) {
-        return signOut(auth).then(function () {
-          return signInWithPhoneNumber(auth, phone, phoneVerifier);
-        }).then(function (result) {
-          phoneConfirm = result;
-          return true;
-        });
-      }
-      throw err;
-    });
-  },
-  confirmPhoneCode: function (code) {
-    if (!phoneConfirm) return Promise.reject(new Error("missing-phone"));
-    return phoneConfirm.confirm(String(code || "")).then(function (cred) {
-      phoneConfirm = null;
-      return cred.user;
-    });
+  signInPhone: function (phone, password) {
+    return leaveAnonymous().then(function () {
+      return signInWithEmailAndPassword(auth, phoneEmail(phone), String(password || ""));
+    }).then(function (cred) { return cred.user; });
   },
   load: function () {
     return getDoc(ref).then(function (snap) {

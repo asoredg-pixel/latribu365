@@ -17,7 +17,7 @@
   ui.leadNetOpen = "";
   ui.leadInviteNote = "";
   ui.accountOpen = false;
-  ui.accountStep = "code";
+  ui.accountStep = "login";
   ui.accountCode = "";
   ui.accountPhone = "";
   ui.accountNote = "";
@@ -8519,15 +8519,31 @@
     return netPeople().filter(function (p) { return p && p.authUid === uid; })[0] || null;
   }
 
+  function netPersonByEmail(email) {
+    var want = String(email || "").trim().toLowerCase();
+    if (!want) return null;
+    return netPeople().filter(function (p) { return p && String(p.authEmail || "").trim().toLowerCase() === want; })[0] || null;
+  }
+
+  function netPersonByPhone(phone) {
+    var want = phoneE164(phone) || String(phone || "");
+    if (!want) return null;
+    return netPeople().filter(function (p) { return p && (p.authPhone === want || phoneE164(p.authPhone) === want); })[0] || null;
+  }
+
   function accountErrorText(err) {
     var code = err && err.code;
-    if (code === "auth/operation-not-allowed") return "Falta activar Gmail o celular en Firebase.";
+    if (code === "auth/operation-not-allowed") return "Falta activar Gmail o correo y contraseña en Firebase.";
     if (code === "auth/unauthorized-domain") return "Este sitio todavía no está autorizado en Firebase.";
     if (code === "auth/invalid-phone-number") return "Revisa el número de celular.";
-    if (code === "auth/invalid-verification-code") return "Ese código del mensaje no coincide.";
     if (code === "auth/too-many-requests") return "Hubo muchos intentos. Espera un momento.";
     if (code === "auth/popup-closed-by-user") return "Cerraste la ventana de Gmail.";
     if (code === "auth/network-request-failed") return "Sin conexión. Inténtalo de nuevo.";
+    if (code === "auth/email-already-in-use") return "Ese celular ya tiene una cuenta. Ingresa con tu contraseña.";
+    if (code === "auth/weak-password") return "La contraseña debe tener al menos 6 caracteres.";
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found" || code === "auth/invalid-email") {
+      return "Celular o contraseña incorrectos.";
+    }
     return "No pude completar el ingreso. Inténtalo de nuevo.";
   }
 
@@ -8542,69 +8558,49 @@
   function accountSheetHtml() {
     if (!ui.accountOpen) return "";
     var body = "";
-    if (ui.accountStep === "choose") {
-      body = '<p class="pin-help">Código ' + esc(ui.accountCode) + '. Escoge Gmail o celular para registrarte o ingresar.</p>'
+    var title = "Ingresar con cuenta";
+    if (ui.accountStep === "login-phone") {
+      body = '<p class="pin-help">Escribe tu celular y tu contraseña.</p>'
+        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password">'
+        + '<button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-login">Volver</button>';
+    } else if (ui.accountStep === "register-code") {
+      title = "Crear cuenta";
+      body = '<p class="pin-help">Escribe tu código de empresario Amway. Si tu upline no lo vinculó, no puedes crear la cuenta.</p>'
+        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
+        + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-login">Ya tengo cuenta</button>';
+    } else if (ui.accountStep === "register-choose") {
+      title = "Crear cuenta";
+      body = '<p class="pin-help">Código ' + esc(ui.accountCode) + '. Escoge Gmail o celular.</p>'
         + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
         + '<button type="button" class="btn enter alt" data-act="account-phone">Continuar con celular</button>';
-    } else if (ui.accountStep === "phone") {
-      body = '<p class="pin-help">Escribe tu celular. Te llega un mensaje con el código.</p>'
+    } else if (ui.accountStep === "register-phone") {
+      title = "Crear cuenta";
+      body = '<p class="pin-help">Escribe tu celular y crea una contraseña.</p>'
         + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
-        + '<button type="button" class="btn enter" id="account-phone-send" data-act="account-phone-send">Enviar mensaje</button>';
-    } else if (ui.accountStep === "sms") {
-      body = '<p class="pin-help">Escribe el código que llegó al celular.</p>'
-        + '<input class="account-input" id="account-sms" inputmode="numeric" maxlength="6" placeholder="Código del mensaje">'
-        + '<button type="button" class="btn enter" data-act="account-sms-ok">Confirmar</button>';
+        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="new-password">'
+        + '<button type="button" class="btn enter" data-act="account-phone-register">Crear cuenta</button>';
     } else {
-      body = '<p class="pin-help">Escribe tu código de empresario Amway. Si tu upline no lo vinculó, no puedes entrar.</p>'
-        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
-        + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>';
+      body = '<p class="pin-help">Entra con Gmail o con tu celular. El código de empresario solo se pide al crear la cuenta.</p>'
+        + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-phone">Continuar con celular</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-register">Crear cuenta</button>';
     }
     return '<div class="pin-sheet" id="account-sheet">'
-      + '<div class="pin-card" role="dialog" aria-label="Ingreso con cuenta">'
-      + '<p class="pin-title">Ingresar con cuenta</p>'
+      + '<div class="pin-card" role="dialog" aria-label="' + esc(title) + '">'
+      + '<p class="pin-title">' + esc(title) + "</p>"
       + body
       + '<p class="pin-err"' + (ui.accountNote ? "" : " hidden") + ">" + esc(ui.accountNote || "") + "</p>"
       + '<button type="button" class="btn pin-cancel" data-act="account-cancel">Cancelar</button>'
       + "</div></div>";
   }
 
-  function mountAccountPhone() {
-    if (!window.AvanzaCloud || !window.AvanzaCloud.preparePhone) return;
-    window.AvanzaCloud.preparePhone("account-phone-send").catch(function () {});
-  }
-
-  function enterWithAccount(user) {
-    if (!user || user.isAnonymous) {
-      ui.accountBusy = false;
-      ui.accountNote = "No pude abrir esa cuenta.";
-      render();
-      return Promise.resolve();
-    }
-    ensureNetwork();
-    var linked = netPersonByUid(user.uid);
-    var code = normalizeAmwayCode(ui.accountCode || readPendingAmway());
-    var person = linked || netPersonByCode(code);
-    if (!person) {
-      ui.accountBusy = false;
-      ui.accountNote = "Tu upline todavía no vinculó ese código de empresario.";
-      render();
-      return Promise.resolve();
-    }
-    if (person.authUid && person.authUid !== user.uid) {
-      ui.accountBusy = false;
-      ui.accountNote = "Ese código ya está registrado con otra cuenta.";
-      render();
-      return Promise.resolve();
-    }
-    if (linked && linked.id !== person.id) {
-      ui.accountBusy = false;
-      ui.accountNote = "Esta cuenta ya está unida a otro código de empresario.";
-      render();
-      return Promise.resolve();
-    }
+  function finishAccountEnter(person, user) {
     person.authUid = user.uid;
-    person.authEmail = user.email || person.authEmail || "";
-    person.authPhone = user.phoneNumber || person.authPhone || "";
+    if (user.email && String(user.email).indexOf("@phone.latribu365.app") < 0) person.authEmail = user.email;
+    if (ui.accountPhone) person.authPhone = phoneE164(ui.accountPhone) || person.authPhone || "";
     person.status = "active";
     writeNetId(person.id === "admin" ? "admin" : person.id);
     writePendingAmway("");
@@ -8617,6 +8613,61 @@
     cloudUser = user;
     persist();
     render();
+  }
+
+  function rejectAccount(note) {
+    ui.accountBusy = true;
+    ui.accountNote = note;
+    var resume = function () {
+      if (!window.AvanzaCloud || !window.AvanzaCloud.enter) {
+        ui.accountBusy = false;
+        render();
+        return;
+      }
+      return window.AvanzaCloud.enter().then(function (user) {
+        cloudUser = user || null;
+        ui.accountBusy = false;
+        render();
+      }).catch(function () {
+        ui.accountBusy = false;
+        render();
+      });
+    };
+    if (window.AvanzaCloud && window.AvanzaCloud.signOut) {
+      return window.AvanzaCloud.signOut().then(resume).catch(resume);
+    }
+    return Promise.resolve(resume());
+  }
+
+  function enterWithAccount(user) {
+    if (!user || user.isAnonymous) {
+      ui.accountBusy = false;
+      ui.accountNote = "No pude abrir esa cuenta.";
+      render();
+      return Promise.resolve();
+    }
+    ensureNetwork();
+    var registering = !!normalizeAmwayCode(ui.accountCode || readPendingAmway());
+    if (registering) return registerWithAccount(user);
+    var person = netPersonByUid(user.uid) || netPersonByEmail(user.email) || netPersonByPhone(ui.accountPhone);
+    if (!person || !person.authUid) {
+      return rejectAccount("Esta cuenta todavía no está creada. Usa Crear cuenta con tu código de empresario.");
+    }
+    if (person.authUid !== user.uid) {
+      return rejectAccount("Esa cuenta no coincide con el registro.");
+    }
+    finishAccountEnter(person, user);
+    return Promise.resolve();
+  }
+
+  function registerWithAccount(user) {
+    var code = normalizeAmwayCode(ui.accountCode || readPendingAmway());
+    var person = netPersonByCode(code);
+    if (!person) return rejectAccount("Tu upline todavía no vinculó ese código de empresario.");
+    if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con Gmail o celular.");
+    var linked = netPersonByUid(user.uid);
+    if (linked && linked.id !== person.id) return rejectAccount("Esta cuenta ya está unida a otro código de empresario.");
+    finishAccountEnter(person, user);
     return Promise.resolve();
   }
 
@@ -8749,7 +8800,6 @@
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
-      if (ui.accountOpen && ui.accountStep === "phone") mountAccountPhone();
       return;
     }
     if (netNeedsInvite()) {
@@ -11200,7 +11250,9 @@
     }
     if (act === "welcome-account") {
       ui.accountOpen = true;
-      ui.accountStep = "code";
+      ui.accountStep = "login";
+      ui.accountCode = "";
+      writePendingAmway("");
       ui.accountNote = "";
       render();
       return;
@@ -11208,6 +11260,21 @@
     if (act === "account-cancel") {
       ui.accountOpen = false;
       ui.accountBusy = false;
+      ui.accountNote = "";
+      writePendingAmway("");
+      render();
+      return;
+    }
+    if (act === "account-login") {
+      ui.accountStep = "login";
+      ui.accountCode = "";
+      writePendingAmway("");
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-register") {
+      ui.accountStep = "register-code";
       ui.accountNote = "";
       render();
       return;
@@ -11219,8 +11286,9 @@
       if (!typed) { ui.accountNote = "Escribe el código de empresario Amway."; render(); return; }
       var foundCode = netPersonByCode(typed);
       if (!foundCode) { ui.accountNote = "Tu upline todavía no vinculó ese código de empresario."; render(); return; }
+      if (foundCode.authUid) { ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular."; render(); return; }
       writePendingAmway(typed);
-      ui.accountStep = "choose";
+      ui.accountStep = "register-choose";
       ui.accountNote = "";
       render();
       return;
@@ -11240,40 +11308,27 @@
       return;
     }
     if (act === "account-phone") {
-      ui.accountStep = "phone";
+      ui.accountStep = ui.accountStep === "register-choose" ? "register-phone" : "login-phone";
       ui.accountNote = "";
       render();
       return;
     }
-    if (act === "account-phone-send") {
+    if (act === "account-phone-login" || act === "account-phone-register") {
       var phoneRaw = ((document.getElementById("account-phone") || {}).value || "").trim();
+      var pass = String(((document.getElementById("account-pass") || {}).value || ""));
       ui.accountPhone = phoneRaw;
       var phone = phoneE164(phoneRaw);
       if (!phone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
-      if (!window.AvanzaCloud || !window.AvanzaCloud.sendPhoneCode) return;
+      if (pass.length < 6) { ui.accountNote = "La contraseña debe tener al menos 6 caracteres."; render(); return; }
+      var phoneFn = act === "account-phone-register" ? "registerPhone" : "signInPhone";
+      if (!window.AvanzaCloud || !window.AvanzaCloud[phoneFn]) return;
       ui.accountBusy = true;
       ui.accountNote = "";
-      window.AvanzaCloud.preparePhone("account-phone-send").then(function () {
-        return window.AvanzaCloud.sendPhoneCode(phone);
-      }).then(function () {
-        ui.accountBusy = false;
-        ui.accountStep = "sms";
-        render();
-      }).catch(function (err) {
-        ui.accountBusy = false;
-        ui.accountNote = accountErrorText(err);
-        render();
-      });
-      return;
-    }
-    if (act === "account-sms-ok") {
-      var sms = ((document.getElementById("account-sms") || {}).value || "").trim();
-      if (!/^\d{6}$/.test(sms)) { ui.accountNote = "Escribe los 6 dígitos del mensaje."; render(); return; }
-      if (!window.AvanzaCloud || !window.AvanzaCloud.confirmPhoneCode) return;
-      ui.accountBusy = true;
-      window.AvanzaCloud.confirmPhoneCode(sms).then(function (user) {
+      window.AvanzaCloud[phoneFn](phone, pass).then(function (user) {
+        pass = "";
         return enterWithAccount(user);
       }).catch(function (err) {
+        pass = "";
         ui.accountBusy = false;
         ui.accountNote = accountErrorText(err);
         render();
