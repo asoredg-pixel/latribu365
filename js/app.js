@@ -6775,7 +6775,7 @@
       ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
       : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre Network TwentyOne (N21) con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
     var session = "";
-    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Cuenta bancaria inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Cuenta bancaria</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc((db.personal.openingNequi || 0) + (db.personal.openingBank || 0)) + "\"></label><input type=\"hidden\" id=\"pBank\" value=\"0\"><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section></section>";
+    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Cuenta bancaria inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Cuenta bancaria</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc((db.personal.openingNequi || 0) + (db.personal.openingBank || 0)) + "\"></label><input type=\"hidden\" id=\"pBank\" value=\"0\"><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section><section class=\"card stack\"><h3>Sesión</h3><p class=\"help\">Sales de esta cuenta en este celular o computador.</p><button class=\"btn danger\" data-act=\"close-session\">Cerrar sesión</button></section></section>";
   }
 
   function defaultDraft(kind, preset) {
@@ -8037,6 +8037,26 @@
     if (now - sessionWriteAt < 10000) return;
     sessionWriteAt = now;
     writeSessionMark(true);
+  }
+  function closeUserSession() {
+    portalPassed = false;
+    clearSessionMark();
+    writeNetId("");
+    writePendingAmway("");
+    ui.accountOpen = false;
+    ui.accountBusy = false;
+    ui.accountNote = "";
+    loginError = "";
+    stack = [{ name: "day" }];
+    var finish = function () {
+      cloudUser = null;
+      render();
+    };
+    if (window.AvanzaCloud && window.AvanzaCloud.signOut) {
+      window.AvanzaCloud.signOut().then(finish).catch(finish);
+      return;
+    }
+    finish();
   }
   function closeIdleSession() {
     portalPassed = false;
@@ -11467,6 +11487,10 @@
     }
     if (act === "refresh-market") {
       pullMarket();
+      return;
+    }
+    if (act === "close-session") {
+      closeUserSession();
       return;
     }
     if (act === "save-settings") {
