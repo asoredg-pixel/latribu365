@@ -7692,7 +7692,7 @@
     var kids = netChildren(person.id);
     var open = ui.leadNetOpen === person.id;
     var bits = [];
-    if (streak > 0) bits.push('<span class="net-chip fire">Racha ' + streak + (streak === 1 ? " día" : " días") + "</span>");
+    if (streak > 0) bits.push('<span class="net-chip fire" aria-label="' + streak + (streak === 1 ? " día de racha" : " días de racha") + '"><span class="net-fire" aria-hidden="true">🔥</span>' + streak + "</span>");
     if (goals > 0) bits.push('<span class="net-chip">Metas ' + goals + "%</span>");
     bits.push('<span class="net-chip">PV ' + formatBuyPoints(personal) + "</span>");
     bits.push('<span class="net-chip group">Grupo ' + formatBuyPoints(group) + "</span>");
