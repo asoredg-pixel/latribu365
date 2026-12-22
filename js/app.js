@@ -25,6 +25,7 @@
   ui.accountOwner = "";
   ui.accountBusiness = "";
   ui.accountCountry = "";
+  ui.accountGender = "";
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -1304,6 +1305,8 @@
     if (profile.owner && !next.settings.owner) next.settings.owner = profile.owner;
     if (profile.businessName && !next.settings.businessName) next.settings.businessName = profile.businessName;
     if (profile.amwayCode) next.settings.amwayCode = profile.amwayCode;
+    if (profile.gender) next.settings.gender = profile.gender;
+    if (profile.photo && !next.settings.photo) next.settings.photo = profile.photo;
     if (profile.country) {
       next.settings.country = profile.country;
       next.settings.currency = countryCurrency(profile.country);
@@ -1357,10 +1360,28 @@
       country: person.country || "",
       amwayCode: person.amwayCode || "",
       ownerPhone: person.authPhone || person.phone || "",
+      gender: person.gender || "",
+      photo: person.photo || "",
     };
   }
   function profileReady(profile) {
-    return !!(profile && profile.owner && profile.businessName && profile.country);
+    return !!(profile && profile.owner && profile.businessName && profile.country && profile.gender);
+  }
+  function genderIcon(gender) {
+    if (gender === "mujer") {
+      return '<svg class="gender-ico" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="5.2" fill="currentColor"/><path d="M7.5 27c1.2-6 4.4-9 8.5-9s7.3 3 8.5 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+    }
+    if (gender === "hombre") {
+      return '<svg class="gender-ico" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="10.5" r="5" fill="currentColor"/><path d="M8 27c.8-5.6 3.8-8.4 8-8.4s7.2 2.8 8 8.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+    }
+    return '<svg class="gender-ico" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="5" fill="currentColor"/><path d="M8 27c1-5.8 4-8.6 8-8.6s7 2.8 8 8.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  }
+  function personAvatarHtml(person) {
+    var photo = person && person.photo;
+    if (photo && String(photo).indexOf("data:image") === 0) {
+      return '<span class="net-avatar has-photo"><img src="' + esc(photo) + '" alt=""></span>';
+    }
+    return '<span class="net-avatar">' + genderIcon(person && person.gender) + "</span>";
   }
   function keepLocalEduEdits(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
@@ -1538,6 +1559,11 @@
       if (src.authUid) dest.authUid = src.authUid;
       if (src.authEmail) dest.authEmail = src.authEmail;
       if (src.authPhone) dest.authPhone = src.authPhone;
+      if (src.gender) dest.gender = src.gender;
+      if (src.photo) dest.photo = src.photo;
+      if (src.profileName) dest.profileName = src.profileName;
+      if (src.businessName) dest.businessName = src.businessName;
+      if (src.country) dest.country = src.country;
       dest.monthPoints = dest.monthPoints && typeof dest.monthPoints === "object" ? dest.monthPoints : {};
       var srcPts = src.monthPoints && typeof src.monthPoints === "object" ? src.monthPoints : {};
       Object.keys(srcPts).forEach(function (ym) {
@@ -6949,23 +6975,36 @@
 
   function ownerCard() {
     var st = db.settings;
-    var countryName = currentCountry().name;
-    var passBlock = phoneAccountUser()
-      ? '<label class="field"><span>Nueva contraseña</span><input class="input" id="ownerPass" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></label>'
-      : "";
-    return '<section class="card"><h3>Empresario</h3><p class="help">Tu perfil. El país queda fijo porque define el catálogo Amway y la moneda.</p><label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label><label class="field"><span>Código de empresario Amway</span><input class="input" id="amwayCode" value="' + esc(st.amwayCode || "") + '"></label><label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc(st.ownerPhone || "") + '" placeholder="300 000 0000"></label><label class="field"><span>Ubicación</span><input class="input" id="ownerPlace" value="' + esc(st.ownerPlace || "") + '" placeholder="Barrio, vereda o dirección"></label><label class="field"><span>Municipio</span><input class="input" id="ownerCity" value="' + esc(st.ownerCity || "") + '"></label><label class="field"><span>Departamento</span><input class="input" id="ownerRegion" value="' + esc(st.ownerRegion || "") + '"></label><label class="field"><span>País</span><input class="input" id="ownerCountry" value="' + esc(countryName) + '" readonly></label>' + passBlock + "</section>";
+    var country = currentCountry();
+    var face = st.photo && String(st.photo).indexOf("data:image") === 0
+      ? '<img src="' + esc(st.photo) + '" alt="">'
+      : genderIcon(st.gender);
+    return '<section class="card settings-card">'
+      + '<label class="settings-photo">' + face + '<input type="file" accept="image/*" data-profile-photo="pick" hidden></label>'
+      + '<label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label>'
+      + '<label class="field"><span>Nombre del negocio</span><input class="input" id="businessName" value="' + esc(st.businessName || "") + '"></label>'
+      + '<label class="field"><span>Contraseña</span><input class="input" id="ownerPass" type="password" autocomplete="new-password"></label>'
+      + '<div class="field"><span>País</span><div class="settings-country">' + flagMark(country.id) + "<b>" + esc(country.name) + "</b></div></div>"
+      + '<button class="btn primary" data-act="save-settings">Guardar</button>'
+      + '<button class="btn danger" data-act="close-session">Cerrar sesión</button>'
+      + "</section>";
   }
 
   function viewSettings() {
-    var st = db.settings;
-    var urls = (info.urls || []).map(function (u) {
-      return "<div class=\"kv\"><span>En el celular</span><strong>" + esc(u) + "</strong></div>";
+    return '<section class="screen plain">' + ownerCard() + "</section>";
+  }
+
+  function genderGateHtml() {
+    if (!db || !sessionEntered() || (db.settings && db.settings.gender) || ui.accountOpen) return "";
+    var genderPick = [
+      { id: "hombre", label: "Hombre" },
+      { id: "mujer", label: "Mujer" },
+      { id: "nd", label: "Prefiero no decir" },
+    ].map(function (g) {
+      return '<button type="button" class="account-gender" data-act="gender-pick" data-id="' + g.id + '">' + genderIcon(g.id === "nd" ? "" : g.id) + "<span>" + g.label + "</span></button>";
     }).join("");
-    var where = mode === "cloud"
-      ? "Las cuentas están en Firebase. Se abren desde el computador o el celular, después de marcar la casilla. El computador puede estar apagado."
-      : (mode === "server" ? "Estás conectado al computador de la casa. Tu esposa puede abrir el mismo enlace y ver los mismos números." : "Estás solo en este celular. Para compartir con tu esposa, abre Network TwentyOne (N21) con el archivo Abrir La Tribu del computador y entra desde el mismo Wi‑Fi.");
-    var session = "";
-    return '<section class="screen plain">' + ownerCard() + '<section class="card"><h3>Dónde están los datos</h3><p class="help">' + esc(where) + (mode === "cloud" ? "" : " Quien tenga el enlace dentro de tu Wi‑Fi puede ver las cuentas. No publiques ese enlace fuera de la casa.") + "</p>" + urls + session + "</section>" + marketCard() + "<section class=\"card\"><h3>El negocio</h3><label class=\"field\"><span>Nombre</span><input class=\"input\" id=\"businessName\" value=\"" + esc(st.businessName || "") + "\"></label><label class=\"field\"><span>Días de anticipación para recompra</span><input class=\"input\" id=\"reorderLeadDays\" inputmode=\"numeric\" value=\"" + esc(st.reorderLeadDays) + "\"></label><label class=\"field\"><span>Descuento de distribuidor (%)</span><input class=\"input\" id=\"discount\" inputmode=\"decimal\" value=\"" + esc(Math.round(L.num(st.distributorDiscount) * 100)) + "\"></label><label class=\"field\"><span>Puntos acumulados (PV)</span><input class=\"input\" id=\"pvPoints\" inputmode=\"decimal\" value=\"" + esc(st.pvPoints) + "\"></label><h3>Saldo de corte de la caja</h3><p class=\"help\">Este saldo ya incluye todo lo del Excel hasta el 1 de diciembre. Lo que anotes de ahora en adelante sí mueve la caja.</p><label class=\"field\"><span>Efectivo inicial</span><input class=\"input\" id=\"openingCash\" inputmode=\"decimal\" value=\"" + esc(st.openingCash) + "\"></label><label class=\"field\"><span>Cuenta bancaria inicial</span><input class=\"input\" id=\"openingNequi\" inputmode=\"decimal\" value=\"" + esc(st.openingNequi) + "\"></label><h3>Dinero personal inicial</h3><label class=\"field\"><span>Efectivo</span><input class=\"input\" id=\"pCash\" inputmode=\"decimal\" value=\"" + esc(db.personal.openingCash || 0) + "\"></label><label class=\"field\"><span>Cuenta bancaria</span><input class=\"input\" id=\"pNequi\" inputmode=\"decimal\" value=\"" + esc((db.personal.openingNequi || 0) + (db.personal.openingBank || 0)) + "\"></label><input type=\"hidden\" id=\"pBank\" value=\"0\"><button class=\"btn primary\" data-act=\"save-settings\">Guardar ajustes</button></section><section class=\"card\"><h3>Instalar en el celular</h3><p class=\"help\">Android: menú del navegador y luego Instalar aplicación o Agregar a inicio. iPhone: botón Compartir y luego Agregar a inicio.</p></section><section class=\"card stack\"><h3>Respaldo</h3><button class=\"btn ghost\" data-act=\"export\">Descargar copia</button><label class=\"btn ghost\" style=\"display:grid;place-items:center\">Traer una copia<input id=\"importFile\" type=\"file\" accept=\"application/json\" hidden></label><button class=\"btn danger\" data-act=\"reset\">Volver a cargar el Excel original</button></section><section class=\"card\"><h3>Más adelante</h3><p class=\"help\">La siguiente fase puede mostrar a tu grupo: quién está activo y quién se está alejando, para motivarlo a tiempo. Si más adelante hay que subir archivos, se activan en este mismo Firebase. Hoy la app se concentra en caja, pagos, inventario, compras y el día de formación.</p></section><section class=\"card stack\"><h3>Sesión</h3><p class=\"help\">Sales de esta cuenta en este celular o computador.</p><button class=\"btn danger\" data-act=\"close-session\">Cerrar sesión</button></section></section>";
+    return '<div class="pin-sheet" id="gender-sheet"><div class="pin-card" role="dialog" aria-label="Tu perfil">'
+      + '<div class="account-genders">' + genderPick + "</div></div></div>";
   }
 
   function defaultDraft(kind, preset) {
@@ -7769,6 +7808,8 @@
       p.authUid = p.authUid || "";
       p.authEmail = p.authEmail || "";
       p.authPhone = p.authPhone || "";
+      p.gender = p.gender || "";
+      p.photo = p.photo || "";
       p.status = p.id === "admin" || p.status !== "invited" ? "active" : "invited";
       p.monthPoints = p.monthPoints && typeof p.monthPoints === "object" ? p.monthPoints : {};
       p.leadGoals = p.leadGoals && typeof p.leadGoals === "object" ? p.leadGoals : {};
@@ -7798,6 +7839,13 @@
     if (!personRow) return;
     personRow.leadGoals = clone(db.leadGoals || {});
     personRow.streak = eduStreak(L.todayISO());
+    if (db.settings.gender) personRow.gender = db.settings.gender;
+    if (db.settings.photo) personRow.photo = db.settings.photo;
+    if (db.settings.owner) {
+      personRow.profileName = db.settings.owner;
+      personRow.name = db.settings.owner;
+    }
+    if (db.settings.businessName) personRow.businessName = db.settings.businessName;
     personRow.checkins = clone(db.checkins || {});
     var months = purchaseHistoryMonths();
     months.push(monthKey(L.todayISO()));
@@ -7921,7 +7969,7 @@
     var role = (person.root || person.id === "admin") ? "Principal" : (gen <= 0 ? "Tú" : ("Generación " + gen));
     return '<article class="net-node gen-' + Math.min(gen, 6) + '">'
       + '<button type="button" class="net-person" data-act="net-open" data-id="' + esc(person.id) + '">'
-      + '<span class="net-avatar">' + esc((person.name || "?").slice(0, 1).toUpperCase()) + "</span>"
+      + personAvatarHtml(person)
       + '<span class="net-copy"><b>' + esc(person.name || "Sin nombre") + "</b>"
       + "<small>" + role + (person.status === "invited" ? " · espera registro" : "") + "</small>"
       + '<span class="net-chips">' + bits.join("") + "</span></span>"
@@ -8771,10 +8819,23 @@
       var countryPick = COUNTRIES.map(function (c) {
         return '<button type="button" class="account-country' + (ui.accountCountry === c.id ? " on" : "") + '" data-act="account-country" data-id="' + c.id + '">' + flagMark(c.id) + "<span>" + esc(c.name) + "</span></button>";
       }).join("");
-      body = '<p class="pin-help">El país define el catálogo Amway y la moneda. Después no se puede cambiar.</p>'
-        + '<input class="account-input" id="account-owner" value="' + esc(ui.accountOwner || "") + '" placeholder="Tu nombre">'
+      var genderPick = [
+        { id: "hombre", label: "Hombre" },
+        { id: "mujer", label: "Mujer" },
+        { id: "nd", label: "Prefiero no decir" },
+      ].map(function (g) {
+        return '<button type="button" class="account-gender' + (ui.accountGender === g.id ? " on" : "") + '" data-act="account-gender" data-id="' + g.id + '">' + genderIcon(g.id === "nd" ? "" : g.id) + "<span>" + g.label + "</span></button>";
+      }).join("");
+      var lockedCountry = null;
+      if (ui.accountStep === "profile-complete" && ui.accountCountry) {
+        for (var ci = 0; ci < COUNTRIES.length; ci++) if (COUNTRIES[ci].id === ui.accountCountry) lockedCountry = COUNTRIES[ci];
+      }
+      body = '<input class="account-input" id="account-owner" value="' + esc(ui.accountOwner || "") + '" placeholder="Tu nombre">'
         + '<input class="account-input" id="account-business" value="' + esc(ui.accountBusiness || "") + '" placeholder="Nombre del negocio">'
-        + '<div class="account-countries">' + countryPick + "</div>"
+        + '<div class="account-genders">' + genderPick + "</div>"
+        + (lockedCountry
+          ? '<div class="account-country on">' + flagMark(lockedCountry.id) + "<span>" + esc(lockedCountry.name) + "</span></div>"
+          : '<div class="account-countries">' + countryPick + "</div>")
         + '<button type="button" class="btn enter" data-act="account-profile-ok">Continuar</button>';
     } else if (ui.accountStep === "register-choose") {
       title = "Crear cuenta";
@@ -8813,6 +8874,7 @@
     }
     if (ui.accountBusiness) person.businessName = ui.accountBusiness;
     if (ui.accountCountry) person.country = ui.accountCountry;
+    if (ui.accountGender) person.gender = ui.accountGender;
     writeNetId(person.id === "admin" ? "admin" : person.id);
     writePendingAmway("");
     ui.accountOpen = false;
@@ -8823,7 +8885,11 @@
     cloudUser = user;
     var shared = db;
     var enterReady = function () {
-      if (db && db.settings) db.settings.seenWelcome = true;
+      if (db && db.settings) {
+        db.settings.seenWelcome = true;
+        if (person.gender) db.settings.gender = person.gender;
+        if (person.photo) db.settings.photo = person.photo;
+      }
       persist();
       render();
     };
@@ -8888,6 +8954,7 @@
       ui.accountOwner = profile && profile.owner || "";
       ui.accountBusiness = profile && profile.businessName || "";
       ui.accountCountry = profile && profile.country || "";
+      ui.accountGender = profile && profile.gender || "";
       ui.accountNote = "";
       cloudUser = user;
       render();
@@ -8903,10 +8970,10 @@
     if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con Gmail o celular.");
     var linked = netPersonByUid(user.uid);
     if (linked && linked.id !== person.id) return rejectAccount("Esta cuenta ya está unida a otro código de empresario.");
-    if (!profileReady({ owner: ui.accountOwner, businessName: ui.accountBusiness, country: ui.accountCountry })) {
+    if (!profileReady({ owner: ui.accountOwner, businessName: ui.accountBusiness, country: ui.accountCountry, gender: ui.accountGender })) {
       ui.accountBusy = false;
       ui.accountStep = "register-profile";
-      ui.accountNote = "Completa tu nombre, el negocio y el país.";
+      ui.accountNote = "Completa tu nombre, el negocio, el país y si eres hombre o mujer.";
       render();
       return Promise.resolve();
     }
@@ -8914,6 +8981,7 @@
     person.name = ui.accountOwner || person.name;
     person.businessName = ui.accountBusiness;
     person.country = ui.accountCountry;
+    person.gender = ui.accountGender;
     return finishAccountEnter(person, user);
   }
 
@@ -9056,7 +9124,7 @@
     var prevScroll = document.querySelector(".shell-scroll");
     var keepY = prevScroll ? prevScroll.scrollTop : 0;
     var sameScreen = ui._scrollRoute === r.name;
-    app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + eduOverlayHtml() + eduReaderHtml() + eduAudioHtml() + eduEventHtml() + "</div>";
+    app.innerHTML = '<div class="shell"><div class="shell-scroll">' + header() + view() + '</div>' + shopFabHtml() + nav() + shopDrawer() + '<div id="toast" class="toast" ' + (toastText ? "" : "hidden") + ">" + esc(toastText) + "</div>" + modalHtml() + statementPreviewHtml() + eduOverlayHtml() + eduReaderHtml() + eduAudioHtml() + eduEventHtml() + genderGateHtml() + "</div>";
     ui._scrollRoute = r.name;
     var nextScroll = document.querySelector(".shell-scroll");
     if (nextScroll) nextScroll.scrollTop = sameScreen ? keepY : 0;
@@ -11538,12 +11606,26 @@
       render();
       return;
     }
+    if (act === "account-gender") {
+      ui.accountOwner = ((document.getElementById("account-owner") || {}).value || ui.accountOwner || "").trim();
+      ui.accountBusiness = ((document.getElementById("account-business") || {}).value || ui.accountBusiness || "").trim();
+      ui.accountGender = t.dataset.id || "";
+      render();
+      return;
+    }
+    if (act === "gender-pick") {
+      db.settings.gender = t.dataset.id || "";
+      persist();
+      render();
+      return;
+    }
     if (act === "account-profile-ok") {
       ui.accountOwner = ((document.getElementById("account-owner") || {}).value || "").trim();
       ui.accountBusiness = ((document.getElementById("account-business") || {}).value || "").trim();
       if (!ui.accountOwner) { ui.accountNote = "Escribe tu nombre."; render(); return; }
       if (!ui.accountBusiness) { ui.accountNote = "Escribe el nombre del negocio."; render(); return; }
       if (!ui.accountCountry) { ui.accountNote = "Elige el país."; render(); return; }
+      if (!ui.accountGender) { ui.accountNote = "Elige hombre, mujer o prefiero no decir."; render(); return; }
       if (ui.accountStep === "profile-complete") {
         ensureNetwork();
         var meProfile = netPerson(readNetId()) || netPersonByUid(cloudUser && cloudUser.uid);
@@ -11552,6 +11634,7 @@
         meProfile.name = ui.accountOwner;
         meProfile.businessName = ui.accountBusiness;
         meProfile.country = ui.accountCountry;
+        meProfile.gender = ui.accountGender;
         finishAccountEnter(meProfile, cloudUser);
         return;
       }
@@ -11836,46 +11919,29 @@
     }
     if (act === "save-settings") {
       var st = db.settings;
-      st.businessName = document.getElementById("businessName").value.trim() || st.businessName;
-      st.owner = document.getElementById("ownerName").value.trim() || (isEntrepreneurView() ? st.owner : "Charles");
+      var nameEl = document.getElementById("ownerName");
+      var bizEl = document.getElementById("businessName");
+      st.owner = nameEl ? nameEl.value.trim() || st.owner : st.owner;
+      st.businessName = bizEl ? bizEl.value.trim() || st.businessName : st.businessName;
       st.activePerson = st.owner;
       st.people = [st.owner];
-      st.amwayCode = document.getElementById("amwayCode").value.trim();
-      if (isEntrepreneurView()) {
-        var meSet = netPerson(viewerPersonId());
-        if (meSet) {
-          meSet.profileName = st.owner;
-          meSet.name = st.owner || meSet.name;
-          meSet.businessName = st.businessName || meSet.businessName;
-        }
-      }
-      st.ownerPhone = document.getElementById("ownerPhone").value.trim();
-      st.ownerPlace = document.getElementById("ownerPlace").value.trim();
-      st.ownerCity = document.getElementById("ownerCity").value.trim();
-      st.ownerRegion = document.getElementById("ownerRegion").value.trim();
-      st.reorderLeadDays = parseMoney(document.getElementById("reorderLeadDays").value) || 5;
-      st.distributorDiscount = parseMoney(document.getElementById("discount").value) / 100;
-      st.pvPoints = parseMoney(document.getElementById("pvPoints").value);
-      st.openingCash = parseMoney(document.getElementById("openingCash").value);
-      st.openingNequi = parseMoney(document.getElementById("openingNequi").value);
-      db.personal.openingCash = parseMoney(document.getElementById("pCash").value);
-      db.personal.openingNequi = parseMoney(document.getElementById("pNequi").value);
-      var pBankEl = document.getElementById("pBank");
-      db.personal.openingBank = pBankEl ? parseMoney(pBankEl.value) : 0;
       persist();
       var passEl = document.getElementById("ownerPass");
       var nextPass = passEl ? String(passEl.value || "") : "";
       if (nextPass) {
         if (nextPass.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
-        if (!window.AvanzaCloud || !window.AvanzaCloud.updatePassword) { toast("Ajustes guardados."); return; }
+        if (!phoneAccountUser() || !window.AvanzaCloud || !window.AvanzaCloud.updatePassword) {
+          toast("La contraseña se cambia cuando entras con celular.");
+          return;
+        }
         window.AvanzaCloud.updatePassword(nextPass).then(function () {
-          toast("Ajustes y contraseña guardados.");
+          toast("Guardado.");
         }).catch(function () {
-          toast("Guardé los ajustes. Para cambiar la contraseña, cierra sesión, entra de nuevo y vuelve a intentarlo.");
+          toast("Cierra sesión, entra de nuevo y vuelve a cambiar la contraseña.");
         });
         return;
       }
-      toast("Ajustes guardados.");
+      toast("Guardado.");
       return;
     }
     if (act === "close-day") {
@@ -12200,6 +12266,18 @@
       var invoiceFile = e.target.files[0];
       e.target.value = "";
       scanInvoiceFile(invoiceFile);
+      return;
+    }
+    if (e.target.dataset.profilePhoto === "pick" && e.target.files && e.target.files[0]) {
+      var profilePic = e.target.files[0];
+      e.target.value = "";
+      squeezePhoto(profilePic, { max: 160, maxChars: 12000 }).then(function (url) {
+        db.settings.photo = url;
+        persist();
+        render();
+      }).catch(function () {
+        toast("No pude leer esa foto.");
+      });
       return;
     }
     if (e.target.dataset.photo === "pick" && e.target.files && e.target.files[0]) {
