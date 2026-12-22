@@ -1855,7 +1855,7 @@
         render();
         return;
       }
-      if (sessionFresh()) portalPassed = true;
+      if (sessionFresh() && cloudUser && !cloudUser.isAnonymous) portalPassed = true;
       return startCloudSession().then(function () {
         if (portalPassed || !cloudUser || cloudUser.isAnonymous || !readPendingAmway()) return;
         ui.accountCode = readPendingAmway();
@@ -8299,23 +8299,14 @@
     render();
   }
   function resumeFreshSession() {
-    if (!sessionFresh() || !window.AvanzaCloud || !window.AvanzaCloud.enter) return Promise.resolve(false);
-    if (cloudUser) {
+    if (!sessionFresh()) return Promise.resolve(false);
+    if (cloudUser && !cloudUser.isAnonymous) {
       portalPassed = true;
       return Promise.resolve(true);
     }
-    if (sessionResumeBusy) return Promise.resolve(false);
-    sessionResumeBusy = true;
-    return window.AvanzaCloud.enter().then(function (user) {
-      cloudUser = user || null;
-      sessionResumeBusy = false;
-      if (!cloudUser) return false;
-      portalPassed = true;
-      return true;
-    }).catch(function () {
-      sessionResumeBusy = false;
-      return false;
-    });
+    clearSessionMark();
+    portalPassed = false;
+    return Promise.resolve(false);
   }
   function startSessionWatch() {
     if (sessionWatchOn) return;
@@ -8669,57 +8660,49 @@
     }, 34);
   }
 
-  // SHA-256 del PIN; el valor en claro no vive en el código fuente.
-  var GATE_PIN_HASH = "9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0";
+  var ADMIN_PHONE = "+573212007484";
+  var ADMIN_START_PASS = "000000";
 
-  function hexOf(buf) {
-    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
-      return (b < 16 ? "0" : "") + b.toString(16);
-    }).join("");
+  function phoneDigits(raw) {
+    return String(raw || "").replace(/\D+/g, "");
   }
-
-  function hashPin(value) {
-    if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) {
-      return Promise.resolve("");
-    }
-    return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value || ""))).then(hexOf);
+  function isAdminPhone(raw) {
+    var digits = phoneDigits(phoneE164(raw) || raw);
+    return digits === "573212007484" || digits === "3212007484";
   }
-
-  function tryPinEnter() {
-    var pin = document.getElementById("pin-input");
-    var err = document.getElementById("pin-err");
-    var raw = pin ? String(pin.value || "") : "";
-    if (pin) pin.value = "";
-    if (!/^\d{4}$/.test(raw)) {
-      if (err) {
-        err.hidden = false;
-        err.textContent = "Escribe 4 dígitos.";
-      }
-      if (pin) setTimeout(function () { try { pin.focus(); } catch (e) {} }, 20);
-      return;
+  function enterAdminSession(user) {
+    ensureNetwork();
+    var root = netPerson("admin");
+    if (root && user) {
+      root.authUid = user.uid;
+      root.authPhone = ADMIN_PHONE;
+      root.status = "active";
     }
-    hashPin(raw).then(function (digest) {
-      raw = "";
-      if (digest !== GATE_PIN_HASH) {
-        if (err) {
-          err.hidden = false;
-          err.textContent = "Clave incorrecta.";
-        }
-        if (pin) setTimeout(function () { try { pin.focus(); } catch (e) {} }, 20);
-        return;
-      }
-      portalPassed = true;
-      db.settings.seenWelcome = true;
-      ui.countryOpen = false;
-      writeNetId("admin");
-      writeSessionMark(true);
-      persist();
-      render();
-    }).catch(function () {
-      if (err) {
-        err.hidden = false;
-        err.textContent = "No pude validar la clave.";
-      }
+    writeNetId("admin");
+    window.__n21PersonalBook = null;
+    window.__n21BookLoadFailed = false;
+    writePendingAmway("");
+    ui.accountOpen = false;
+    ui.accountBusy = false;
+    ui.accountNote = "";
+    portalPassed = true;
+    if (db && db.settings) db.settings.seenWelcome = true;
+    writeSessionMark(true);
+    cloudUser = user || cloudUser;
+    persist();
+    render();
+    return Promise.resolve();
+  }
+  function signInAdminPhone(pass) {
+    if (!window.AvanzaCloud || !window.AvanzaCloud.signInPhone) return Promise.reject(new Error("cloud"));
+    return window.AvanzaCloud.signInPhone(ADMIN_PHONE, pass).catch(function (err) {
+      var code = err && err.code;
+      var missing = code === "auth/user-not-found" || code === "auth/invalid-credential" || code === "auth/invalid-login-credentials";
+      if (!missing || pass !== ADMIN_START_PASS || !window.AvanzaCloud.registerPhone) throw err;
+      return window.AvanzaCloud.registerPhone(ADMIN_PHONE, ADMIN_START_PASS).catch(function (err2) {
+        if (err2 && err2.code === "auth/email-already-in-use") return window.AvanzaCloud.signInPhone(ADMIN_PHONE, pass);
+        throw err2;
+      });
     });
   }
 
@@ -8926,7 +8909,11 @@
     ensureNetwork();
     var registering = !!normalizeAmwayCode(ui.accountCode || readPendingAmway());
     if (registering) return registerWithAccount(user);
+    if (isAdminPhone(ui.accountPhone) || (user.email && String(user.email).indexOf("573212007484@phone.") === 0)) {
+      return enterAdminSession(user);
+    }
     var person = netPersonByUid(user.uid) || netPersonByEmail(user.email) || netPersonByPhone(ui.accountPhone);
+    if (person && person.id === "admin") return enterAdminSession(user);
     if (!person || !person.authUid) {
       return rejectAccount("Esta cuenta todavía no está creada. Usa Crear cuenta con tu código de empresario.");
     }
@@ -8990,20 +8977,10 @@
       + '<div class="gate-n21" aria-label="Network TwentyOne"><span class="gate-n21-glow" aria-hidden="true"></span><img class="gate-n21-img" src="img/n21-circle.png" alt="" width="512" height="512" decoding="async"></div>'
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
       + '<div class="gate-actions">'
-      + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar con clave</button>'
-      + '<button type="button" class="btn enter alt" data-act="welcome-account">Ingresar con cuenta</button>'
+      + '<button type="button" class="btn enter" data-act="welcome-account">Ingresar</button>'
       + "</div>"
       + "</div>"
       + accountSheetHtml()
-      + '<div class="pin-sheet" id="pin-sheet" hidden>'
-      + '<div class="pin-card" role="dialog" aria-label="Clave de acceso">'
-      + '<p class="pin-title">Clave de acceso</p>'
-      + '<p class="pin-help">Escribe tu clave de 4 dígitos</p>'
-      + '<input class="pin-input" id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" autocapitalize="off" spellcheck="false">'
-      + '<p class="pin-err" id="pin-err" hidden></p>'
-      + '<button type="button" class="btn enter" data-act="pin-ok">Entrar</button>'
-      + '<button type="button" class="btn pin-cancel" data-act="pin-cancel">Cancelar</button>'
-      + "</div></div>"
       + "</div>";
   }
 
@@ -9086,7 +9063,7 @@
       closeIdleSession();
       return;
     }
-    if (!sessionEntered() && sessionFresh()) portalPassed = true;
+    if (!sessionEntered() && sessionFresh() && cloudUser && !cloudUser.isAnonymous) portalPassed = true;
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
@@ -10892,8 +10869,11 @@
       return;
     }
     if (act === "net-admin-enter") {
-      writeNetId("admin");
-      ui.leadInviteNote = "";
+      if (cloudUser && !cloudUser.isAnonymous && isAdminPhone(cloudUser.email || "")) {
+        enterAdminSession(cloudUser);
+        return;
+      }
+      ui.leadInviteNote = "El administrador entra con su celular.";
       render();
       return;
     }
@@ -11498,31 +11478,6 @@
       return;
     }
     if (act === "show-later") { ui.showLater = true; render(); return; }
-    if (act === "welcome-pin") {
-      var sheet = document.getElementById("pin-sheet");
-      var pin = document.getElementById("pin-input");
-      var err = document.getElementById("pin-err");
-      if (sheet) sheet.hidden = false;
-      if (err) { err.hidden = true; err.textContent = ""; }
-      if (pin) {
-        pin.value = "";
-        setTimeout(function () { try { pin.focus(); } catch (e) {} }, 30);
-      }
-      return;
-    }
-    if (act === "pin-cancel") {
-      var sheetOff = document.getElementById("pin-sheet");
-      var pinOff = document.getElementById("pin-input");
-      var errOff = document.getElementById("pin-err");
-      if (sheetOff) sheetOff.hidden = true;
-      if (pinOff) pinOff.value = "";
-      if (errOff) { errOff.hidden = true; errOff.textContent = ""; }
-      return;
-    }
-    if (act === "pin-ok") {
-      tryPinEnter();
-      return;
-    }
     if (act === "cloud-retry") {
       loginError = "";
       render();
@@ -11644,12 +11599,21 @@
       var phone = phoneE164(phoneRaw);
       if (!phone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
       if (pass.length < 6) { ui.accountNote = "La contraseña debe tener al menos 6 caracteres."; render(); return; }
-      var phoneFn = act === "account-phone-register" ? "registerPhone" : "signInPhone";
-      if (!window.AvanzaCloud || !window.AvanzaCloud[phoneFn]) return;
+      if (act === "account-phone-register" && isAdminPhone(phone)) {
+        ui.accountNote = "Ese celular entra como administrador. Usa Ingresar.";
+        render();
+        return;
+      }
       ui.accountBusy = true;
       ui.accountNote = "";
-      window.AvanzaCloud[phoneFn](phone, pass).then(function (user) {
+      var phoneJob = act === "account-phone-login" && isAdminPhone(phone)
+        ? signInAdminPhone(pass)
+        : (window.AvanzaCloud && window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"]
+          ? window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"](phone, pass)
+          : Promise.reject(new Error("cloud")));
+      phoneJob.then(function (user) {
         pass = "";
+        if (isAdminPhone(phone)) return enterAdminSession(user);
         return enterWithAccount(user);
       }).catch(function (err) {
         pass = "";
@@ -12191,20 +12155,7 @@
     ui.clientOpen[el.dataset.fold] = !!el.open;
   }, true);
   app.addEventListener("input", function (e) {
-    if (e.target && e.target.id === "pin-input") {
-      e.target.value = String(e.target.value || "").replace(/\D/g, "").slice(0, 4);
-      var err = document.getElementById("pin-err");
-      if (err) { err.hidden = true; err.textContent = ""; }
-      if (e.target.value.length === 4) tryPinEnter();
-      return;
-    }
     onInput(e);
-  });
-  app.addEventListener("keydown", function (e) {
-    if (e.target && e.target.id === "pin-input" && e.key === "Enter") {
-      e.preventDefault();
-      tryPinEnter();
-    }
   });
   app.addEventListener("submit", function (e) {
     if (e.target.id === "entry") {
