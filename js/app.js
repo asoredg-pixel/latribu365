@@ -14,7 +14,19 @@
   ui.adminClubImage = "";
   ui.adminClubDraft = null;
   ui.leadExpand = "";
+  ui.leadNetOpen = "";
+  ui.leadInviteNote = "";
   var leadSaveTimer = 0;
+  var NET_KEY = "n21-net-id";
+  var BONUS_PV = [
+    { pv: 10000, pct: 21 },
+    { pv: 7000, pct: 18 },
+    { pv: 4000, pct: 15 },
+    { pv: 2400, pct: 12 },
+    { pv: 1200, pct: 9 },
+    { pv: 600, pct: 6 },
+    { pv: 300, pct: 3 },
+  ];
   var eduSpotifyApi = null;
   var eduSpotifyCtrl = null;
   var eduSpotifyUri = "";
@@ -1038,6 +1050,9 @@
     return slides.length ? slides : [raw];
   }
   function isAdmin() {
+    var netId = "";
+    try { netId = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
+    if (netId && netId !== "admin") return false;
     return !!(db && db.settings && db.settings.role === "admin");
   }
   function eduQuotePool() {
@@ -1339,6 +1354,38 @@
     });
     return remoteState;
   }
+  function keepLocalNetwork(localState, remoteState) {
+    if (!localState || !remoteState) return remoteState;
+    var localNet = localState.network;
+    if (!localNet || !Array.isArray(localNet.people)) return remoteState;
+    remoteState.network = remoteState.network && typeof remoteState.network === "object" ? remoteState.network : { diamondId: "", people: [] };
+    if (!Array.isArray(remoteState.network.people)) remoteState.network.people = [];
+    if (!remoteState.network.diamondId && localNet.diamondId) remoteState.network.diamondId = localNet.diamondId;
+    var have = {};
+    remoteState.network.people.forEach(function (p) { if (p && p.id) have[p.id] = p; });
+    localNet.people.forEach(function (src) {
+      if (!src || !src.id) return;
+      var dest = have[src.id];
+      if (!dest) {
+        remoteState.network.people.push(src);
+        have[src.id] = src;
+        return;
+      }
+      if (src.status === "active") dest.status = "active";
+      if (src.name) dest.name = src.name;
+      if (src.phone) dest.phone = src.phone;
+      dest.monthPoints = dest.monthPoints && typeof dest.monthPoints === "object" ? dest.monthPoints : {};
+      var srcPts = src.monthPoints && typeof src.monthPoints === "object" ? src.monthPoints : {};
+      Object.keys(srcPts).forEach(function (ym) {
+        var a = Number(srcPts[ym]) || 0;
+        var b = Number(dest.monthPoints[ym]) || 0;
+        dest.monthPoints[ym] = Math.max(a, b);
+      });
+      if (src.leadGoals && typeof src.leadGoals === "object") dest.leadGoals = src.leadGoals;
+      if (src.streak) dest.streak = Math.max(Number(dest.streak) || 0, Number(src.streak) || 0);
+    });
+    return remoteState;
+  }
   function pendingLocalCloud(remote) {
     var local = readLocal();
     if (!local || !local.dirty || !local.state) return null;
@@ -1416,6 +1463,7 @@
         if (dirty && localState) {
           db = keepLocalEduEdits(localState, db);
           db = keepLocalLeadGoals(localState, db);
+          db = keepLocalNetwork(localState, db);
         }
         ensureShape();
         writeLocal({ baseRev: rev, state: db, dirty: dirty });
@@ -1500,6 +1548,7 @@
         if (localPack && localPack.dirty && localPack.state) {
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
+          remote.state = keepLocalNetwork(localPack.state, remote.state);
           adoptCloud(remote);
           persist().then(function (ok) {
             if (ok) toast("Los cambios de este equipo quedaron guardados.");
@@ -1595,6 +1644,10 @@
   }
 
   function persistOnce() {
+    if (db) {
+      ensureLeadGoals();
+      ensureNetwork();
+    }
     writeLocal({ baseRev: rev, state: db, dirty: true });
     if (mode === "cloud" && window.AvanzaCloud) {
       var localClubState = db;
@@ -1615,6 +1668,7 @@
           persistOnce.tries = 0;
           db = keepLocalEduEdits(localClubState, err.remote.state);
           db = keepLocalLeadGoals(localClubState, db);
+          db = keepLocalNetwork(localClubState, db);
           rev = err.remote.rev || 0;
           ensureShape();
           writeLocal({ baseRev: rev, state: db, dirty: true });
@@ -1678,6 +1732,7 @@
     db.checkins = db.checkins || {};
     ensureEdu();
     ensureLeadGoals();
+    ensureNetwork();
     if (!db.settings.owner) db.settings.owner = "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
     db.settings.people = [db.settings.owner];
@@ -3795,6 +3850,7 @@
       // Liderazgo: equipo + flecha curva + diamante
       gem: '<circle cx="6.6" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M4 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><circle cx="12" cy="13.2" r="1.85" fill="currentColor" stroke="none"/><path d="M8.7 20.2c.45-2.2 2-3.35 3.3-3.35s2.85 1.15 3.3 3.35" fill="currentColor" stroke="none"/><circle cx="17.4" cy="14.4" r="1.55" fill="currentColor" stroke="none"/><path d="M14.8 20.2c.35-1.85 1.55-2.75 2.6-2.75s2.25.9 2.6 2.75" fill="currentColor" stroke="none"/><path d="M5.8 12.2c1.2-3.6 5.2-5.6 9.2-4.2"/><path d="M13.2 6.4l1.9 1.5.1-2.5"/><path d="M17.5 3.5l2.05 1.55-2.05 3.7-2.05-3.7 2.05-1.55z"/><path d="M17.5 3.5v1.55"/><path d="M20.6 2.4v1.5M19.85 3.15h1.5"/>',
       target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12h2.2M19 12h2.2"/>',
+      tree: '<circle cx="12" cy="5" r="2.2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="18.5" r="2"/><path d="M12 7.2v4.2M12 11.4 6 16.4M12 11.4 18 16.4"/>',
     };
     if (name === "whatsapp") {
       return '<img class="wa-mark" src="img/whatsapp.png?v=72" width="32" height="32" alt="" decoding="async">';
@@ -4172,6 +4228,8 @@
       day: "Educación",
       lead: "Liderazgo",
       "lead-goals": "Metas",
+      "lead-net": "Red",
+      "lead-points": "Puntos",
       admin: "Admin",
       move: "Movimiento",
     };
@@ -4181,7 +4239,7 @@
   function sectionName() {
     var name = route().name;
     if (name === "day") return "day";
-    if (name === "lead" || name === "lead-goals") return "lead";
+    if (name === "lead" || name === "lead-goals" || name === "lead-net" || name === "lead-points") return "lead";
     if (name === "admin" || String(name || "").indexOf("admin") === 0) return "admin";
     return "home";
   }
@@ -7332,9 +7390,290 @@
     return '<label class="field lead-goal-field"><span>' + esc(label) + '</span><input class="input" data-lead-goal="' + esc(planId + "." + item.key + "." + field) + '" type="' + (type || "text") + '"' + extra + ' value="' + esc(row[field] || "") + '"></label>';
   }
 
+  function monthKey(iso) {
+    return String(iso || L.todayISO()).slice(0, 7);
+  }
+
+  function monthLabel(ym) {
+    var p = String(ym || "").split("-");
+    var months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    if (p.length < 2) return ym || "";
+    return months[Number(p[1]) - 1] + " " + p[0];
+  }
+
+  function netInviteCode() {
+    var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    var out = "";
+    for (var i = 0; i < 6; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+    return out;
+  }
+
+  function readNetId() {
+    try { return localStorage.getItem(NET_KEY) || ""; }
+    catch (e) { return ""; }
+  }
+
+  function writeNetId(id) {
+    try { localStorage.setItem(NET_KEY, id || ""); }
+    catch (e) {}
+  }
+
+  function netPeople() {
+    return (db.network && Array.isArray(db.network.people)) ? db.network.people : [];
+  }
+
+  function netPerson(id) {
+    return netPeople().filter(function (p) { return p && p.id === id; })[0] || null;
+  }
+
+  function netChildren(id) {
+    return netPeople().filter(function (p) { return p && p.sponsorId === id; });
+  }
+
+  function netDescendants(id) {
+    var out = [];
+    netChildren(id).forEach(function (child) {
+      out.push(child);
+      netDescendants(child.id).forEach(function (row) { out.push(row); });
+    });
+    return out;
+  }
+
+  function currentNetPerson() {
+    var id = readNetId();
+    if (!id || id === "admin") return null;
+    return netPerson(id);
+  }
+
+  function isNetAdmin() {
+    return isAdmin() && (!readNetId() || readNetId() === "admin");
+  }
+
+  function purchaseMonthPoints(ym) {
+    var seen = {};
+    var total = 0;
+    (db.purchases || []).forEach(function (p) {
+      if (!p || monthKey(p.date) !== ym) return;
+      var key = purchaseGroupKey(p);
+      if (seen[key]) return;
+      seen[key] = true;
+      var pts = purchaseGroupPoints(purchasesGroupedWith(p));
+      var n = parseLeadNum(pts);
+      if (n) total += n;
+    });
+    return Math.round(total * 100) / 100;
+  }
+
+  function purchaseHistoryMonths() {
+    var have = {};
+    (db.purchases || []).forEach(function (p) {
+      if (p && p.date) have[monthKey(p.date)] = true;
+    });
+    return Object.keys(have).sort().reverse();
+  }
+
+  function bonusForPv(pv) {
+    var n = Number(pv) || 0;
+    for (var i = 0; i < BONUS_PV.length; i++) {
+      if (n >= BONUS_PV[i].pv) return BONUS_PV[i];
+    }
+    return { pv: 0, pct: 0 };
+  }
+
+  function nextBonus(pv) {
+    var n = Number(pv) || 0;
+    for (var i = BONUS_PV.length - 1; i >= 0; i--) {
+      if (n < BONUS_PV[i].pv) return BONUS_PV[i];
+    }
+    return null;
+  }
+
+  function ensureNetwork() {
+    db.network = db.network && typeof db.network === "object" ? db.network : {};
+    if (!Array.isArray(db.network.people)) db.network.people = [];
+    if (db.network.diamondId == null) db.network.diamondId = "";
+    db.network.people.forEach(function (p) {
+      if (!p) return;
+      p.name = p.name || "";
+      p.phone = p.phone || "";
+      p.sponsorId = p.sponsorId || "";
+      p.invite = p.invite || netInviteCode();
+      p.status = p.status === "invited" ? "invited" : "active";
+      p.monthPoints = p.monthPoints && typeof p.monthPoints === "object" ? p.monthPoints : {};
+      p.leadGoals = p.leadGoals && typeof p.leadGoals === "object" ? p.leadGoals : {};
+      p.streak = Number(p.streak) || 0;
+    });
+    syncNetworkStats();
+    return db.network;
+  }
+
+  function booksOwnerId() {
+    ensureNetworkSoft();
+    return db.network.diamondId || "";
+  }
+
+  function ensureNetworkSoft() {
+    db.network = db.network && typeof db.network === "object" ? db.network : {};
+    if (!Array.isArray(db.network.people)) db.network.people = [];
+    if (db.network.diamondId == null) db.network.diamondId = "";
+  }
+
+  function syncNetworkStats() {
+    if (!db || !db.network) return;
+    var owner = currentNetPerson();
+    var targetId = owner ? owner.id : (isNetAdmin() ? db.network.diamondId : "");
+    var personRow = targetId ? netPerson(targetId) : null;
+    if (!personRow) return;
+    personRow.leadGoals = clone(db.leadGoals || {});
+    personRow.streak = eduStreak(L.todayISO());
+    personRow.checkins = clone(db.checkins || {});
+    var months = purchaseHistoryMonths();
+    months.push(monthKey(L.todayISO()));
+    months.forEach(function (ym) {
+      personRow.monthPoints[ym] = purchaseMonthPoints(ym);
+    });
+  }
+
+  function personMonthPoints(person, ym) {
+    if (!person) return 0;
+    var booksId = booksOwnerId();
+    var me = currentNetPerson();
+    if ((isNetAdmin() && person.id === booksId) || (me && me.id === person.id && person.id === booksId) || (me && me.id === person.id && !booksId)) {
+      return purchaseMonthPoints(ym);
+    }
+    if (me && me.id === person.id) return purchaseMonthPoints(ym);
+    return Number(person.monthPoints && person.monthPoints[ym]) || 0;
+  }
+
+  function personGroupPoints(person, ym) {
+    if (!person) return 0;
+    var total = personMonthPoints(person, ym);
+    netDescendants(person.id).forEach(function (row) {
+      total += personMonthPoints(row, ym);
+    });
+    return Math.round(total * 100) / 100;
+  }
+
+  function personGoalPct(person) {
+    if (!person) return 0;
+    var goals = person.leadGoals;
+    var me = currentNetPerson();
+    if ((isNetAdmin() && person.id === db.network.diamondId) || (me && me.id === person.id)) goals = db.leadGoals;
+    if (!goals || typeof goals !== "object") return 0;
+    var sum = 0;
+    var n = 0;
+    LEAD_GOAL_PLANES.forEach(function (plan) {
+      var row = goals[plan.id] || {};
+      var set = 0;
+      var pctSum = 0;
+      plan.items.forEach(function (it) {
+        var item = row[it.key];
+        if (!leadItemHasGoal(item, it.kind)) return;
+        set += 1;
+        var pct = leadItemPct(item, it.kind);
+        pctSum += pct == null ? 0 : pct;
+      });
+      if (set) {
+        sum += Math.round(pctSum / set);
+        n += 1;
+      }
+    });
+    return n ? Math.round(sum / n) : 0;
+  }
+
+  function personStreak(person) {
+    if (!person) return 0;
+    var me = currentNetPerson();
+    if ((isNetAdmin() && person.id === db.network.diamondId) || (me && me.id === person.id)) return eduStreak(L.todayISO());
+    if (person.checkins && typeof person.checkins === "object") {
+      return L.streakCount(person.checkins, L.todayISO(), function (iso) {
+        var c = person.checkins[iso] || {};
+        return !!(c.quoteSeen && c.passageDone && c.audioDone);
+      });
+    }
+    return Number(person.streak) || 0;
+  }
+
+  function netRootId() {
+    var me = currentNetPerson();
+    if (me) return me.id;
+    return db.network.diamondId || "";
+  }
+
+  function canAddFrontal(sponsorId) {
+    var sponsor = netPerson(sponsorId);
+    if (!sponsor || sponsor.status !== "active") return false;
+    if (isNetAdmin()) return true;
+    var me = currentNetPerson();
+    return !!(me && me.id === sponsorId && me.status === "active");
+  }
+
+  function netNeedsInvite() {
+    ensureNetworkSoft();
+    if (!db.network.diamondId) return false;
+    var id = readNetId();
+    if (id === "admin") return false;
+    if (id && netPerson(id) && netPerson(id).status === "active") return false;
+    return true;
+  }
+
+  function viewNetInvite() {
+    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>Network TwentyOne (N21)</strong><small>Acceso a la red</small></div></div></header>'
+      + '<section class="screen"><article class="hero-card"><p class="kicker">Invitación</p><h2>Te tiene que dar acceso alguien de la red</h2>'
+      + '<p class="help">Pide el código a quien ya está registrado y te vinculó.</p>'
+      + '<label class="field"><span>Código de acceso</span><input class="input" id="net-invite" value="" placeholder="ABC123" autocapitalize="characters"></label>'
+      + '<p class="err">' + esc(ui.leadInviteNote || "") + "</p>"
+      + '<button type="button" class="btn primary" data-act="net-invite-ok">Entrar a la red</button>'
+      + '<button type="button" class="btn ghost" data-act="net-admin-enter">Soy el administrador</button>'
+      + "</article></section></div>";
+  }
+
+  function netPersonCard(person, gen) {
+    var ym = monthKey(L.todayISO());
+    var streak = personStreak(person);
+    var goals = personGoalPct(person);
+    var personal = personMonthPoints(person, ym);
+    var group = personGroupPoints(person, ym);
+    var kids = netChildren(person.id);
+    var open = ui.leadNetOpen === person.id;
+    var bits = [];
+    if (streak > 0) bits.push('<span class="net-chip fire">Racha ' + streak + (streak === 1 ? " día" : " días") + "</span>");
+    if (goals > 0) bits.push('<span class="net-chip">Metas ' + goals + "%</span>");
+    bits.push('<span class="net-chip">PV ' + formatBuyPoints(personal) + "</span>");
+    bits.push('<span class="net-chip group">Grupo ' + formatBuyPoints(group) + "</span>");
+    var add = "";
+    if (open && canAddFrontal(person.id)) {
+      add = '<div class="net-add">'
+        + '<label class="field"><span>Nombre del frontal</span><input class="input" id="net-front-name" placeholder="Nombre"></label>'
+        + '<label class="field"><span>Celular</span><input class="input" id="net-front-phone" inputmode="tel" placeholder="300 000 0000"></label>'
+        + '<button type="button" class="btn primary" data-act="net-add-front" data-id="' + esc(person.id) + '">Dar acceso</button>'
+        + (person.invite && person.status === "active" ? '<p class="help">Su código para entrar: <b>' + esc(person.invite) + "</b></p>" : "")
+        + "</div>";
+    }
+    var kidsHtml = kids.map(function (child) { return netPersonCard(child, gen + 1); }).join("");
+    return '<article class="net-node gen-' + Math.min(gen, 6) + '">'
+      + '<button type="button" class="net-person" data-act="net-open" data-id="' + esc(person.id) + '">'
+      + '<span class="net-avatar">' + esc((person.name || "?").slice(0, 1).toUpperCase()) + "</span>"
+      + '<span class="net-copy"><b>' + esc(person.name || "Sin nombre") + "</b>"
+      + "<small>" + (person.diamond ? "Diamante" : ("Generación " + gen)) + (person.status === "invited" ? " · espera registro" : "") + "</small>"
+      + '<span class="net-chips">' + bits.join("") + "</span></span>"
+      + "</button>"
+      + add
+      + (kidsHtml ? '<div class="net-kids">' + kidsHtml + "</div>" : "")
+      + "</article>";
+  }
+
   function viewLead() {
     ensureLeadGoals();
+    ensureNetwork();
     var today = L.todayISO();
+    var ym = monthKey(today);
+    var root = netPerson(netRootId());
+    var groupPv = root ? personGroupPoints(root, ym) : purchaseMonthPoints(ym);
+    var bonus = bonusForPv(groupPv);
+    var netNote = root
+      ? ((root.name || "Tu red") + " · " + netDescendants(root.id).length + " en la red")
+      : (isNetAdmin() ? "El administrador vincula al diamante" : "Aún no hay red");
     var cards = LEAD_GOAL_PLANES.map(function (plan) {
       var sum = leadPlanSummary(plan, today);
       var note = sum.set
@@ -7355,7 +7694,84 @@
       + "</button>"
       + '<div class="lead-card-preview">' + cards + "</div>"
       + "</article>"
+      + '<article class="lead-card">'
+      + '<button type="button" class="lead-card-head" data-act="push" data-to="lead-net">'
+      + '<span class="lead-ico ico-red">' + icon("tree") + "</span>"
+      + "<b>Red</b>"
+      + '<span class="lead-card-go" aria-hidden="true">›</span>'
+      + "</button>"
+      + '<div class="lead-card-preview"><span class="lead-goal-mini"><b>Tu organización</b><small>' + esc(netNote) + "</small></span></div>"
+      + "</article>"
+      + '<article class="lead-card">'
+      + '<button type="button" class="lead-card-head" data-act="push" data-to="lead-points">'
+      + '<span class="lead-ico ico-puntos">' + icon("coin") + "</span>"
+      + "<b>Puntos</b>"
+      + '<span class="lead-card-go" aria-hidden="true">›</span>'
+      + "</button>"
+      + '<div class="lead-card-preview"><span class="lead-goal-mini"><b>' + esc(monthLabel(ym)) + "</b><small>Grupo " + esc(formatBuyPoints(groupPv)) + " PV · " + bonus.pct + "%</small>" + leadPctBar(bonus.pct ? Math.min(100, Math.round(groupPv / 10000 * 100)) : Math.min(100, Math.round(groupPv / 300 * 100)), "Camino al 21%") + "</span></div>"
+      + "</article>"
       + "</div>"
+      + "</section>";
+  }
+
+  function viewLeadNet() {
+    ensureNetwork();
+    var root = netPerson(netRootId());
+    var diamondForm = "";
+    if (isNetAdmin() && !db.network.diamondId) {
+      diamondForm = '<article class="card"><h3>Vincular al diamante</h3>'
+        + '<p class="help">El administrador vincula a la persona diamante. Ella luego da acceso a sus frontales.</p>'
+        + '<label class="field"><span>Nombre</span><input class="input" id="net-diamond-name" placeholder="Nombre del diamante"></label>'
+        + '<label class="field"><span>Celular</span><input class="input" id="net-diamond-phone" inputmode="tel" placeholder="300 000 0000"></label>'
+        + '<button type="button" class="btn primary" data-act="net-link-diamond">Vincular diamante</button>'
+        + "</article>";
+    }
+    var tree = root
+      ? '<div class="net-tree">' + netPersonCard(root, 1) + "</div>"
+      : '<p class="help">Cuando el diamante quede vinculado, aquí se arma la red como en el diagrama: frontales, segunda generación y las siguientes.</p>';
+    return '<section class="screen plain lead-net">'
+      + '<p class="help">Ves a quienes vinculaste y a quienes ellos registraron. Toca a una persona para darle acceso a un frontal.</p>'
+      + diamondForm
+      + tree
+      + "</section>";
+  }
+
+  function viewLeadPoints() {
+    ensureNetwork();
+    var ym = monthKey(L.todayISO());
+    var root = netPerson(netRootId());
+    var personal = root ? personMonthPoints(root, ym) : purchaseMonthPoints(ym);
+    var group = root ? personGroupPoints(root, ym) : personal;
+    var bonus = bonusForPv(group);
+    var next = nextBonus(group);
+    var months = {};
+    purchaseHistoryMonths().forEach(function (key) { months[key] = true; });
+    netPeople().forEach(function (p) {
+      Object.keys(p.monthPoints || {}).forEach(function (key) { months[key] = true; });
+    });
+    months[ym] = true;
+    var history = Object.keys(months).sort().reverse().map(function (key) {
+      var g = root ? personGroupPoints(root, key) : purchaseMonthPoints(key);
+      var b = bonusForPv(g);
+      var p = root ? personMonthPoints(root, key) : purchaseMonthPoints(key);
+      return '<div class="kv"><span>' + esc(monthLabel(key)) + "</span><strong>" + esc(formatBuyPoints(g)) + " PV · " + b.pct + "%</strong></div>"
+        + '<p class="help">Personales ' + esc(formatBuyPoints(p)) + " · grupales " + esc(formatBuyPoints(g)) + "</p>";
+    }).join("");
+    var table = BONUS_PV.slice().reverse().map(function (row) {
+      var on = bonus.pct === row.pct ? " on" : "";
+      return '<div class="bonus-row' + on + '"><span>' + row.pv.toLocaleString("es-CO") + " PV grupales</span><b>" + row.pct + "%</b></div>";
+    }).join("");
+    return '<section class="screen plain lead-points">'
+      + '<article class="hero-card"><p class="kicker">' + esc(monthLabel(ym)) + "</p>"
+      + "<h2>" + bonus.pct + "%</h2>"
+      + "<p>Según los puntos grupales de este mes.</p>"
+      + '<p class="help">Los puntos van del 1 al último día del mes. El mes nuevo empieza en cero.</p></article>'
+      + '<section class="card"><div class="kv"><span>Puntos personales</span><strong>' + esc(formatBuyPoints(personal)) + " PV</strong></div>"
+      + '<div class="kv"><span>Puntos grupales</span><strong>' + esc(formatBuyPoints(group)) + " PV</strong></div>"
+      + (next ? leadPctBar(Math.min(100, Math.round(group / next.pv * 100)), "Hacia " + next.pct + "% · " + next.pv.toLocaleString("es-CO") + " PV") : leadPctBar(100, "Nivel 21%"))
+      + "</section>"
+      + '<section class="card"><h3>Tabla de bonificación</h3>' + table + "</section>"
+      + '<section class="card"><h3>Histórico de meses</h3>' + history + "</section>"
       + "</section>";
   }
 
@@ -7477,6 +7893,8 @@
     if (r.name === "day") return viewDay();
     if (r.name === "lead") return viewLead();
     if (r.name === "lead-goals") return viewLeadGoals();
+    if (r.name === "lead-net") return viewLeadNet();
+    if (r.name === "lead-points") return viewLeadPoints();
     if (r.name === "admin") return viewAdmin();
     if (r.name === "settings") return viewSettings();
     if (r.name === "history") return viewHistory();
@@ -8098,6 +8516,10 @@
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
+      return;
+    }
+    if (netNeedsInvite()) {
+      app.innerHTML = viewNetInvite();
       return;
     }
     var r = route();
@@ -9854,6 +10276,81 @@
       var doneItem = ensureLeadItem(donePlan, t.dataset.key);
       doneItem.done = !doneItem.done;
       persist();
+      render();
+      return;
+    }
+    if (act === "net-open") {
+      ui.leadNetOpen = ui.leadNetOpen === t.dataset.id ? "" : t.dataset.id;
+      render();
+      return;
+    }
+    if (act === "net-link-diamond") {
+      if (!isNetAdmin()) return;
+      ensureNetwork();
+      var dName = ((document.getElementById("net-diamond-name") || {}).value || "").trim();
+      if (!dName) { toast("Escribe el nombre del diamante."); return; }
+      var diamond = {
+        id: L.uid("n"),
+        name: dName,
+        phone: ((document.getElementById("net-diamond-phone") || {}).value || "").trim(),
+        sponsorId: "",
+        invite: netInviteCode(),
+        status: "active",
+        diamond: true,
+        monthPoints: {},
+        leadGoals: {},
+        streak: 0,
+      };
+      db.network.people.push(diamond);
+      db.network.diamondId = diamond.id;
+      writeNetId("admin");
+      persist();
+      toast("Diamante vinculado. Código: " + diamond.invite);
+      render();
+      return;
+    }
+    if (act === "net-add-front") {
+      ensureNetwork();
+      if (!canAddFrontal(t.dataset.id)) return;
+      var fName = ((document.getElementById("net-front-name") || {}).value || "").trim();
+      if (!fName) { toast("Escribe el nombre del frontal."); return; }
+      var front = {
+        id: L.uid("n"),
+        name: fName,
+        phone: ((document.getElementById("net-front-phone") || {}).value || "").trim(),
+        sponsorId: t.dataset.id,
+        invite: netInviteCode(),
+        status: "invited",
+        diamond: false,
+        monthPoints: {},
+        leadGoals: {},
+        streak: 0,
+      };
+      db.network.people.push(front);
+      persist();
+      toast("Acceso creado. Código: " + front.invite);
+      render();
+      return;
+    }
+    if (act === "net-invite-ok") {
+      ensureNetwork();
+      var code = String(((document.getElementById("net-invite") || {}).value || "")).trim().toUpperCase();
+      var found = netPeople().filter(function (p) { return p && String(p.invite || "").toUpperCase() === code; })[0];
+      if (!found) {
+        ui.leadInviteNote = "Ese código no está en la red.";
+        render();
+        return;
+      }
+      found.status = "active";
+      writeNetId(found.id);
+      ui.leadInviteNote = "";
+      persist();
+      render();
+      return;
+    }
+    if (act === "net-admin-enter") {
+      writeNetId("admin");
+      ui.leadInviteNote = "";
       render();
       return;
     }
