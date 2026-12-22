@@ -2923,6 +2923,34 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
     0 10px 24px rgba(0, 0, 0, 0.35);
 }
 .fire-gate .btn.enter:active { transform: translateY(1px); }
+.gate-actions {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.fire-gate .btn.enter.alt {
+  color: #ffe7a8;
+  background: rgba(12, 8, 4, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 210, 120, 0.4);
+}
+.account-input {
+  width: 100%;
+  min-height: 50px;
+  margin: 0 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 210, 120, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff6e4;
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.account-input:focus {
+  outline: 0;
+  border-color: rgba(255, 200, 80, 0.7);
+  box-shadow: 0 0 0 3px rgba(255, 180, 40, 0.2);
+}
+.pin-card .btn.enter.alt { margin-top: 10px; }
 .gate .help { margin: 14px 0 0; }
 .country-list {
   position: absolute;

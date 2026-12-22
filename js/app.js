@@ -16,6 +16,12 @@
   ui.leadExpand = "";
   ui.leadNetOpen = "";
   ui.leadInviteNote = "";
+  ui.accountOpen = false;
+  ui.accountStep = "code";
+  ui.accountCode = "";
+  ui.accountPhone = "";
+  ui.accountNote = "";
+  ui.accountBusy = false;
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -1378,6 +1384,9 @@
       if (src.amwayCode) dest.amwayCode = src.amwayCode;
       if (src.sponsorId) dest.sponsorId = src.sponsorId;
       if (src.invite) dest.invite = src.invite;
+      if (src.authUid) dest.authUid = src.authUid;
+      if (src.authEmail) dest.authEmail = src.authEmail;
+      if (src.authPhone) dest.authPhone = src.authPhone;
       dest.monthPoints = dest.monthPoints && typeof dest.monthPoints === "object" ? dest.monthPoints : {};
       var srcPts = src.monthPoints && typeof src.monthPoints === "object" ? src.monthPoints : {};
       Object.keys(srcPts).forEach(function (ym) {
@@ -1615,6 +1624,15 @@
           render();
         });
       }
+      var ready = cloud.finishRedirect ? cloud.finishRedirect() : Promise.resolve(null);
+      return ready.then(function () {
+        cloudUser = cloud.user;
+        return bootCloud(cloud);
+      });
+    });
+  }
+
+  function bootCloud(cloud) {
       cloudUser = cloud.user;
       startSessionWatch();
       if (sessionExpired()) {
@@ -1643,8 +1661,11 @@
         return;
       }
       if (sessionFresh()) portalPassed = true;
-      return startCloudSession();
-    });
+      return startCloudSession().then(function () {
+        if (portalPassed || !cloudUser || cloudUser.isAnonymous || !readPendingAmway()) return;
+        ui.accountCode = readPendingAmway();
+        return enterWithAccount(cloudUser);
+      });
   }
 
   function persistOnce() {
@@ -7555,6 +7576,9 @@
       p.amwayCode = normalizeAmwayCode(p.amwayCode);
       p.sponsorId = p.id === "admin" ? "" : (p.sponsorId || "admin");
       p.invite = p.amwayCode || p.invite || "";
+      p.authUid = p.authUid || "";
+      p.authEmail = p.authEmail || "";
+      p.authPhone = p.authPhone || "";
       p.status = p.id === "admin" || p.status !== "invited" ? "active" : "invited";
       p.monthPoints = p.monthPoints && typeof p.monthPoints === "object" ? p.monthPoints : {};
       p.leadGoals = p.leadGoals && typeof p.leadGoals === "object" ? p.leadGoals : {};
@@ -8437,6 +8461,7 @@
       portalPassed = true;
       db.settings.seenWelcome = true;
       ui.countryOpen = false;
+      writeNetId("admin");
       writeSessionMark(true);
       persist();
       render();
@@ -8446,6 +8471,133 @@
         err.textContent = "No pude validar la clave.";
       }
     });
+  }
+
+  var PENDING_AMWAY_KEY = "n21-pending-amway";
+
+  function readPendingAmway() {
+    try { return sessionStorage.getItem(PENDING_AMWAY_KEY) || ""; }
+    catch (e) { return ""; }
+  }
+  function writePendingAmway(code) {
+    try {
+      if (code) sessionStorage.setItem(PENDING_AMWAY_KEY, code);
+      else sessionStorage.removeItem(PENDING_AMWAY_KEY);
+    } catch (e) {}
+  }
+
+  function netPersonByCode(code) {
+    var want = normalizeAmwayCode(code);
+    if (!want) return null;
+    return netPeople().filter(function (p) {
+      return p && (normalizeAmwayCode(p.amwayCode) === want || normalizeAmwayCode(p.invite) === want);
+    })[0] || null;
+  }
+
+  function netPersonByUid(uid) {
+    if (!uid) return null;
+    return netPeople().filter(function (p) { return p && p.authUid === uid; })[0] || null;
+  }
+
+  function accountErrorText(err) {
+    var code = err && err.code;
+    if (code === "auth/operation-not-allowed") return "Falta activar Gmail o celular en Firebase.";
+    if (code === "auth/unauthorized-domain") return "Este sitio todavía no está autorizado en Firebase.";
+    if (code === "auth/invalid-phone-number") return "Revisa el número de celular.";
+    if (code === "auth/invalid-verification-code") return "Ese código del mensaje no coincide.";
+    if (code === "auth/too-many-requests") return "Hubo muchos intentos. Espera un momento.";
+    if (code === "auth/popup-closed-by-user") return "Cerraste la ventana de Gmail.";
+    if (code === "auth/network-request-failed") return "Sin conexión. Inténtalo de nuevo.";
+    return "No pude completar el ingreso. Inténtalo de nuevo.";
+  }
+
+  function phoneE164(raw) {
+    var digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.indexOf("57") === 0 && digits.length >= 12) return "+" + digits;
+    if (digits.length === 10) return "+57" + digits;
+    if (String(raw || "").trim().charAt(0) === "+" && digits.length >= 10) return "+" + digits;
+    return "";
+  }
+
+  function accountSheetHtml() {
+    if (!ui.accountOpen) return "";
+    var body = "";
+    if (ui.accountStep === "choose") {
+      body = '<p class="pin-help">Código ' + esc(ui.accountCode) + '. Escoge Gmail o celular para registrarte o ingresar.</p>'
+        + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-phone">Continuar con celular</button>';
+    } else if (ui.accountStep === "phone") {
+      body = '<p class="pin-help">Escribe tu celular. Te llega un mensaje con el código.</p>'
+        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<button type="button" class="btn enter" id="account-phone-send" data-act="account-phone-send">Enviar mensaje</button>';
+    } else if (ui.accountStep === "sms") {
+      body = '<p class="pin-help">Escribe el código que llegó al celular.</p>'
+        + '<input class="account-input" id="account-sms" inputmode="numeric" maxlength="6" placeholder="Código del mensaje">'
+        + '<button type="button" class="btn enter" data-act="account-sms-ok">Confirmar</button>';
+    } else {
+      body = '<p class="pin-help">Escribe tu código de empresario Amway. Si tu upline no lo vinculó, no puedes entrar.</p>'
+        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
+        + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>';
+    }
+    return '<div class="pin-sheet" id="account-sheet">'
+      + '<div class="pin-card" role="dialog" aria-label="Ingreso con cuenta">'
+      + '<p class="pin-title">Ingresar con cuenta</p>'
+      + body
+      + '<p class="pin-err"' + (ui.accountNote ? "" : " hidden") + ">" + esc(ui.accountNote || "") + "</p>"
+      + '<button type="button" class="btn pin-cancel" data-act="account-cancel">Cancelar</button>'
+      + "</div></div>";
+  }
+
+  function mountAccountPhone() {
+    if (!window.AvanzaCloud || !window.AvanzaCloud.preparePhone) return;
+    window.AvanzaCloud.preparePhone("account-phone-send").catch(function () {});
+  }
+
+  function enterWithAccount(user) {
+    if (!user || user.isAnonymous) {
+      ui.accountBusy = false;
+      ui.accountNote = "No pude abrir esa cuenta.";
+      render();
+      return Promise.resolve();
+    }
+    ensureNetwork();
+    var linked = netPersonByUid(user.uid);
+    var code = normalizeAmwayCode(ui.accountCode || readPendingAmway());
+    var person = linked || netPersonByCode(code);
+    if (!person) {
+      ui.accountBusy = false;
+      ui.accountNote = "Tu upline todavía no vinculó ese código de empresario.";
+      render();
+      return Promise.resolve();
+    }
+    if (person.authUid && person.authUid !== user.uid) {
+      ui.accountBusy = false;
+      ui.accountNote = "Ese código ya está registrado con otra cuenta.";
+      render();
+      return Promise.resolve();
+    }
+    if (linked && linked.id !== person.id) {
+      ui.accountBusy = false;
+      ui.accountNote = "Esta cuenta ya está unida a otro código de empresario.";
+      render();
+      return Promise.resolve();
+    }
+    person.authUid = user.uid;
+    person.authEmail = user.email || person.authEmail || "";
+    person.authPhone = user.phoneNumber || person.authPhone || "";
+    person.status = "active";
+    writeNetId(person.id === "admin" ? "admin" : person.id);
+    writePendingAmway("");
+    ui.accountOpen = false;
+    ui.accountBusy = false;
+    ui.accountNote = "";
+    portalPassed = true;
+    if (db.settings) db.settings.seenWelcome = true;
+    writeSessionMark(true);
+    cloudUser = user;
+    persist();
+    render();
+    return Promise.resolve();
   }
 
   function welcomeScreen() {
@@ -8465,8 +8617,12 @@
       + '<div class="gate-hero">'
       + '<div class="gate-n21" aria-label="Network TwentyOne"><span class="gate-n21-glow" aria-hidden="true"></span><img class="gate-n21-img" src="img/n21-circle.png" alt="" width="512" height="512" decoding="async"></div>'
       + '<h1>El futuro que sueñas se construye aquí cada día.</h1>'
-      + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar</button>'
+      + '<div class="gate-actions">'
+      + '<button type="button" class="btn enter" data-act="welcome-pin">Ingresar con clave</button>'
+      + '<button type="button" class="btn enter alt" data-act="welcome-account">Ingresar con cuenta</button>'
       + "</div>"
+      + "</div>"
+      + accountSheetHtml()
       + '<div class="pin-sheet" id="pin-sheet" hidden>'
       + '<div class="pin-card" role="dialog" aria-label="Clave de acceso">'
       + '<p class="pin-title">Clave de acceso</p>'
@@ -8573,6 +8729,7 @@
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
+      if (ui.accountOpen && ui.accountStep === "phone") mountAccountPhone();
       return;
     }
     if (netNeedsInvite()) {
@@ -11021,6 +11178,88 @@
       tryPinEnter();
       return;
     }
+    if (act === "welcome-account") {
+      ui.accountOpen = true;
+      ui.accountStep = "code";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-cancel") {
+      ui.accountOpen = false;
+      ui.accountBusy = false;
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-code-ok") {
+      ensureNetwork();
+      var typed = normalizeAmwayCode(((document.getElementById("account-code") || {}).value || ""));
+      ui.accountCode = typed;
+      if (!typed) { ui.accountNote = "Escribe el código de empresario Amway."; render(); return; }
+      var foundCode = netPersonByCode(typed);
+      if (!foundCode) { ui.accountNote = "Tu upline todavía no vinculó ese código de empresario."; render(); return; }
+      writePendingAmway(typed);
+      ui.accountStep = "choose";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-google") {
+      if (!window.AvanzaCloud || !window.AvanzaCloud.signInGoogle) return;
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      window.AvanzaCloud.signInGoogle().then(function (user) {
+        if (!user) return;
+        return enterWithAccount(user);
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountNote = accountErrorText(err);
+        render();
+      });
+      return;
+    }
+    if (act === "account-phone") {
+      ui.accountStep = "phone";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-phone-send") {
+      var phoneRaw = ((document.getElementById("account-phone") || {}).value || "").trim();
+      ui.accountPhone = phoneRaw;
+      var phone = phoneE164(phoneRaw);
+      if (!phone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
+      if (!window.AvanzaCloud || !window.AvanzaCloud.sendPhoneCode) return;
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      window.AvanzaCloud.preparePhone("account-phone-send").then(function () {
+        return window.AvanzaCloud.sendPhoneCode(phone);
+      }).then(function () {
+        ui.accountBusy = false;
+        ui.accountStep = "sms";
+        render();
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountNote = accountErrorText(err);
+        render();
+      });
+      return;
+    }
+    if (act === "account-sms-ok") {
+      var sms = ((document.getElementById("account-sms") || {}).value || "").trim();
+      if (!/^\d{6}$/.test(sms)) { ui.accountNote = "Escribe los 6 dígitos del mensaje."; render(); return; }
+      if (!window.AvanzaCloud || !window.AvanzaCloud.confirmPhoneCode) return;
+      ui.accountBusy = true;
+      window.AvanzaCloud.confirmPhoneCode(sms).then(function (user) {
+        return enterWithAccount(user);
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountNote = accountErrorText(err);
+        render();
+      });
+      return;
+    }
     if (act === "welcome-enter") {
       portalPassed = true;
       db.settings.seenWelcome = true;
@@ -11698,6 +11937,7 @@
   window.addEventListener("avanza-auth", function (ev) {
     cloudUser = ev.detail || null;
     if (!authReady) return;
+    if (ui.accountBusy) return;
     if (!cloudUser) {
       if (sessionFresh()) {
         resumeFreshSession().then(function (ok) {
