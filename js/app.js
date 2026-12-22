@@ -1358,9 +1358,10 @@
     if (!localState || !remoteState) return remoteState;
     var localNet = localState.network;
     if (!localNet || !Array.isArray(localNet.people)) return remoteState;
-    remoteState.network = remoteState.network && typeof remoteState.network === "object" ? remoteState.network : { diamondId: "", people: [] };
+    remoteState.network = remoteState.network && typeof remoteState.network === "object" ? remoteState.network : { diamondId: "", rootId: "", people: [] };
     if (!Array.isArray(remoteState.network.people)) remoteState.network.people = [];
     if (!remoteState.network.diamondId && localNet.diamondId) remoteState.network.diamondId = localNet.diamondId;
+    if (!remoteState.network.rootId && localNet.rootId) remoteState.network.rootId = localNet.rootId;
     var have = {};
     remoteState.network.people.forEach(function (p) { if (p && p.id) have[p.id] = p; });
     localNet.people.forEach(function (src) {
@@ -1374,6 +1375,9 @@
       if (src.status === "active") dest.status = "active";
       if (src.name) dest.name = src.name;
       if (src.phone) dest.phone = src.phone;
+      if (src.amwayCode) dest.amwayCode = src.amwayCode;
+      if (src.sponsorId) dest.sponsorId = src.sponsorId;
+      if (src.invite) dest.invite = src.invite;
       dest.monthPoints = dest.monthPoints && typeof dest.monthPoints === "object" ? dest.monthPoints : {};
       var srcPts = src.monthPoints && typeof src.monthPoints === "object" ? src.monthPoints : {};
       Object.keys(srcPts).forEach(function (ym) {
@@ -7401,11 +7405,21 @@
     return months[Number(p[1]) - 1] + " " + p[0];
   }
 
-  function netInviteCode() {
-    var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    var out = "";
-    for (var i = 0; i < 6; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
-    return out;
+  function normalizeAmwayCode(value) {
+    return String(value || "").trim().replace(/\s+/g, "").toUpperCase();
+  }
+
+  function netCodeTaken(code, exceptId) {
+    var want = normalizeAmwayCode(code);
+    if (!want) return false;
+    return netPeople().some(function (p) {
+      if (!p || p.id === exceptId) return false;
+      return normalizeAmwayCode(p.amwayCode || p.invite) === want;
+    });
+  }
+
+  function netRootPersonId() {
+    return (db.network && (db.network.rootId || db.network.diamondId)) || "admin";
   }
 
   function readNetId() {
@@ -7441,7 +7455,7 @@
 
   function currentNetPerson() {
     var id = readNetId();
-    if (!id || id === "admin") return null;
+    if (!id || id === "admin") return isNetAdmin() ? netPerson(netRootPersonId()) : null;
     return netPerson(id);
   }
 
@@ -7488,17 +7502,60 @@
     return null;
   }
 
+  function ensureAdminRoot() {
+    ensureNetworkSoft();
+    var root = netPerson("admin");
+    if (!root) {
+      root = {
+        id: "admin",
+        name: (db.settings && db.settings.owner) || "Administrador",
+        phone: (db.settings && db.settings.ownerPhone) || "",
+        amwayCode: normalizeAmwayCode(db.settings && db.settings.amwayCode),
+        invite: "",
+        sponsorId: "",
+        status: "active",
+        root: true,
+        diamond: false,
+        monthPoints: {},
+        leadGoals: {},
+        streak: 0,
+      };
+      db.network.people.unshift(root);
+    }
+    root.root = true;
+    root.status = "active";
+    root.sponsorId = "";
+    root.diamond = false;
+    if (db.settings) {
+      if (db.settings.owner) root.name = db.settings.owner;
+      if (db.settings.ownerPhone) root.phone = db.settings.ownerPhone;
+      if (db.settings.amwayCode) root.amwayCode = normalizeAmwayCode(db.settings.amwayCode);
+    }
+    db.network.people.forEach(function (p) {
+      if (!p || p.id === "admin") return;
+      if (!p.sponsorId) p.sponsorId = "admin";
+      p.root = false;
+      p.diamond = false;
+    });
+    db.network.rootId = "admin";
+    db.network.diamondId = "admin";
+    return root;
+  }
+
   function ensureNetwork() {
     db.network = db.network && typeof db.network === "object" ? db.network : {};
     if (!Array.isArray(db.network.people)) db.network.people = [];
     if (db.network.diamondId == null) db.network.diamondId = "";
+    if (db.network.rootId == null) db.network.rootId = "";
+    ensureAdminRoot();
     db.network.people.forEach(function (p) {
       if (!p) return;
       p.name = p.name || "";
       p.phone = p.phone || "";
-      p.sponsorId = p.sponsorId || "";
-      p.invite = p.invite || netInviteCode();
-      p.status = p.status === "invited" ? "invited" : "active";
+      p.amwayCode = normalizeAmwayCode(p.amwayCode);
+      p.sponsorId = p.id === "admin" ? "" : (p.sponsorId || "admin");
+      p.invite = p.amwayCode || p.invite || "";
+      p.status = p.id === "admin" || p.status !== "invited" ? "active" : "invited";
       p.monthPoints = p.monthPoints && typeof p.monthPoints === "object" ? p.monthPoints : {};
       p.leadGoals = p.leadGoals && typeof p.leadGoals === "object" ? p.leadGoals : {};
       p.streak = Number(p.streak) || 0;
@@ -7509,19 +7566,20 @@
 
   function booksOwnerId() {
     ensureNetworkSoft();
-    return db.network.diamondId || "";
+    return db.network.rootId || db.network.diamondId || "admin";
   }
 
   function ensureNetworkSoft() {
     db.network = db.network && typeof db.network === "object" ? db.network : {};
     if (!Array.isArray(db.network.people)) db.network.people = [];
     if (db.network.diamondId == null) db.network.diamondId = "";
+    if (db.network.rootId == null) db.network.rootId = "";
   }
 
   function syncNetworkStats() {
     if (!db || !db.network) return;
     var owner = currentNetPerson();
-    var targetId = owner ? owner.id : (isNetAdmin() ? db.network.diamondId : "");
+    var targetId = owner ? owner.id : (isNetAdmin() ? netRootPersonId() : "");
     var personRow = targetId ? netPerson(targetId) : null;
     if (!personRow) return;
     personRow.leadGoals = clone(db.leadGoals || {});
@@ -7538,9 +7596,7 @@
     if (!person) return 0;
     var booksId = booksOwnerId();
     var me = currentNetPerson();
-    if ((isNetAdmin() && person.id === booksId) || (me && me.id === person.id && person.id === booksId) || (me && me.id === person.id && !booksId)) {
-      return purchaseMonthPoints(ym);
-    }
+    if (person.id === booksId && (isNetAdmin() || (me && me.id === person.id))) return purchaseMonthPoints(ym);
     if (me && me.id === person.id) return purchaseMonthPoints(ym);
     return Number(person.monthPoints && person.monthPoints[ym]) || 0;
   }
@@ -7558,7 +7614,7 @@
     if (!person) return 0;
     var goals = person.leadGoals;
     var me = currentNetPerson();
-    if ((isNetAdmin() && person.id === db.network.diamondId) || (me && me.id === person.id)) goals = db.leadGoals;
+    if ((isNetAdmin() && person.id === netRootPersonId()) || (me && me.id === person.id)) goals = db.leadGoals;
     if (!goals || typeof goals !== "object") return 0;
     var sum = 0;
     var n = 0;
@@ -7584,7 +7640,7 @@
   function personStreak(person) {
     if (!person) return 0;
     var me = currentNetPerson();
-    if ((isNetAdmin() && person.id === db.network.diamondId) || (me && me.id === person.id)) return eduStreak(L.todayISO());
+    if ((isNetAdmin() && person.id === netRootPersonId()) || (me && me.id === person.id)) return eduStreak(L.todayISO());
     if (person.checkins && typeof person.checkins === "object") {
       return L.streakCount(person.checkins, L.todayISO(), function (iso) {
         var c = person.checkins[iso] || {};
@@ -7597,31 +7653,30 @@
   function netRootId() {
     var me = currentNetPerson();
     if (me) return me.id;
-    return db.network.diamondId || "";
+    if (isNetAdmin()) return netRootPersonId();
+    return "";
   }
 
-  function canAddFrontal(sponsorId) {
+  function canLinkEntrepreneur(sponsorId) {
     var sponsor = netPerson(sponsorId);
     if (!sponsor || sponsor.status !== "active") return false;
-    if (isNetAdmin()) return true;
     var me = currentNetPerson();
     return !!(me && me.id === sponsorId && me.status === "active");
   }
 
   function netNeedsInvite() {
     ensureNetworkSoft();
-    if (!db.network.diamondId) return false;
     var id = readNetId();
     if (id === "admin") return false;
     if (id && netPerson(id) && netPerson(id).status === "active") return false;
-    return true;
+    return netPeople().some(function (p) { return p && p.id !== "admin"; });
   }
 
   function viewNetInvite() {
     return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>Network TwentyOne (N21)</strong><small>Acceso a la red</small></div></div></header>'
-      + '<section class="screen"><article class="hero-card"><p class="kicker">Invitación</p><h2>Te tiene que dar acceso alguien de la red</h2>'
-      + '<p class="help">Pide el código a quien ya está registrado y te vinculó.</p>'
-      + '<label class="field"><span>Código de acceso</span><input class="input" id="net-invite" value="" placeholder="ABC123" autocapitalize="characters"></label>'
+      + '<section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Entra con tu código de empresario Amway</h2>'
+      + '<p class="help">Ese código lo registra quien te vinculó. La sesión por correo queda para más adelante.</p>'
+      + '<label class="field"><span>Código de empresario Amway</span><input class="input" id="net-invite" value="" placeholder="Código" autocapitalize="characters"></label>'
       + '<p class="err">' + esc(ui.leadInviteNote || "") + "</p>"
       + '<button type="button" class="btn primary" data-act="net-invite-ok">Entrar a la red</button>'
       + '<button type="button" class="btn ghost" data-act="net-admin-enter">Soy el administrador</button>'
@@ -7642,20 +7697,19 @@
     bits.push('<span class="net-chip">PV ' + formatBuyPoints(personal) + "</span>");
     bits.push('<span class="net-chip group">Grupo ' + formatBuyPoints(group) + "</span>");
     var add = "";
-    if (open && canAddFrontal(person.id)) {
-      add = '<div class="net-add">'
-        + '<label class="field"><span>Nombre del frontal</span><input class="input" id="net-front-name" placeholder="Nombre"></label>'
-        + '<label class="field"><span>Celular</span><input class="input" id="net-front-phone" inputmode="tel" placeholder="300 000 0000"></label>'
-        + '<button type="button" class="btn primary" data-act="net-add-front" data-id="' + esc(person.id) + '">Dar acceso</button>'
-        + (person.invite && person.status === "active" ? '<p class="help">Su código para entrar: <b>' + esc(person.invite) + "</b></p>" : "")
-        + "</div>";
+    if (open) {
+      var codeLine = person.amwayCode
+        ? '<p class="help">Código de empresario: <b>' + esc(person.amwayCode) + "</b></p>"
+        : (person.invite ? '<p class="help">Código para entrar: <b>' + esc(person.invite) + "</b></p>" : "");
+      add = '<div class="net-add">' + codeLine + "</div>";
     }
     var kidsHtml = kids.map(function (child) { return netPersonCard(child, gen + 1); }).join("");
+    var role = (person.root || person.id === "admin") ? "Principal" : (gen <= 0 ? "Tú" : ("Generación " + gen));
     return '<article class="net-node gen-' + Math.min(gen, 6) + '">'
       + '<button type="button" class="net-person" data-act="net-open" data-id="' + esc(person.id) + '">'
       + '<span class="net-avatar">' + esc((person.name || "?").slice(0, 1).toUpperCase()) + "</span>"
       + '<span class="net-copy"><b>' + esc(person.name || "Sin nombre") + "</b>"
-      + "<small>" + (person.diamond ? "Diamante" : ("Generación " + gen)) + (person.status === "invited" ? " · espera registro" : "") + "</small>"
+      + "<small>" + role + (person.status === "invited" ? " · espera registro" : "") + "</small>"
       + '<span class="net-chips">' + bits.join("") + "</span></span>"
       + "</button>"
       + add
@@ -7672,8 +7726,8 @@
     var groupPv = root ? personGroupPoints(root, ym) : purchaseMonthPoints(ym);
     var bonus = bonusForPv(groupPv);
     var netNote = root
-      ? ((root.name || "Tu red") + " · " + netDescendants(root.id).length + " en la red")
-      : (isNetAdmin() ? "El administrador vincula al diamante" : "Aún no hay red");
+      ? ((root.name || "Tu red") + " · " + netDescendants(root.id).length + " debajo de ti")
+      : "Aún no hay red";
     var cards = LEAD_GOAL_PLANES.map(function (plan) {
       var sum = leadPlanSummary(plan, today);
       var note = sum.set
@@ -7715,23 +7769,26 @@
   }
 
   function viewLeadNet() {
+    var missingRoot = !netPerson("admin");
     ensureNetwork();
+    if (missingRoot && isNetAdmin()) persist();
     var root = netPerson(netRootId());
-    var diamondForm = "";
-    if (isNetAdmin() && !db.network.diamondId) {
-      diamondForm = '<article class="card"><h3>Vincular al diamante</h3>'
-        + '<p class="help">El administrador vincula a la persona diamante. Ella luego da acceso a sus frontales.</p>'
-        + '<label class="field"><span>Nombre</span><input class="input" id="net-diamond-name" placeholder="Nombre del diamante"></label>'
-        + '<label class="field"><span>Celular</span><input class="input" id="net-diamond-phone" inputmode="tel" placeholder="300 000 0000"></label>'
-        + '<button type="button" class="btn primary" data-act="net-link-diamond">Vincular diamante</button>'
+    var linkForm = "";
+    if (root && canLinkEntrepreneur(root.id)) {
+      linkForm = '<article class="card"><h3>Vincular a empresario</h3>'
+        + '<p class="help">Queda en tu primera línea. Pide el código de empresario Amway: ese código servirá después para entrar.</p>'
+        + '<label class="field"><span>Nombre</span><input class="input" id="net-link-name" placeholder="Nombre del empresario"></label>'
+        + '<label class="field"><span>Código de empresario Amway</span><input class="input" id="net-link-code" placeholder="Código" autocapitalize="characters"></label>'
+        + '<label class="field"><span>Celular</span><input class="input" id="net-link-phone" inputmode="tel" placeholder="300 000 0000"></label>'
+        + '<button type="button" class="btn primary" data-act="net-link-person">Vincular a empresario</button>'
         + "</article>";
     }
     var tree = root
-      ? '<div class="net-tree">' + netPersonCard(root, 1) + "</div>"
-      : '<p class="help">Cuando el diamante quede vinculado, aquí se arma la red como en el diagrama: frontales, segunda generación y las siguientes.</p>';
+      ? '<div class="net-tree">' + netPersonCard(root, 0) + "</div>"
+      : '<p class="help">Aquí ves solo lo que está debajo de ti.</p>';
     return '<section class="screen plain lead-net">'
-      + '<p class="help">Ves a quienes vinculaste y a quienes ellos registraron. Toca a una persona para darle acceso a un frontal.</p>'
-      + diamondForm
+      + '<p class="help">Ves tu red hacia abajo: quienes vinculaste y quienes ellos vincularon.</p>'
+      + linkForm
       + tree
       + "</section>";
   }
@@ -10284,60 +10341,44 @@
       render();
       return;
     }
-    if (act === "net-link-diamond") {
-      if (!isNetAdmin()) return;
+    if (act === "net-link-person") {
       ensureNetwork();
-      var dName = ((document.getElementById("net-diamond-name") || {}).value || "").trim();
-      if (!dName) { toast("Escribe el nombre del diamante."); return; }
-      var diamond = {
+      var me = currentNetPerson();
+      if (!me || !canLinkEntrepreneur(me.id)) return;
+      var linkName = ((document.getElementById("net-link-name") || {}).value || "").trim();
+      var linkCode = normalizeAmwayCode((document.getElementById("net-link-code") || {}).value || "");
+      if (!linkName) { toast("Escribe el nombre del empresario."); return; }
+      if (!linkCode) { toast("Escribe el código de empresario Amway."); return; }
+      if (netCodeTaken(linkCode)) { toast("Ese código de empresario ya está vinculado."); return; }
+      var linked = {
         id: L.uid("n"),
-        name: dName,
-        phone: ((document.getElementById("net-diamond-phone") || {}).value || "").trim(),
-        sponsorId: "",
-        invite: netInviteCode(),
-        status: "active",
-        diamond: true,
-        monthPoints: {},
-        leadGoals: {},
-        streak: 0,
-      };
-      db.network.people.push(diamond);
-      db.network.diamondId = diamond.id;
-      writeNetId("admin");
-      persist();
-      toast("Diamante vinculado. Código: " + diamond.invite);
-      render();
-      return;
-    }
-    if (act === "net-add-front") {
-      ensureNetwork();
-      if (!canAddFrontal(t.dataset.id)) return;
-      var fName = ((document.getElementById("net-front-name") || {}).value || "").trim();
-      if (!fName) { toast("Escribe el nombre del frontal."); return; }
-      var front = {
-        id: L.uid("n"),
-        name: fName,
-        phone: ((document.getElementById("net-front-phone") || {}).value || "").trim(),
-        sponsorId: t.dataset.id,
-        invite: netInviteCode(),
+        name: linkName,
+        phone: ((document.getElementById("net-link-phone") || {}).value || "").trim(),
+        amwayCode: linkCode,
+        sponsorId: me.id,
+        invite: linkCode,
         status: "invited",
+        root: false,
         diamond: false,
         monthPoints: {},
         leadGoals: {},
         streak: 0,
       };
-      db.network.people.push(front);
+      db.network.people.push(linked);
       persist();
-      toast("Acceso creado. Código: " + front.invite);
+      toast("Empresario vinculado. Código: " + linked.amwayCode);
       render();
       return;
     }
     if (act === "net-invite-ok") {
       ensureNetwork();
-      var code = String(((document.getElementById("net-invite") || {}).value || "")).trim().toUpperCase();
-      var found = netPeople().filter(function (p) { return p && String(p.invite || "").toUpperCase() === code; })[0];
+      var code = normalizeAmwayCode((document.getElementById("net-invite") || {}).value || "");
+      var found = netPeople().filter(function (p) {
+        if (!p || p.id === "admin") return false;
+        return normalizeAmwayCode(p.amwayCode) === code || normalizeAmwayCode(p.invite) === code;
+      })[0];
       if (!found) {
-        ui.leadInviteNote = "Ese código no está en la red.";
+        ui.leadInviteNote = "Ese código de empresario no está vinculado.";
         render();
         return;
       }
