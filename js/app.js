@@ -1200,7 +1200,7 @@
         }
         if (id) {
           return "https://www.youtube.com/embed/" + encodeURIComponent(id)
-            + "?autoplay=1&controls=0&modestbranding=1&rel=0&playsinline=1&enablejsapi=1";
+            + "?controls=1&rel=0&playsinline=1&modestbranding=1";
         }
       }
     } catch (e) {}
@@ -6274,41 +6274,28 @@
   function eduAudioHtml() {
     if (!ui.eduAudio) return "";
     var plan = eduDayPlan(eduViewDate());
-    var playing = !!ui.eduAudioPlaying;
     var direct = safeUrl(plan.audioUrl);
     var fileUrl = audioIsDirectFile(plan.audioUrl) ? direct : "";
     var spotify = !fileUrl && isSpotifyAudioUrl(plan.audioUrl);
-    var spotifyUri = spotify ? spotifyUriFromUrl(plan.audioUrl) : "";
-    var embedBase = fileUrl || spotify ? "" : audioEmbedUrl(plan.audioUrl);
-    var embed = (!fileUrl && !spotify && playing && embedBase) ? embedBase : "";
-    var canPlay = !!(fileUrl || spotifyUri || embedBase || direct);
-    var playLabel = playing ? "Parar" : "Reproducir";
-    var playIco = playing ? icon("pause") : icon("play");
-    var ghost = "";
+    var embed = fileUrl ? "" : audioEmbedUrl(plan.audioUrl);
+    var player = "";
     if (fileUrl) {
-      ghost = '<audio id="edu-audio-el" class="edu-audio-ghost" src="' + esc(fileUrl) + '"'
-        + (playing ? " autoplay" : "") + ' preload="none" playsinline crossorigin="anonymous"></audio>';
-    } else if (spotify && spotifyUri) {
-      // Capa envoltorio permanente: la API de Spotify reemplaza el host interno.
-      ghost = '<div class="edu-media-cloak" aria-hidden="true"><div id="edu-spotify-host"></div></div>';
+      player = '<audio class="edu-audio-native" controls playsinline preload="metadata" src="' + esc(fileUrl) + '"></audio>';
+    } else if (spotify && embed) {
+      player = '<iframe class="edu-audio-embed spotify" src="' + esc(embed) + '" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" title="Spotify"></iframe>';
     } else if (embed) {
-      ghost = '<div class="edu-media-cloak" aria-hidden="true"><iframe id="edu-audio-frame" class="edu-audio-ghost" src="' + esc(embed)
-        + '" allow="autoplay; encrypted-media" title="Audio" tabindex="-1"></iframe></div>';
+      player = '<iframe class="edu-audio-embed youtube" src="' + esc(embed) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen title="YouTube"></iframe>';
+    } else if (direct) {
+      player = '<a class="btn primary" href="' + esc(direct) + '" target="_blank" rel="noopener">Abrir audio</a>';
+    } else {
+      player = '<p class="help">No hay audio disponible.</p>';
     }
     return '<div class="edu-audio-modal" role="dialog" aria-label="Audio">'
       + '<div class="edu-audio-card">'
       + '<div class="edu-reader-top"><strong>' + esc(plan.audioLabel || "Audio") + '</strong>'
       + '<button type="button" class="icon-btn" data-act="edu-audio-close" aria-label="Cerrar">' + icon("x") + "</button></div>"
-      + '<div class="edu-audio-player' + (playing ? " on" : "") + (spotify ? " spotify" : "") + '">'
-      + '<div class="edu-audio-cover">'
-      + '<span class="edu-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
-      + '<p class="edu-audio-hint">' + (playing ? "Reproduciendo…" : "Listo para escuchar") + "</p>"
-      + (canPlay
-        ? '<button type="button" class="edu-audio-toggle" data-act="edu-audio-toggle" aria-label="' + playLabel + '">'
-          + playIco + "<span>" + playLabel + "</span></button>"
-        : '<p class="help">No hay audio disponible.</p>')
-      + "</div>"
-      + ghost
+      + '<div class="edu-audio-player' + (spotify ? " spotify" : "") + (embed && !spotify ? " youtube" : "") + '">'
+      + player
       + "</div>"
       + '<button type="button" class="btn primary" data-act="edu-audio-done">Marcar como escuchado</button>'
       + "</div></div>";
@@ -9165,28 +9152,7 @@
       });
     }
     if (ui.eduReader) bindEduReaderScroll();
-    if (ui.eduAudio) {
-      var audEl = document.getElementById("edu-audio-el");
-      if (audEl) {
-        if (ui.eduAudioPlaying) {
-          hookEduAudioAnalyser(audEl);
-          var p = audEl.play();
-          if (p && p.catch) p.catch(function () {});
-          startEduWaveBars();
-        } else {
-          try { audEl.pause(); audEl.currentTime = 0; } catch (eAud) {}
-          stopEduWaveBars();
-        }
-      }
-      var planSp = eduDayPlan(eduViewDate());
-      var uriNow = spotifyUriFromUrl(planSp.audioUrl);
-      if (uriNow && document.getElementById("edu-spotify-host")) {
-        mountEduSpotify(uriNow);
-      }
-      if (ui.eduAudioPlaying && !audEl) startEduWaveBars();
-    } else {
-      stopEduWaveBars();
-    }
+    if (!ui.eduAudio) stopEduWaveBars();
   }
   var bookQueueDrag = null;
   function refreshBookQueueCards(grid) {

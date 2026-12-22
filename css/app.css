@@ -3373,14 +3373,32 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .edu-audio-player {
   position: relative;
   margin: 8px 0 14px;
-  min-height: 168px;
   border-radius: 18px;
-  background:
-    radial-gradient(120% 90% at 10% 0%, rgba(26, 106, 120, .18), transparent 55%),
-    linear-gradient(160deg, #0f3d4c 0%, #163846 55%, #1a6a78 100%);
-  color: #fff;
+  background: #f4f1eb;
+  color: #14212b;
   text-align: center;
   overflow: hidden;
+}
+.edu-audio-embed {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #111;
+}
+.edu-audio-embed.spotify {
+  height: 152px;
+  border-radius: 12px;
+  background: #121212;
+}
+.edu-audio-embed.youtube {
+  aspect-ratio: 16 / 9;
+  height: auto;
+  border-radius: 14px;
+}
+.edu-audio-native {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
 }
 .edu-audio-player.on {
   background:
