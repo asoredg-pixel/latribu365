@@ -9024,47 +9024,32 @@
     return '<div class="modal-back"><div class="modal" role="dialog"><h3>' + esc(modal.title) + "</h3>" + body + '<div class="stack"><button class="btn primary" data-act="modal-yes">' + esc(modal.yes || "Sí") + '</button><button class="btn ghost" data-act="modal-no">Cancelar</button></div></div></div>';
   }
 
-  var captchaSiteKey = "6Lc2lz0uAAAAAGzvqVYqRFzCKTbpc_7DCiSubyfs";
+  var cloudGateBusy = false;
 
   function viewGate() {
-    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>Network TwentyOne (N21)</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>Confirma que eres una persona</h2><p class="help">Por ahora no hay contraseña. Marca la casilla para entrar. Así se frenan los ingresos automáticos.</p><div id="captcha"></div><p class="err">' + esc(loginError) + '</p></article></section></div>';
+    return '<div class="shell"><header class="topband"><div class="brand"><div class="mark" aria-hidden="true"></div><div><strong>Network TwentyOne (N21)</strong><small>Tu negocio</small></div></div></header><section class="screen"><article class="hero-card"><p class="kicker">Acceso</p><h2>No pude abrir las cuentas</h2><p class="err">' + esc(loginError) + '</p><button type="button" class="btn primary" data-act="cloud-retry">Reintentar</button></article></section></div>';
   }
 
-  function passCaptcha() {
+  function openCloudGate() {
+    if (cloudGateBusy || cloudUser) return;
+    if (!window.AvanzaCloud || !window.AvanzaCloud.enter) {
+      loginError = "No pude abrir las cuentas. Recarga la página.";
+      render();
+      return;
+    }
+    cloudGateBusy = true;
     loginError = "";
     window.AvanzaCloud.enter().then(function (user) {
       cloudUser = user;
-      startCloudSession();
+      cloudGateBusy = false;
+      return startCloudSession();
     }).catch(function (err) {
+      cloudGateBusy = false;
       loginError = err && err.code === "auth/operation-not-allowed"
         ? "Falta activar el acceso en Firebase."
-        : "No pude abrir las cuentas. Marca la casilla otra vez.";
+        : "No pude abrir las cuentas. Inténtalo de nuevo.";
       render();
     });
-  }
-
-  function mountCaptcha() {
-    var box = document.getElementById("captcha");
-    if (!box || box.dataset.ready) return;
-    var draw = function () {
-      var api = window.grecaptcha && window.grecaptcha.enterprise;
-      if (!api || !api.render) {
-        setTimeout(draw, 200);
-        return;
-      }
-      var again = document.getElementById("captcha");
-      if (!again || again.dataset.ready) return;
-      again.dataset.ready = "1";
-      api.render(again, {
-        sitekey: captchaSiteKey,
-        callback: function () { passCaptcha(); },
-        "expired-callback": function () {
-          loginError = "La comprobación venció. Márcala de nuevo.";
-          render();
-        },
-      });
-    };
-    draw();
   }
 
   function render() {
@@ -9085,8 +9070,12 @@
         });
         return;
       }
-      app.innerHTML = viewGate();
-      mountCaptcha();
+      if (loginError) {
+        app.innerHTML = viewGate();
+        return;
+      }
+      app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
+      openCloudGate();
       return;
     }
     if (!db) {
@@ -11532,6 +11521,11 @@
     }
     if (act === "pin-ok") {
       tryPinEnter();
+      return;
+    }
+    if (act === "cloud-retry") {
+      loginError = "";
+      render();
       return;
     }
     if (act === "welcome-account") {

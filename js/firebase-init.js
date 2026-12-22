@@ -1,6 +1,6 @@
 // Proyecto La Tribu 365. No usa el Firebase de CDA Trámites.
 // La clave de 4 dígitos abre una sesión anónima.
-// Gmail y celular abren la cuenta de cada empresario.
+// Gmail y celular abren la cuenta de cada empresario con contraseña.
 // Drive no se usa: aquí solo hay datos.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {

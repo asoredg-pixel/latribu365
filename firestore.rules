@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Datos del negocio. No hay archivos aquí.
-// Por ahora no hay contraseña: entra quien pase reCAPTCHA y tenga sesión.
+// Entra quien tenga sesión. El ingreso de cada persona es con contraseña.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
