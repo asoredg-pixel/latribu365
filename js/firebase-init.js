@@ -16,6 +16,7 @@ import {
   linkWithRedirect,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore,
@@ -39,6 +40,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const fs = getFirestore(app);
 const ref = doc(fs, "negocio", "latribu365");
+function bookRef(personId) {
+  return doc(fs, "empresarios", String(personId || ""));
+}
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
@@ -114,6 +118,43 @@ const cloud = {
     return leaveAnonymous().then(function () {
       return signInWithEmailAndPassword(auth, phoneEmail(phone), String(password || ""));
     }).then(function (cred) { return cred.user; });
+  },
+  updatePassword: function (next) {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    return updatePassword(auth.currentUser, String(next || ""));
+  },
+  loadBook: function (personId) {
+    return getDoc(bookRef(personId)).then(function (snap) {
+      if (!snap.exists()) return null;
+      return snap.data() || null;
+    });
+  },
+  saveBook: function (personId, authUid, state) {
+    return runTransaction(fs, function (tx) {
+      return tx.set(bookRef(personId), {
+        authUid: String(authUid || ""),
+        personId: String(personId || ""),
+        state: JSON.parse(JSON.stringify(state)),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  },
+  saveNetwork: function (network) {
+    return runTransaction(fs, function (tx) {
+      return tx.get(ref).then(function (snap) {
+        if (!snap.exists()) throw new Error("missing");
+        const data = snap.data() || {};
+        const state = data.state || {};
+        state.network = JSON.parse(JSON.stringify(network || {}));
+        const next = (data.rev || 0) + 1;
+        tx.set(ref, {
+          rev: next,
+          state: state,
+          updatedAt: serverTimestamp(),
+        });
+        return next;
+      });
+    });
   },
   load: function () {
     return getDoc(ref).then(function (snap) {

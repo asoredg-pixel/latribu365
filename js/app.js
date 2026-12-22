@@ -22,6 +22,9 @@
   ui.accountPhone = "";
   ui.accountNote = "";
   ui.accountBusy = false;
+  ui.accountOwner = "";
+  ui.accountBusiness = "";
+  ui.accountCountry = "";
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -130,7 +133,7 @@
     return foldSearch(haystack).indexOf(q) >= 0;
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function person() { return (db.settings && db.settings.owner) || "Charles"; }
+  function person() { return (db.settings && db.settings.owner) || (isEntrepreneurView() ? "" : "Charles"); }
   function snap() { return L.snapshot(db, L.todayISO()); }
   function lesson() {
     var list = window.AVANZA_LESSONS || [];
@@ -1203,13 +1206,161 @@
     return "";
   }
 
+  function localStateKey() {
+    if (!portalPassed) return "avanza-state-v1";
+    var id = "";
+    try { id = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
+    if (id && id !== "admin") return "avanza-state-v1-" + id;
+    return "avanza-state-v1";
+  }
   function readLocal() {
-    try { return JSON.parse(localStorage.getItem("avanza-state-v1") || "null"); }
+    try { return JSON.parse(localStorage.getItem(localStateKey()) || "null"); }
     catch (e) { return null; }
   }
   function writeLocal(pack) {
-    try { localStorage.setItem("avanza-state-v1", JSON.stringify(pack)); }
+    try { localStorage.setItem(localStateKey(), JSON.stringify(pack)); }
     catch (e) {}
+  }
+  var PERSONAL_KEYS = ["clients", "sales", "purchases", "consumption", "payments", "debts", "sources", "personal", "cashMoves", "cashWallets", "incomeOrigins", "checkins", "leadGoals", "products"];
+  function viewerPersonId() {
+    if (!portalPassed) return "admin";
+    var id = "";
+    try { id = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
+    if (!id || id === "admin") return "admin";
+    return id;
+  }
+  function isEntrepreneurView() {
+    return viewerPersonId() !== "admin";
+  }
+  function cloneJson(value) {
+    return JSON.parse(JSON.stringify(value == null ? null : value));
+  }
+  function personalSlice(state) {
+    var src = state || {};
+    var out = { settings: cloneJson(src.settings || {}) };
+    PERSONAL_KEYS.forEach(function (key) { out[key] = cloneJson(src[key] == null ? (key === "checkins" || key === "leadGoals" ? {} : []) : src[key]); });
+    if (out.settings) {
+      out.settings.role = "member";
+      delete out.settings.accountsVersion;
+    }
+    return out;
+  }
+  function catalogProductsFrom(shared, country) {
+    return (shared && Array.isArray(shared.products) ? shared.products : []).map(function (p) {
+      var row = cloneJson(p) || {};
+      row.stockAdj = 0;
+      row.publicPrice = null;
+      row.salePrice = null;
+      if (country && country !== "CO") row.suggestedPrice = null;
+      return row;
+    });
+  }
+  function emptyPersonalBook(shared, profile) {
+    var country = (profile && profile.country) || "CO";
+    var currency = "COP";
+    for (var i = 0; i < COUNTRIES.length; i++) if (COUNTRIES[i].id === country) currency = COUNTRIES[i].currency;
+    return {
+      settings: {
+        role: "member",
+        owner: (profile && profile.owner) || "",
+        businessName: (profile && profile.businessName) || "",
+        country: country,
+        currency: currency,
+        amwayCode: (profile && profile.amwayCode) || "",
+        ownerPhone: (profile && profile.ownerPhone) || "",
+        people: [(profile && profile.owner) || ""],
+        activePerson: (profile && profile.owner) || "",
+        openingCash: 0,
+        openingNequi: 0,
+        reorderLeadDays: 5,
+        distributorDiscount: (shared && shared.settings && shared.settings.distributorDiscount) || 0,
+        pvPoints: 0,
+      },
+      clients: [],
+      sales: [],
+      purchases: [],
+      consumption: [],
+      payments: [],
+      debts: [],
+      sources: [],
+      personal: { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] },
+      cashMoves: [],
+      cashWallets: [],
+      incomeOrigins: [],
+      checkins: {},
+      leadGoals: {},
+      products: catalogProductsFrom(shared, country),
+    };
+  }
+  function countryCurrency(countryId) {
+    var currency = "COP";
+    for (var i = 0; i < COUNTRIES.length; i++) if (COUNTRIES[i].id === countryId) currency = COUNTRIES[i].currency;
+    return currency;
+  }
+  function lockMemberProfile(book, person) {
+    var profile = profileFromPerson(person) || {};
+    var next = book || emptyPersonalBook(null, profile);
+    next.settings = next.settings || {};
+    if (profile.owner && !next.settings.owner) next.settings.owner = profile.owner;
+    if (profile.businessName && !next.settings.businessName) next.settings.businessName = profile.businessName;
+    if (profile.amwayCode) next.settings.amwayCode = profile.amwayCode;
+    if (profile.country) {
+      next.settings.country = profile.country;
+      next.settings.currency = countryCurrency(profile.country);
+      next.settings.ownerCountry = profile.country;
+    }
+    next.settings.role = "member";
+    return next;
+  }
+  function applyEntrepreneurState(shared, personal) {
+    var next = cloneJson(shared || {}) || {};
+    var book = personal || emptyPersonalBook(shared, {});
+    PERSONAL_KEYS.forEach(function (key) {
+      if (book[key] != null) next[key] = cloneJson(book[key]);
+      else next[key] = key === "checkins" || key === "leadGoals" ? {} : (key === "personal" ? { openingCash: 0, openingNequi: 0, openingBank: 0, movements: [] } : []);
+    });
+    next.settings = Object.assign({}, book.settings || {}, { role: "member" });
+    if (shared && shared.settings && shared.settings.distributorDiscount != null && next.settings.distributorDiscount == null) {
+      next.settings.distributorDiscount = shared.settings.distributorDiscount;
+    }
+    next.edu = shared && shared.edu ? cloneJson(shared.edu) : next.edu;
+    next.network = shared && shared.network ? cloneJson(shared.network) : next.network;
+    return next;
+  }
+  function loadMemberBook(personId, shared, person) {
+    var profile = profileFromPerson(person) || {};
+    var fallbackLocal = function () {
+      var local = readLocal();
+      if (local && local.state && local.state.settings && local.state.settings.role === "member") {
+        return lockMemberProfile(personalSlice(local.state), person);
+      }
+      return lockMemberProfile(emptyPersonalBook(shared, profile), person);
+    };
+    if (!window.AvanzaCloud || !window.AvanzaCloud.loadBook) {
+      window.__n21BookLoadFailed = false;
+      return Promise.resolve(fallbackLocal());
+    }
+    return window.AvanzaCloud.loadBook(personId).then(function (row) {
+      window.__n21BookLoadFailed = false;
+      if (row && row.state) return lockMemberProfile(row.state, person);
+      return lockMemberProfile(emptyPersonalBook(shared, profile), person);
+    }).catch(function () {
+      window.__n21BookLoadFailed = true;
+      return fallbackLocal();
+    });
+  }
+  function profileFromPerson(person) {
+    if (!person) return null;
+    return {
+      owner: person.profileName || person.name || "",
+      businessName: person.businessName || "",
+      country: person.country || "",
+      amwayCode: person.amwayCode || "",
+      ownerPhone: person.authPhone || person.phone || "",
+    };
+  }
+  function profileReady(profile) {
+    return !!(profile && profile.owner && profile.businessName && profile.country);
   }
   function keepLocalEduEdits(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
@@ -1473,6 +1624,10 @@
         var dirty = !!(pack && pack.dirty);
         db = remote.state;
         rev = remote.rev;
+        if (isEntrepreneurView()) {
+          var keepBook = localState ? personalSlice(localState) : (window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
+          db = applyEntrepreneurState(remote.state, keepBook);
+        }
         if (dirty && localState) {
           db = keepLocalEduEdits(localState, db);
           db = keepLocalLeadGoals(localState, db);
@@ -1512,7 +1667,7 @@
         db = local.state;
         rev = local.baseRev || 0;
       } else {
-        db = clone(window.SEED);
+        db = isEntrepreneurView() ? emptyPersonalBook({}, {}) : clone(window.SEED);
         rev = 0;
       }
       ensureShape();
@@ -1531,6 +1686,9 @@
     db = remote.state;
     rev = remote.rev || 0;
     mode = "cloud";
+    if (isEntrepreneurView()) {
+      db = applyEntrepreneurState(remote.state, window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
+    }
     ensureShape();
     var saveCatalog = catalogPending;
     catalogPending = false;
@@ -1542,9 +1700,19 @@
 
   function startCloudSession() {
     return window.AvanzaCloud.load().then(function (remote) {
+      if (!isEntrepreneurView() || !window.AvanzaCloud.loadBook) return remote;
+      var person = ((remote && remote.state && remote.state.network && remote.state.network.people) || []).filter(function (p) { return p && p.id === viewerPersonId(); })[0];
+      return loadMemberBook(viewerPersonId(), remote && remote.state, person).then(function (book) {
+        window.__n21PersonalBook = book;
+        return remote;
+      });
+    }).then(function (remote) {
       var pending = pendingLocalCloud(remote);
       if (pending) {
         db = pending.state;
+        if (isEntrepreneurView()) {
+          db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, personalSlice(pending.state));
+        }
         rev = remote && remote.state ? (remote.rev || 0) : (pending.baseRev || 0);
         mode = "cloud";
         ensureShape();
@@ -1559,6 +1727,7 @@
       if (remote && booksIn(remote.state)) {
         var localPack = readLocal();
         if (localPack && localPack.dirty && localPack.state) {
+          if (isEntrepreneurView()) window.__n21PersonalBook = personalSlice(localPack.state);
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
           remote.state = keepLocalNetwork(localPack.state, remote.state);
@@ -1681,6 +1850,16 @@
         if (cloudPayloadSize(db) > 980000) {
           toast("Las imágenes ocupan demasiado. No pude guardar el cambio en la nube.");
         }
+        if (isEntrepreneurView()) {
+          if (window.__n21BookLoadFailed) {
+            toast("No pude leer tus registros. No guardé para no mezclarlos.");
+            return Promise.reject(new Error("book-load"));
+          }
+          var uid = cloudUser && cloudUser.uid;
+          return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db)).then(function () {
+            return window.AvanzaCloud.saveNetwork(db.network || {});
+          });
+        }
         return window.AvanzaCloud.save(rev, db);
       }).then(function (next) {
         rev = next;
@@ -1694,6 +1873,7 @@
           db = keepLocalEduEdits(localClubState, err.remote.state);
           db = keepLocalLeadGoals(localClubState, db);
           db = keepLocalNetwork(localClubState, db);
+          if (isEntrepreneurView()) db = applyEntrepreneurState(db, personalSlice(localClubState));
           rev = err.remote.rev || 0;
           ensureShape();
           writeLocal({ baseRev: rev, state: db, dirty: true });
@@ -1758,7 +1938,7 @@
     ensureEdu();
     ensureLeadGoals();
     ensureNetwork();
-    if (!db.settings.owner) db.settings.owner = "Charles";
+    if (!db.settings.owner) db.settings.owner = isEntrepreneurView() ? "" : "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
     db.settings.people = [db.settings.owner];
     db.settings.activePerson = db.settings.owner;
@@ -1818,6 +1998,7 @@
   }
 
   function foldAccounts() {
+    if (isEntrepreneurView()) return;
     var version = "cuentas-2026-12";
     if (db.settings.accountsVersion === version) return;
     db.sales = (db.sales || []).filter(function (s) {
@@ -1995,6 +2176,7 @@
   function applyMarket() {
     var market = window.TRIBU_MARKET;
     if (!market || !market.items || !market.items.length) return;
+    if (currentCountry().id !== "CO") return;
     var byKey = {};
     var byName = {};
     db.products.forEach(function (p) {
@@ -6761,9 +6943,17 @@
       });
   }
 
+  function phoneAccountUser() {
+    return !!(cloudUser && cloudUser.email && String(cloudUser.email).indexOf("@phone.latribu365.app") >= 0);
+  }
+
   function ownerCard() {
     var st = db.settings;
-    return '<section class="card"><h3>Empresario</h3><p class="help">Tu perfil. Más adelante, en liderazgo, sirve para ver la red: la ubicación y cómo contactarte.</p><label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label><label class="field"><span>Código de empresario Amway</span><input class="input" id="amwayCode" value="' + esc(st.amwayCode || "") + '" placeholder="Código"></label><label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc(st.ownerPhone || "") + '" placeholder="300 000 0000"></label><label class="field"><span>Ubicación</span><input class="input" id="ownerPlace" value="' + esc(st.ownerPlace || "") + '" placeholder="Barrio, vereda o dirección"></label><label class="field"><span>Municipio</span><input class="input" id="ownerCity" value="' + esc(st.ownerCity || "") + '"></label><label class="field"><span>Departamento</span><input class="input" id="ownerRegion" value="' + esc(st.ownerRegion || "") + '"></label><label class="field"><span>País</span><input class="input" id="ownerCountry" value="' + esc(st.ownerCountry || "") + '" placeholder="Colombia"></label></section>';
+    var countryName = currentCountry().name;
+    var passBlock = phoneAccountUser()
+      ? '<label class="field"><span>Nueva contraseña</span><input class="input" id="ownerPass" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></label>'
+      : "";
+    return '<section class="card"><h3>Empresario</h3><p class="help">Tu perfil. El país queda fijo porque define el catálogo Amway y la moneda.</p><label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label><label class="field"><span>Código de empresario Amway</span><input class="input" id="amwayCode" value="' + esc(st.amwayCode || "") + '"></label><label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc(st.ownerPhone || "") + '" placeholder="300 000 0000"></label><label class="field"><span>Ubicación</span><input class="input" id="ownerPlace" value="' + esc(st.ownerPlace || "") + '" placeholder="Barrio, vereda o dirección"></label><label class="field"><span>Municipio</span><input class="input" id="ownerCity" value="' + esc(st.ownerCity || "") + '"></label><label class="field"><span>Departamento</span><input class="input" id="ownerRegion" value="' + esc(st.ownerRegion || "") + '"></label><label class="field"><span>País</span><input class="input" id="ownerCountry" value="' + esc(countryName) + '" readonly></label>' + passBlock + "</section>";
   }
 
   function viewSettings() {
@@ -8042,6 +8232,8 @@
     portalPassed = false;
     clearSessionMark();
     writeNetId("");
+    window.__n21PersonalBook = null;
+    window.__n21BookLoadFailed = false;
     writePendingAmway("");
     ui.accountOpen = false;
     ui.accountBusy = false;
@@ -8061,6 +8253,9 @@
   function closeIdleSession() {
     portalPassed = false;
     clearSessionMark();
+    writeNetId("");
+    window.__n21PersonalBook = null;
+    window.__n21BookLoadFailed = false;
     cloudUser = null;
     loginError = "La sesión se cerró por inactividad.";
     if (window.AvanzaCloud && window.AvanzaCloud.signOut) {
@@ -8571,6 +8766,16 @@
         + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
         + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>'
         + '<button type="button" class="btn enter alt" data-act="account-login">Ya tengo cuenta</button>';
+    } else if (ui.accountStep === "register-profile" || ui.accountStep === "profile-complete") {
+      title = ui.accountStep === "profile-complete" ? "Tus datos" : "Crear cuenta";
+      var countryPick = COUNTRIES.map(function (c) {
+        return '<button type="button" class="account-country' + (ui.accountCountry === c.id ? " on" : "") + '" data-act="account-country" data-id="' + c.id + '">' + flagMark(c.id) + "<span>" + esc(c.name) + "</span></button>";
+      }).join("");
+      body = '<p class="pin-help">El país define el catálogo Amway y la moneda. Después no se puede cambiar.</p>'
+        + '<input class="account-input" id="account-owner" value="' + esc(ui.accountOwner || "") + '" placeholder="Tu nombre">'
+        + '<input class="account-input" id="account-business" value="' + esc(ui.accountBusiness || "") + '" placeholder="Nombre del negocio">'
+        + '<div class="account-countries">' + countryPick + "</div>"
+        + '<button type="button" class="btn enter" data-act="account-profile-ok">Continuar</button>';
     } else if (ui.accountStep === "register-choose") {
       title = "Crear cuenta";
       body = '<p class="pin-help">Código ' + esc(ui.accountCode) + '. Escoge Gmail o celular.</p>'
@@ -8602,17 +8807,36 @@
     if (user.email && String(user.email).indexOf("@phone.latribu365.app") < 0) person.authEmail = user.email;
     if (ui.accountPhone) person.authPhone = phoneE164(ui.accountPhone) || person.authPhone || "";
     person.status = "active";
+    if (ui.accountOwner) {
+      person.profileName = ui.accountOwner;
+      person.name = ui.accountOwner;
+    }
+    if (ui.accountBusiness) person.businessName = ui.accountBusiness;
+    if (ui.accountCountry) person.country = ui.accountCountry;
     writeNetId(person.id === "admin" ? "admin" : person.id);
     writePendingAmway("");
     ui.accountOpen = false;
     ui.accountBusy = false;
     ui.accountNote = "";
     portalPassed = true;
-    if (db.settings) db.settings.seenWelcome = true;
     writeSessionMark(true);
     cloudUser = user;
-    persist();
-    render();
+    var shared = db;
+    var enterReady = function () {
+      if (db && db.settings) db.settings.seenWelcome = true;
+      persist();
+      render();
+    };
+    if (person.id === "admin") {
+      enterReady();
+      return Promise.resolve();
+    }
+    return loadMemberBook(person.id, shared, person).then(function (book) {
+      window.__n21PersonalBook = book;
+      db = applyEntrepreneurState(shared, book);
+      ensureShape();
+      enterReady();
+    });
   }
 
   function rejectAccount(note) {
@@ -8656,8 +8880,20 @@
     if (person.authUid !== user.uid) {
       return rejectAccount("Esa cuenta no coincide con el registro.");
     }
-    finishAccountEnter(person, user);
-    return Promise.resolve();
+    var profile = profileFromPerson(person);
+    if (!profileReady(profile)) {
+      ui.accountBusy = false;
+      ui.accountOpen = true;
+      ui.accountStep = "profile-complete";
+      ui.accountOwner = profile && profile.owner || "";
+      ui.accountBusiness = profile && profile.businessName || "";
+      ui.accountCountry = profile && profile.country || "";
+      ui.accountNote = "";
+      cloudUser = user;
+      render();
+      return Promise.resolve();
+    }
+    return finishAccountEnter(person, user);
   }
 
   function registerWithAccount(user) {
@@ -8667,8 +8903,18 @@
     if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con Gmail o celular.");
     var linked = netPersonByUid(user.uid);
     if (linked && linked.id !== person.id) return rejectAccount("Esta cuenta ya está unida a otro código de empresario.");
-    finishAccountEnter(person, user);
-    return Promise.resolve();
+    if (!profileReady({ owner: ui.accountOwner, businessName: ui.accountBusiness, country: ui.accountCountry })) {
+      ui.accountBusy = false;
+      ui.accountStep = "register-profile";
+      ui.accountNote = "Completa tu nombre, el negocio y el país.";
+      render();
+      return Promise.resolve();
+    }
+    person.profileName = ui.accountOwner;
+    person.name = ui.accountOwner || person.name;
+    person.businessName = ui.accountBusiness;
+    person.country = ui.accountCountry;
+    return finishAccountEnter(person, user);
   }
 
   function welcomeScreen() {
@@ -10609,10 +10855,16 @@
         render();
         return;
       }
-      found.status = "active";
-      writeNetId(found.id);
+      ui.accountOpen = true;
+      ui.accountCode = code;
+      ui.accountStep = found.authUid ? "login" : "register-profile";
+      ui.accountNote = found.authUid
+        ? "Entra con Gmail o celular. Cada empresario ve solo sus registros."
+        : "Completa tu nombre, el negocio y el país para crear la cuenta.";
+      writePendingAmway(found.authUid ? "" : code);
       ui.leadInviteNote = "";
-      persist();
+      portalPassed = false;
+      clearSessionMark();
       render();
       return;
     }
@@ -11279,6 +11531,35 @@
       render();
       return;
     }
+    if (act === "account-country") {
+      ui.accountOwner = ((document.getElementById("account-owner") || {}).value || ui.accountOwner || "").trim();
+      ui.accountBusiness = ((document.getElementById("account-business") || {}).value || ui.accountBusiness || "").trim();
+      ui.accountCountry = t.dataset.id || "CO";
+      render();
+      return;
+    }
+    if (act === "account-profile-ok") {
+      ui.accountOwner = ((document.getElementById("account-owner") || {}).value || "").trim();
+      ui.accountBusiness = ((document.getElementById("account-business") || {}).value || "").trim();
+      if (!ui.accountOwner) { ui.accountNote = "Escribe tu nombre."; render(); return; }
+      if (!ui.accountBusiness) { ui.accountNote = "Escribe el nombre del negocio."; render(); return; }
+      if (!ui.accountCountry) { ui.accountNote = "Elige el país."; render(); return; }
+      if (ui.accountStep === "profile-complete") {
+        ensureNetwork();
+        var meProfile = netPerson(readNetId()) || netPersonByUid(cloudUser && cloudUser.uid);
+        if (!meProfile || !cloudUser) { ui.accountNote = "No pude guardar tus datos."; render(); return; }
+        meProfile.profileName = ui.accountOwner;
+        meProfile.name = ui.accountOwner;
+        meProfile.businessName = ui.accountBusiness;
+        meProfile.country = ui.accountCountry;
+        finishAccountEnter(meProfile, cloudUser);
+        return;
+      }
+      ui.accountStep = "register-choose";
+      ui.accountNote = "";
+      render();
+      return;
+    }
     if (act === "account-code-ok") {
       ensureNetwork();
       var typed = normalizeAmwayCode(((document.getElementById("account-code") || {}).value || ""));
@@ -11288,7 +11569,7 @@
       if (!foundCode) { ui.accountNote = "Tu upline todavía no vinculó ese código de empresario."; render(); return; }
       if (foundCode.authUid) { ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular."; render(); return; }
       writePendingAmway(typed);
-      ui.accountStep = "register-choose";
+      ui.accountStep = "register-profile";
       ui.accountNote = "";
       render();
       return;
@@ -11346,6 +11627,11 @@
     }
     if (act === "country-menu") { ui.countryOpen = !ui.countryOpen; render(); return; }
     if (act === "country-pick") {
+      if (sessionEntered() && isEntrepreneurView()) {
+        ui.countryOpen = false;
+        render();
+        return;
+      }
       db.settings.country = t.dataset.id || "CO";
       db.settings.currency = currentCountry().currency || "COP";
       ui.countryOpen = false;
@@ -11551,15 +11837,22 @@
     if (act === "save-settings") {
       var st = db.settings;
       st.businessName = document.getElementById("businessName").value.trim() || st.businessName;
-      st.owner = document.getElementById("ownerName").value.trim() || "Charles";
+      st.owner = document.getElementById("ownerName").value.trim() || (isEntrepreneurView() ? st.owner : "Charles");
       st.activePerson = st.owner;
       st.people = [st.owner];
       st.amwayCode = document.getElementById("amwayCode").value.trim();
+      if (isEntrepreneurView()) {
+        var meSet = netPerson(viewerPersonId());
+        if (meSet) {
+          meSet.profileName = st.owner;
+          meSet.name = st.owner || meSet.name;
+          meSet.businessName = st.businessName || meSet.businessName;
+        }
+      }
       st.ownerPhone = document.getElementById("ownerPhone").value.trim();
       st.ownerPlace = document.getElementById("ownerPlace").value.trim();
       st.ownerCity = document.getElementById("ownerCity").value.trim();
       st.ownerRegion = document.getElementById("ownerRegion").value.trim();
-      st.ownerCountry = document.getElementById("ownerCountry").value.trim();
       st.reorderLeadDays = parseMoney(document.getElementById("reorderLeadDays").value) || 5;
       st.distributorDiscount = parseMoney(document.getElementById("discount").value) / 100;
       st.pvPoints = parseMoney(document.getElementById("pvPoints").value);
@@ -11570,6 +11863,18 @@
       var pBankEl = document.getElementById("pBank");
       db.personal.openingBank = pBankEl ? parseMoney(pBankEl.value) : 0;
       persist();
+      var passEl = document.getElementById("ownerPass");
+      var nextPass = passEl ? String(passEl.value || "") : "";
+      if (nextPass) {
+        if (nextPass.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
+        if (!window.AvanzaCloud || !window.AvanzaCloud.updatePassword) { toast("Ajustes guardados."); return; }
+        window.AvanzaCloud.updatePassword(nextPass).then(function () {
+          toast("Ajustes y contraseña guardados.");
+        }).catch(function () {
+          toast("Guardé los ajustes. Para cambiar la contraseña, cierra sesión, entra de nuevo y vuelve a intentarlo.");
+        });
+        return;
+      }
       toast("Ajustes guardados.");
       return;
     }
@@ -11651,12 +11956,20 @@
     }
     if (act === "reset") {
       modal = { title: "¿Volver al Excel original?", text: "Se borran las ventas, pagos y el día que hayas anotado en la app.", yes: "Volver al Excel", onYes: function () {
-        db = clone(window.SEED);
+        if (isEntrepreneurView()) {
+          var keepEdu = db.edu;
+          var keepNet = db.network;
+          db = emptyPersonalBook({ products: db.products, settings: db.settings }, profileFromPerson(netPerson(viewerPersonId())) || {});
+          db.edu = keepEdu;
+          db.network = keepNet;
+        } else {
+          db = clone(window.SEED);
+        }
         ensureShape();
         db.settings.seenWelcome = true;
         rev = mode === "server" ? rev : 0;
         persist();
-        toast("Volví a cargar las cuentas del Excel.");
+        toast(isEntrepreneurView() ? "Dejé tus registros en blanco." : "Volví a cargar las cuentas del Excel.");
         goTab("home");
       }};
       render();

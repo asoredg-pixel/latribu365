@@ -2951,6 +2951,28 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
   box-shadow: 0 0 0 3px rgba(255, 180, 40, 0.2);
 }
 .pin-card .btn.enter.alt { margin-top: 10px; }
+.account-countries {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0 0 12px;
+  text-align: left;
+}
+.account-country {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid rgba(255, 210, 120, 0.25);
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff6e4;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.account-country.on { border-color: rgba(255, 200, 80, 0.8); background: rgba(255, 180, 40, 0.16); }
+.account-country svg, .account-country .flag { width: 22px; height: 22px; }
 .gate .help { margin: 14px 0 0; }
 .country-list {
   position: absolute;

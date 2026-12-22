@@ -15,5 +15,23 @@ service cloud.firestore {
         && request.resource.data.state is map;
       allow delete: if false;
     }
+
+    match /empresarios/{personId} {
+      allow get: if signedIn() && (
+        !exists(/databases/$(database)/documents/empresarios/$(personId))
+        || resource.data.authUid == request.auth.uid
+      );
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.personId == personId
+        && request.resource.data.state is map;
+      allow update: if signedIn()
+        && resource.data.authUid == request.auth.uid
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.personId == personId
+        && request.resource.data.state is map;
+      allow delete: if false;
+    }
   }
 }
