@@ -1720,6 +1720,18 @@
       });
     });
   }
+  function resolveSponsorPerson(code) {
+    var want = normalizeAmwayCode(code);
+    if (!want) return Promise.resolve(null);
+    if (want === "ADMIN" || isAdminPhone(want)) {
+      return cloudLookupPerson({ code: want }).then(function (found) {
+        return found || cloudLookupPerson({ phone: ADMIN_PHONE });
+      }).then(function (found) {
+        return found || netPerson("admin");
+      });
+    }
+    return cloudLookupPerson({ code: want });
+  }
   function cloudLookupPerson(opts) {
     opts = opts || {};
     var local = (opts.code && netPersonByCode(opts.code))
@@ -11594,7 +11606,7 @@
         render();
         return;
       }
-      cloudLookupPerson({ code: sponsorTyped }).then(function (sponsor) {
+      resolveSponsorPerson(sponsorTyped).then(function (sponsor) {
         if (!sponsor || sponsor.status !== "active") {
           ui.adminSolicitudNote = "Ese código de quien invita no está activo en la red.";
           render();
@@ -12435,13 +12447,7 @@
             render();
             return;
           }
-          return cloudLookupPerson({ code: sponsorTyped }).then(function (sponsor) {
-            if (!sponsor || sponsor.status !== "active") {
-              ui.accountBusy = false;
-              ui.accountNote = "Ese código de quien te invita no está en la red.";
-              render();
-              return;
-            }
+          return resolveSponsorPerson(sponsorTyped).then(function () {
             if (!window.AvanzaCloud || !window.AvanzaCloud.saveSolicitud) {
               ui.accountBusy = false;
               ui.accountNote = "No pude enviar la solicitud.";
