@@ -23,6 +23,8 @@ import {
   sendPasswordResetEmail,
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  setPersistence,
+  inMemoryPersistence,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore,
@@ -58,14 +60,19 @@ let recoverVerifier = null;
 let recoverConfirm = null;
 const recoverUrl = "https://us-central1-latribu365.cloudfunctions.net/recoverPassword";
 const adminPassUrl = "https://us-central1-latribu365.cloudfunctions.net/adminSetPassword";
-let passAuth = null;
+let passAuthReady = null;
 
 function sideAuth() {
-  if (passAuth) return passAuth;
-  var existing = getApps().filter(function (item) { return item && item.name === "n21-pass"; })[0];
-  var side = existing || initializeApp(firebaseConfig, "n21-pass");
-  passAuth = getAuth(side);
-  return passAuth;
+  if (passAuthReady) return passAuthReady;
+  passAuthReady = Promise.resolve().then(function () {
+    var existing = getApps().filter(function (item) { return item && item.name === "n21-pass"; })[0];
+    var side = existing || initializeApp(firebaseConfig, "n21-pass");
+    var authSide = getAuth(side);
+    return setPersistence(authSide, inMemoryPersistence).then(function () {
+      return authSide;
+    });
+  });
+  return passAuthReady;
 }
 
 function uniqueTexts(list) {
@@ -94,7 +101,6 @@ function loginEmailsFor(person) {
 function setPasswordWithCurrent(person, next, currents) {
   var emails = loginEmailsFor(person);
   var list = uniqueTexts(currents).filter(function (item) { return item.length >= 6; });
-  var authSide = sideAuth();
   function failNeed() {
     var err = new Error("need-current");
     err.code = "need-current";
@@ -103,16 +109,18 @@ function setPasswordWithCurrent(person, next, currents) {
   function tryOne(emailIndex, passIndex) {
     if (emailIndex >= emails.length) return failNeed();
     if (passIndex >= list.length) return tryOne(emailIndex + 1, 0);
-    return signInWithEmailAndPassword(authSide, emails[emailIndex], list[passIndex]).then(function () {
-      var same = String(next || "") === String(list[passIndex] || "");
-      var job = same ? Promise.resolve() : updatePassword(authSide.currentUser, String(next || ""));
-      return job.then(function () {
-        return signOut(authSide).catch(function () {});
-      }, function (err) {
-        return signOut(authSide).catch(function () {}).then(function () { throw err; });
+    return sideAuth().then(function (authSide) {
+      return signInWithEmailAndPassword(authSide, emails[emailIndex], list[passIndex]).then(function () {
+        var same = String(next || "") === String(list[passIndex] || "");
+        var job = same ? Promise.resolve() : updatePassword(authSide.currentUser, String(next || ""));
+        return job.then(function () {
+          return signOut(authSide).catch(function () {});
+        }, function (err) {
+          return signOut(authSide).catch(function () {}).then(function () { throw err; });
+        });
+      }, function () {
+        return tryOne(emailIndex, passIndex + 1);
       });
-    }, function () {
-      return tryOne(emailIndex, passIndex + 1);
     });
   }
   if (!emails.length || !list.length) return failNeed();
