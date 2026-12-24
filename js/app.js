@@ -1761,8 +1761,8 @@
   }
   function adminPendingCount() {
     var n = 0;
-    (ui.adminSolicitudes || []).forEach(function (row) {
-      if (row && row.status === "pending") n += 1;
+    netPeople().forEach(function (person) {
+      if (person && person.id !== "admin" && person.status === "invited" && !person.authUid) n += 1;
     });
     return n;
   }
@@ -7040,7 +7040,7 @@
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="edu"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Educación</b><small>" + esc(bookNow.title || "Libro, citas, lecturas y audios") + "</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="eventos"><span class="edu-ico ico-audio">' + icon("calendar") + "</span><span><b>Eventos</b><small>Seminarios, juntas y convenciones</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="cuentas"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Cuentas</b><small>Red, rachas, puntos, usuario y contraseña</small></span></button>"
-        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="ingresos"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Ingresos</b><small>Solicitudes para habilitar el acceso</small></span>" + countBadge(adminPendingCount(), "admin-pal-badge") + "</button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="ingresos"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Ingresos</b><small>Habilitar el código Amway para que puedan crear la cuenta</small></span>" + countBadge(adminPendingCount(), "admin-pal-badge") + "</button>"
         + "</div>";
       return '<section class="screen flat edu-admin">' + body + "</section>";
     }
@@ -8415,41 +8415,29 @@
 
   function viewAdminIngresos() {
     ensureNetwork();
-    var pending = (ui.adminSolicitudes || []).filter(function (row) { return row && row.status === "pending"; });
-    var others = (ui.adminSolicitudes || []).filter(function (row) { return row && row.status !== "pending"; });
-    function rowHtml(row) {
-      var sponsor = netPersonByCode(row.sponsorCode);
-      var open = ui.adminSolicitudId === row.amwayCode;
-      var sponsorName = sponsor ? (sponsor.name || sponsor.profileName || row.sponsorCode) : "Todavía no está en la red";
-      var detail = open
-        ? ('<div class="admin-solicitud-detail">'
-          + '<p class="help">Quedará debajo de quien la invitó. Si el código no es el correcto, cámbialo antes de habilitar.</p>'
-          + '<label class="field"><span>Código de quien invita</span><input class="input" id="admin-solicitud-sponsor" value="' + esc(row.sponsorCode || "") + '" autocapitalize="characters"></label>'
-          + '<p class="help">Ahora mismo ese código es: ' + esc(sponsorName) + "</p>"
-          + (ui.adminSolicitudNote ? '<p class="err">' + esc(ui.adminSolicitudNote) + "</p>" : "")
-          + (row.status === "pending"
-            ? '<button type="button" class="btn primary" data-act="admin-solicitud-ok" data-id="' + esc(row.amwayCode) + '">Habilitar acceso</button>'
-              + '<button type="button" class="btn ghost" data-act="admin-solicitud-no" data-id="' + esc(row.amwayCode) + '">Rechazar</button>'
-            : '<p class="help">' + (row.status === "approved" ? "Ya quedó habilitada." : "Esta solicitud quedó rechazada.") + "</p>")
-          + "</div>")
-        : "";
+    var waiting = netPeople().filter(function (person) {
+      return person && person.id !== "admin" && person.status === "invited" && !person.authUid;
+    });
+    var waitingHtml = waiting.map(function (person) {
+      var sponsor = netPerson(person.sponsorId);
       return '<article class="card admin-solicitud">'
-        + '<button type="button" class="admin-solicitud-open" data-act="admin-solicitud-open" data-id="' + esc(row.amwayCode) + '">'
-        + "<b>" + esc(row.name || "Sin nombre") + "</b>"
-        + "<small>Código " + esc(row.amwayCode || "") + (row.phone ? " · " + esc(row.phone) : "") + "</small>"
-        + "<small>Invita: " + esc(row.sponsorCode || "") + " · " + esc(sponsorName) + "</small>"
-        + "</button>"
-        + detail
+        + "<b>" + esc(person.name || "Sin nombre") + "</b>"
+        + "<small>Código " + esc(person.amwayCode || "") + "</small>"
+        + "<small>Debajo de " + esc((sponsor && (sponsor.name || sponsor.profileName)) || "la red") + " · espera crear la cuenta</small>"
         + "</article>";
-    }
-    var pendingHtml = pending.map(rowHtml).join("") || '<p class="help">No hay solicitudes pendientes.</p>';
-    var otherHtml = others.length
-      ? '<h3 class="shop-label">Ya revisadas</h3>' + others.map(rowHtml).join("")
-      : "";
-    return '<p class="help">Cuando alguien pide entrar, llega aquí. Al habilitarla, indica debajo de quién queda en la red.</p>'
-      + '<h3 class="shop-label">Pendientes (' + pending.length + ")</h3>"
-      + pendingHtml
-      + otherHtml;
+    }).join("") || '<p class="help">Nadie está esperando crear la cuenta.</p>';
+    return '<p class="help">Quien invita te avisa por WhatsApp. Aquí habilitas el código Amway y dejas a la persona debajo de quien la invitó. Después ella crea la cuenta solo con su código.</p>'
+      + '<article class="card">'
+      + '<h3>Habilitar acceso</h3>'
+      + '<label class="field"><span>Nombre</span><input class="input" id="admin-ingreso-name" placeholder="Nombre de la empresaria"></label>'
+      + '<label class="field"><span>Código Amway</span><input class="input" id="admin-ingreso-code" placeholder="Código" autocapitalize="characters"></label>'
+      + '<label class="field"><span>Código de quien invita</span><input class="input" id="admin-ingreso-sponsor" placeholder="Código" autocapitalize="characters"></label>'
+      + '<label class="field"><span>Celular</span><input class="input" id="admin-ingreso-phone" inputmode="tel" placeholder="300 000 0000"></label>'
+      + (ui.adminSolicitudNote ? '<p class="err">' + esc(ui.adminSolicitudNote) + "</p>" : "")
+      + '<button type="button" class="btn primary" data-act="admin-ingreso-ok">Habilitar acceso</button>'
+      + "</article>"
+      + '<h3 class="shop-label">Esperan crear la cuenta (' + waiting.length + ")</h3>"
+      + waitingHtml;
   }
 
   function viewLeadNet() {
@@ -8461,7 +8449,7 @@
       ? '<div class="net-tree">' + netPersonCard(root, 0) + "</div>"
       : '<p class="help">Aquí ves solo lo que está debajo de ti.</p>';
     return '<section class="screen plain lead-net">'
-      + '<p class="help">Ves tu red hacia abajo. Para ingresar a alguien nuevo, esa persona pide acceso con su código Amway y el administrador la deja debajo de quien la invitó.</p>'
+      + '<p class="help">Ves tu red hacia abajo. Para ingresar a alguien nuevo, avísale al administrador por WhatsApp. Cuando habilite el código Amway, esa persona ya puede crear la cuenta.</p>'
       + tree
       + "</section>";
   }
@@ -9244,18 +9232,11 @@
       body = '<p class="pin-help">Te enviamos al correo un enlace para crear una nueva contraseña e ingresar.</p>'
         + '<button type="button" class="btn enter" data-act="account-login">Volver</button>';
     } else if (ui.accountStep === "register-code") {
-      title = "Pedir acceso";
-      body = '<p class="pin-help">Escribe tu código de empresario Amway y el de quien te invita. El administrador habilita el acceso y te deja debajo de esa persona.</p>'
-        + '<input class="account-input" id="account-owner" value="' + esc(ui.accountRequestName || ui.accountOwner || "") + '" placeholder="Tu nombre">'
-        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Tu código Amway" autocapitalize="characters">'
-        + '<input class="account-input" id="account-sponsor" value="' + esc(ui.accountSponsor || "") + '" placeholder="Código de quien te invita" autocapitalize="characters">'
-        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="Celular">'
-        + '<button type="button" class="btn enter" data-act="account-code-ok">Enviar solicitud</button>'
+      title = "Crear cuenta";
+      body = '<p class="pin-help">Escribe tu código de empresario Amway. Si el administrador ya lo habilitó, puedes crear la cuenta.</p>'
+        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
+        + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>'
         + '<button type="button" class="btn enter alt" data-act="account-login">Ya tengo cuenta</button>';
-    } else if (ui.accountStep === "register-wait") {
-      title = "Solicitud enviada";
-      body = '<p class="pin-help">Tu solicitud quedó con el administrador. Cuando habilite el acceso, vuelve a Crear cuenta con tu código Amway.</p>'
-        + '<button type="button" class="btn enter" data-act="account-login">Volver</button>';
     } else if (ui.accountStep === "register-profile" || ui.accountStep === "profile-complete") {
       title = ui.accountStep === "profile-complete" ? "Tus datos" : "Crear cuenta";
       var countryPick = COUNTRIES.map(function (c) {
@@ -11571,57 +11552,38 @@
       render();
       return;
     }
-    if (act === "admin-solicitud-open") {
-      if (!isAdmin()) return;
-      ui.adminSolicitudId = ui.adminSolicitudId === t.dataset.id ? "" : (t.dataset.id || "");
-      ui.adminSolicitudNote = "";
-      render();
-      return;
-    }
-    if (act === "admin-solicitud-no") {
-      if (!isAdmin()) return;
-      var rejectCode = normalizeAmwayCode(t.dataset.id || ui.adminSolicitudId);
-      var rejectRow = (ui.adminSolicitudes || []).filter(function (row) { return row && row.amwayCode === rejectCode; })[0];
-      if (!rejectRow || !window.AvanzaCloud || !window.AvanzaCloud.saveSolicitud) return;
-      rejectRow.status = "rejected";
-      window.AvanzaCloud.saveSolicitud(rejectRow).then(function () {
-        ui.adminSolicitudNote = "";
-        toast("Solicitud rechazada.");
-        render();
-      }).catch(function () {
-        ui.adminSolicitudNote = "No pude rechazar la solicitud.";
-        render();
-      });
-      return;
-    }
-    if (act === "admin-solicitud-ok") {
+    if (act === "admin-ingreso-ok") {
       if (!isAdmin()) return;
       ensureNetwork();
-      var approveCode = normalizeAmwayCode(t.dataset.id || ui.adminSolicitudId);
-      var approveRow = (ui.adminSolicitudes || []).filter(function (row) { return row && row.amwayCode === approveCode; })[0];
-      if (!approveRow) return;
-      var sponsorTyped = normalizeAmwayCode(((document.getElementById("admin-solicitud-sponsor") || {}).value || approveRow.sponsorCode || ""));
-      if (!sponsorTyped) {
-        ui.adminSolicitudNote = "Escribe el código de quien invita.";
-        render();
-        return;
-      }
-      resolveSponsorPerson(sponsorTyped).then(function (sponsor) {
+      var ingresoName = ((document.getElementById("admin-ingreso-name") || {}).value || "").trim();
+      var ingresoCode = normalizeAmwayCode((document.getElementById("admin-ingreso-code") || {}).value || "");
+      var ingresoSponsor = normalizeAmwayCode((document.getElementById("admin-ingreso-sponsor") || {}).value || "");
+      var ingresoPhone = ((document.getElementById("admin-ingreso-phone") || {}).value || "").trim();
+      if (!ingresoName) { ui.adminSolicitudNote = "Escribe el nombre."; render(); return; }
+      if (!ingresoCode) { ui.adminSolicitudNote = "Escribe el código Amway."; render(); return; }
+      if (!ingresoSponsor) { ui.adminSolicitudNote = "Escribe el código de quien invita."; render(); return; }
+      if (ingresoSponsor === ingresoCode) { ui.adminSolicitudNote = "El código de quien invita debe ser distinto."; render(); return; }
+      resolveSponsorPerson(ingresoSponsor).then(function (sponsor) {
         if (!sponsor || sponsor.status !== "active") {
           ui.adminSolicitudNote = "Ese código de quien invita no está activo en la red.";
           render();
           return;
         }
-        return cloudLookupPerson({ code: approveCode }).then(function (existing) {
+        return cloudLookupPerson({ code: ingresoCode }).then(function (existing) {
+          if (existing && existing.authUid) {
+            ui.adminSolicitudNote = "Ese código ya tiene una cuenta.";
+            render();
+            return;
+          }
           var person = existing;
           if (!person) {
             person = {
               id: L.uid("n"),
-              name: approveRow.name || "",
-              phone: approveRow.phone || "",
-              amwayCode: approveCode,
+              name: ingresoName,
+              phone: ingresoPhone,
+              amwayCode: ingresoCode,
               sponsorId: sponsor.id,
-              invite: approveCode,
+              invite: ingresoCode,
               status: "invited",
               root: false,
               diamond: false,
@@ -11632,23 +11594,18 @@
             db.network.people.push(person);
           } else {
             person.sponsorId = sponsor.id;
-            person.amwayCode = approveCode;
-            person.invite = approveCode;
-            if (approveRow.name) person.name = person.name || approveRow.name;
-            if (approveRow.phone) person.phone = person.phone || approveRow.phone;
-            if (!person.authUid) person.status = "invited";
+            person.amwayCode = ingresoCode;
+            person.invite = ingresoCode;
+            person.name = ingresoName || person.name;
+            if (ingresoPhone) person.phone = ingresoPhone;
+            person.status = "invited";
           }
-          approveRow.sponsorCode = sponsorTyped;
-          approveRow.sponsorId = sponsor.id;
-          approveRow.personId = person.id;
-          approveRow.status = "approved";
+          markPersonDirty(person);
           var savePersonJob = window.AvanzaCloud.savePerson ? window.AvanzaCloud.savePerson(person) : Promise.resolve();
           return savePersonJob.then(function () {
-            return window.AvanzaCloud.saveSolicitud(approveRow);
-          }).then(function () {
             persist();
             ui.adminSolicitudNote = "";
-            toast("Acceso habilitado. Quedó debajo de " + (sponsor.name || sponsorTyped) + ".");
+            toast("Acceso habilitado. Ya puede crear la cuenta con su código Amway.");
             render();
           });
         });
@@ -12386,88 +12343,27 @@
     if (act === "account-code-ok") {
       ensureNetwork();
       var typed = normalizeAmwayCode(((document.getElementById("account-code") || {}).value || ""));
-      var sponsorTyped = normalizeAmwayCode(((document.getElementById("account-sponsor") || {}).value || ui.accountSponsor || ""));
-      var requestName = ((document.getElementById("account-owner") || {}).value || ui.accountRequestName || "").trim();
-      var requestPhone = ((document.getElementById("account-phone") || {}).value || ui.accountPhone || "").trim();
       ui.accountCode = typed;
-      ui.accountSponsor = sponsorTyped;
-      ui.accountRequestName = requestName;
-      ui.accountPhone = requestPhone;
       if (!typed) { ui.accountNote = "Escribe el código de empresario Amway."; render(); return; }
       ui.accountBusy = true;
       ui.accountNote = "";
       render();
       cloudLookupPerson({ code: typed }).then(function (foundCode) {
+        ui.accountBusy = false;
         if (foundCode && foundCode.authUid) {
-          ui.accountBusy = false;
           ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular.";
           render();
           return;
         }
         if (foundCode && !foundCode.authUid) {
           writePendingAmway(typed);
-          ui.accountBusy = false;
           ui.accountStep = "register-profile";
           ui.accountNote = "";
           render();
           return;
         }
-        var solicitudJob = window.AvanzaCloud && window.AvanzaCloud.loadSolicitud
-          ? window.AvanzaCloud.loadSolicitud(typed)
-          : Promise.resolve(null);
-        return solicitudJob.then(function (solicitud) {
-          if (solicitud && solicitud.status === "pending") {
-            ui.accountBusy = false;
-            ui.accountStep = "register-wait";
-            ui.accountNote = "";
-            render();
-            return;
-          }
-          if (solicitud && solicitud.status === "approved") {
-            ui.accountBusy = false;
-            ui.accountNote = "El acceso ya fue habilitado. Inténtalo de nuevo en un momento.";
-            render();
-            return;
-          }
-          if (!requestName) {
-            ui.accountBusy = false;
-            ui.accountNote = "Escribe tu nombre.";
-            render();
-            return;
-          }
-          if (!sponsorTyped) {
-            ui.accountBusy = false;
-            ui.accountNote = "Escribe el código de quien te invita.";
-            render();
-            return;
-          }
-          if (sponsorTyped === typed) {
-            ui.accountBusy = false;
-            ui.accountNote = "El código de quien te invita debe ser distinto al tuyo.";
-            render();
-            return;
-          }
-          return resolveSponsorPerson(sponsorTyped).then(function () {
-            if (!window.AvanzaCloud || !window.AvanzaCloud.saveSolicitud) {
-              ui.accountBusy = false;
-              ui.accountNote = "No pude enviar la solicitud.";
-              render();
-              return;
-            }
-            return window.AvanzaCloud.saveSolicitud({
-              amwayCode: typed,
-              sponsorCode: sponsorTyped,
-              name: requestName,
-              phone: requestPhone,
-              status: "pending",
-            }).then(function () {
-              ui.accountBusy = false;
-              ui.accountStep = "register-wait";
-              ui.accountNote = "";
-              render();
-            });
-          });
-        });
+        ui.accountNote = "El administrador todavía no habilitó ese código de empresario.";
+        render();
       }).catch(function () {
         ui.accountBusy = false;
         ui.accountNote = "No pude revisar ese código. Inténtalo de nuevo.";
