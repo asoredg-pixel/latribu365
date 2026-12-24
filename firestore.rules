@@ -27,10 +27,15 @@ service cloud.firestore {
       allow read, write: if isAdminAuth();
     }
 
+    function ownsBook() {
+      return resource.data.authUid == request.auth.uid
+        || (resource.data.authUids is list && request.auth.uid in resource.data.authUids);
+    }
+
     match /empresarios/{personId} {
       allow get: if signedIn() && (
         !exists(/databases/$(database)/documents/empresarios/$(personId))
-        || resource.data.authUid == request.auth.uid
+        || ownsBook()
       );
       allow list: if false;
       allow create: if signedIn()
@@ -38,10 +43,13 @@ service cloud.firestore {
         && request.resource.data.personId == personId
         && request.resource.data.state is map;
       allow update: if signedIn()
-        && resource.data.authUid == request.auth.uid
-        && request.resource.data.authUid == request.auth.uid
+        && ownsBook()
         && request.resource.data.personId == personId
-        && request.resource.data.state is map;
+        && request.resource.data.state is map
+        && (
+          request.resource.data.authUid == resource.data.authUid
+          || request.resource.data.authUid == request.auth.uid
+        );
       allow delete: if false;
     }
   }

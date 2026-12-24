@@ -143,7 +143,9 @@ exports.adminSetPassword = onRequest({
     }
     const user = await findAccountUser(body);
     const email = String(user.email || "");
-    if (email && email.indexOf("@phone.latribu365.app") < 0) {
+    const providers = (user.providerData || []).map(function (row) { return row && row.providerId; });
+    const hasPassword = providers.indexOf("password") >= 0;
+    if (!hasPassword && email && email.indexOf("@phone.latribu365.app") < 0) {
       res.status(400).json({ error: "gmail" });
       return;
     }

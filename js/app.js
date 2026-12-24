@@ -1538,6 +1538,23 @@
     });
     return remoteState;
   }
+  function mergeIdList() {
+    var out = [];
+    for (var i = 0; i < arguments.length; i++) {
+      var item = arguments[i];
+      if (Array.isArray(item)) {
+        item.forEach(function (id) {
+          var value = String(id || "").trim();
+          if (value && out.indexOf(value) < 0) out.push(value);
+        });
+      } else {
+        var one = String(item || "").trim();
+        if (one && out.indexOf(one) < 0) out.push(one);
+      }
+    }
+    return out;
+  }
+
   function keepLocalNetwork(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
     var localNet = localState.network;
@@ -1565,6 +1582,9 @@
       if (src.authUid) dest.authUid = src.authUid;
       if (src.authEmail) dest.authEmail = src.authEmail;
       if (src.authPhone) dest.authPhone = src.authPhone;
+      if (src.authLoginEmail) dest.authLoginEmail = src.authLoginEmail;
+      dest.authUids = mergeIdList(dest.authUids, src.authUids, src.authUid, dest.authUid);
+      dest.authEmails = mergeIdList(dest.authEmails, src.authEmails, src.authEmail, dest.authEmail);
       if (src.gender) dest.gender = src.gender;
       if (src.photo) dest.photo = src.photo;
       if (src.profileName) dest.profileName = src.profileName;
@@ -1888,7 +1908,8 @@
             return Promise.reject(new Error("book-load"));
           }
           var uid = cloudUser && cloudUser.uid;
-          return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db)).then(function () {
+          var bookPerson = netPerson(viewerPersonId());
+          return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids).then(function () {
             return window.AvanzaCloud.saveNetwork(db.network || {});
           });
         }
@@ -6979,9 +7000,14 @@
       + '<label class="settings-photo">' + face + '<input type="file" accept="image/*" data-profile-photo="pick" hidden></label>'
       + '<label class="field"><span>Nombre</span><input class="input" id="ownerName" value="' + esc(st.owner || "") + '"></label>'
       + '<label class="field"><span>Nombre del negocio</span><input class="input" id="businessName" value="' + esc(st.businessName || "") + '"></label>'
-      + '<label class="field"><span>Contraseña</span><input class="input" id="ownerPass" type="password" autocomplete="new-password"></label>'
+      + '<label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc((currentNetPerson() && (currentNetPerson().authPhone || currentNetPerson().phone)) || st.ownerPhone || "") + '" placeholder="300 000 0000"></label>'
+      + '<label class="field"><span>Contraseña del celular</span><input class="input" id="ownerPass" type="password" autocomplete="new-password"></label>'
+      + (currentNetPerson() && currentNetPerson().authEmail
+        ? '<div class="field"><span>Gmail</span><div class="settings-country"><b>' + esc(currentNetPerson().authEmail) + "</b></div></div>"
+        : "")
       + '<div class="field"><span>País</span><div class="settings-country">' + flagMark(country.id) + "<b>" + esc(country.name) + "</b></div></div>"
       + '<button class="btn primary" data-act="save-settings">Guardar</button>'
+      + '<button class="btn ghost" data-act="settings-gmail">Añadir otra cuenta de Gmail</button>'
       + '<button class="btn danger" data-act="close-session">Cerrar sesión</button>'
       + "</section>";
   }
@@ -7804,6 +7830,12 @@
       p.authUid = p.authUid || "";
       p.authEmail = p.authEmail || "";
       p.authPhone = p.authPhone || "";
+      p.authLoginEmail = p.authLoginEmail || "";
+      p.authUids = mergeIdList(p.authUids, p.authUid);
+      p.authEmails = mergeIdList(p.authEmails, p.authEmail);
+      if (!p.authLoginEmail && p.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+        p.authLoginEmail = window.AvanzaCloud.phoneEmail(p.authPhone);
+      }
       p.gender = p.gender || "";
       p.photo = p.photo || "";
       p.status = p.id === "admin" || p.status !== "invited" ? "active" : "invited";
@@ -8026,12 +8058,42 @@
       + "</section>";
   }
 
+  function phonePassDefault(phone) {
+    var digits = String(phoneE164(phone) || phone || "").replace(/\D+/g, "");
+    if (digits.indexOf("57") === 0 && digits.length >= 12) return digits.slice(-10);
+    return digits;
+  }
+
+  function isGmailAddress(email) {
+    var value = String(email || "").trim().toLowerCase();
+    return value.indexOf("@gmail.com") > 0 || value.indexOf("@googlemail.com") > 0;
+  }
+
+  function rememberAuth(person, user) {
+    if (!person || !user) return;
+    person.authUids = mergeIdList(person.authUids, person.authUid, user.uid);
+    if (!person.authUid) person.authUid = user.uid;
+    if (user.email && String(user.email).indexOf("@phone.latribu365.app") < 0) {
+      person.authEmail = person.authEmail || user.email;
+      person.authEmails = mergeIdList(person.authEmails, person.authEmail, user.email);
+    }
+    if (user.email && String(user.email).indexOf("@phone.latribu365.app") >= 0) {
+      person.authLoginEmail = user.email;
+    }
+  }
+
+  function personHasUid(person, uid) {
+    if (!person || !uid) return false;
+    if (person.authUid === uid) return true;
+    return Array.isArray(person.authUids) && person.authUids.indexOf(uid) >= 0;
+  }
+
   function accountUsuario(person) {
     if (!person) return "";
     if (person.id === "admin") return person.authPhone || ADMIN_PHONE;
-    if (person.authEmail && String(person.authEmail).indexOf("@phone.latribu365.app") < 0) return person.authEmail;
     if (person.authPhone) return person.authPhone;
     if (person.phone) return phoneE164(person.phone) || person.phone;
+    if (person.authEmail && String(person.authEmail).indexOf("@phone.latribu365.app") < 0) return person.authEmail;
     return "";
   }
 
@@ -8043,8 +8105,7 @@
   function accountHasPhoneLogin(person) {
     if (!person) return false;
     if (person.id === "admin") return true;
-    if (accountIsGmail(person)) return false;
-    return !!(person.authUid && (person.authPhone || person.phone));
+    return !!(person.authUid && (person.authPhone || person.phone || person.authLoginEmail));
   }
 
   function savedAccountPass(personId) {
@@ -8081,14 +8142,14 @@
       var gmail = accountIsGmail(person);
       var phoneLogin = accountHasPhoneLogin(person);
       detail = '<div class="admin-cuenta">'
-        + '<label class="field"><span>Usuario</span><input class="input" value="' + esc(usuario || "Sin cuenta") + '" readonly></label>'
-        + (gmail
-          ? '<p class="help">Esta cuenta entra con Gmail.</p>'
-          : ('<label class="field"><span>Contraseña</span><input class="input admin-cuenta-pass" value="' + esc(passNow || "") + '" placeholder="' + (passNow ? "" : "Aún no hay una clave guardada aquí") + '" readonly></label>'
-            + (phoneLogin
-              ? '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres"></label>'
-                + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>'
-              : '<p class="help">Todavía no creó la cuenta.</p>')))
+        + '<label class="field"><span>Usuario</span><input class="input" id="admin-cuenta-user" value="' + esc(usuario || "") + '" placeholder="Celular"></label>'
+        + '<button type="button" class="btn primary" data-act="admin-cuenta-user" data-id="' + esc(person.id) + '">Guardar usuario</button>'
+        + (gmail ? '<p class="help">Gmail: ' + esc(person.authEmail) + "</p>" : "")
+        + (phoneLogin
+          ? ('<label class="field"><span>Contraseña</span><input class="input admin-cuenta-pass" value="' + esc(passNow || "") + '" placeholder="' + (passNow ? "" : "Aún no hay una clave guardada aquí") + '" readonly></label>'
+            + '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres"></label>'
+            + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>')
+          : (gmail ? '<p class="help">Esta cuenta entra con Gmail.</p>' : '<p class="help">Todavía no creó la cuenta.</p>'))
         + (ui.adminCuentaNote ? '<p class="help">' + esc(ui.adminCuentaNote) + "</p>" : "")
         + "</div>";
     }
@@ -8827,13 +8888,17 @@
 
   function netPersonByUid(uid) {
     if (!uid) return null;
-    return netPeople().filter(function (p) { return p && p.authUid === uid; })[0] || null;
+    return netPeople().filter(function (p) { return personHasUid(p, uid); })[0] || null;
   }
 
   function netPersonByEmail(email) {
     var want = String(email || "").trim().toLowerCase();
     if (!want) return null;
-    return netPeople().filter(function (p) { return p && String(p.authEmail || "").trim().toLowerCase() === want; })[0] || null;
+    return netPeople().filter(function (p) {
+      if (!p) return false;
+      if (String(p.authEmail || "").trim().toLowerCase() === want) return true;
+      return Array.isArray(p.authEmails) && p.authEmails.some(function (item) { return String(item || "").trim().toLowerCase() === want; });
+    })[0] || null;
   }
 
   function recoveryChannel(phone) {
@@ -8847,7 +8912,10 @@
   function netPersonByPhone(phone) {
     var want = phoneE164(phone) || String(phone || "");
     if (!want) return null;
-    return netPeople().filter(function (p) { return p && (p.authPhone === want || phoneE164(p.authPhone) === want); })[0] || null;
+    return netPeople().filter(function (p) {
+      if (!p) return false;
+      return p.authPhone === want || phoneE164(p.authPhone) === want || p.phone === want || phoneE164(p.phone) === want;
+    })[0] || null;
   }
 
   function accountErrorText(err) {
@@ -8948,6 +9016,16 @@
         + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
         + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="new-password">'
         + '<button type="button" class="btn enter" data-act="account-phone-register">Crear cuenta</button>';
+    } else if (ui.accountStep === "register-gmail-phone" || ui.accountStep === "link-phone") {
+      title = "Celular";
+      body = '<p class="pin-help">Escribe tu celular. Después podrás entrar con ese número y la contraseña será el mismo celular.</p>'
+        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<button type="button" class="btn enter" data-act="account-link-phone">Guardar celular</button>';
+    } else if (ui.accountStep === "link-gmail") {
+      title = "Gmail";
+      body = '<p class="pin-help">Si tienes Gmail, únelo para entrar también con esa cuenta. Si no tienes, puedes seguir.</p>'
+        + '<button type="button" class="btn enter" data-act="account-link-gmail">Unir Gmail</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-skip-gmail">Ahora no</button>';
     } else {
       body = '<p class="pin-help">Entra con Gmail o con tu celular. El código de empresario solo se pide al crear la cuenta.</p>'
         + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
@@ -8964,9 +9042,14 @@
   }
 
   function finishAccountEnter(person, user) {
-    person.authUid = user.uid;
-    if (user.email && String(user.email).indexOf("@phone.latribu365.app") < 0) person.authEmail = user.email;
-    if (ui.accountPhone) person.authPhone = phoneE164(ui.accountPhone) || person.authPhone || "";
+    rememberAuth(person, user);
+    if (ui.accountPhone) {
+      person.authPhone = phoneE164(ui.accountPhone) || person.authPhone || "";
+      person.phone = person.authPhone;
+      if (!person.authLoginEmail && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+        person.authLoginEmail = window.AvanzaCloud.phoneEmail(person.authPhone);
+      }
+    }
     person.status = "active";
     if (ui.accountOwner) {
       person.profileName = ui.accountOwner;
@@ -9037,6 +9120,10 @@
       return Promise.resolve();
     }
     ensureNetwork();
+    var gmailUser = !!(user.email && String(user.email).indexOf("@phone.latribu365.app") < 0);
+    if (gmailUser && !isGmailAddress(user.email)) {
+      return rejectAccount("La cuenta de correo debe ser de Gmail.");
+    }
     var registering = !!normalizeAmwayCode(ui.accountCode || readPendingAmway());
     if (registering) return registerWithAccount(user);
     if (isAdminPhone(ui.accountPhone) || (user.email && String(user.email).indexOf("573212007484@phone.") === 0)) {
@@ -9047,9 +9134,11 @@
     if (!person || !person.authUid) {
       return rejectAccount("Esta cuenta todavía no está creada. Usa Crear cuenta con tu código de empresario.");
     }
-    if (person.authUid !== user.uid) {
+    var emailOk = !!(user.email && netPersonByEmail(user.email) && netPersonByEmail(user.email).id === person.id);
+    if (!personHasUid(person, user.uid) && !emailOk) {
       return rejectAccount("Esa cuenta no coincide con el registro.");
     }
+    rememberAuth(person, user);
     var profile = profileFromPerson(person);
     if (!profileReady(profile)) {
       ui.accountBusy = false;
@@ -9061,6 +9150,26 @@
       ui.accountGender = profile && profile.gender || "";
       ui.accountNote = "";
       cloudUser = user;
+      render();
+      return Promise.resolve();
+    }
+    if (gmailUser && !person.authPhone) {
+      ui.accountBusy = false;
+      ui.accountOpen = true;
+      ui.accountStep = "link-phone";
+      ui.accountNote = "";
+      cloudUser = user;
+      writeNetId(person.id);
+      render();
+      return Promise.resolve();
+    }
+    if (!gmailUser && !person.authEmail) {
+      ui.accountBusy = false;
+      ui.accountOpen = true;
+      ui.accountStep = "link-gmail";
+      ui.accountNote = "";
+      cloudUser = user;
+      writeNetId(person.id);
       render();
       return Promise.resolve();
     }
@@ -9086,6 +9195,26 @@
     person.businessName = ui.accountBusiness;
     person.country = ui.accountCountry;
     person.gender = ui.accountGender;
+    rememberAuth(person, user);
+    var gmailUser = !!(user.email && String(user.email).indexOf("@phone.latribu365.app") < 0);
+    if (gmailUser && !phoneE164(ui.accountPhone) && !person.authPhone) {
+      ui.accountBusy = false;
+      ui.accountOpen = true;
+      ui.accountStep = "register-gmail-phone";
+      ui.accountNote = "";
+      cloudUser = user;
+      render();
+      return Promise.resolve();
+    }
+    if (!gmailUser && !person.authEmail) {
+      ui.accountBusy = false;
+      ui.accountOpen = true;
+      ui.accountStep = "link-gmail";
+      ui.accountNote = "";
+      cloudUser = user;
+      render();
+      return Promise.resolve();
+    }
     return finishAccountEnter(person, user);
   }
 
@@ -10396,16 +10525,44 @@
       render();
       return;
     }
+    if (act === "admin-cuenta-user") {
+      if (!isAdmin()) return;
+      var userPerson = netPerson(t.dataset.id || ui.adminAccountId);
+      var nextUser = ((document.getElementById("admin-cuenta-user") || {}).value || "").trim();
+      if (!userPerson) return;
+      var nextPhone = phoneE164(nextUser);
+      if (!nextPhone) {
+        ui.adminCuentaNote = "El usuario debe ser un celular de 10 dígitos.";
+        render();
+        return;
+      }
+      var taken = netPersonByPhone(nextPhone);
+      if (taken && taken.id !== userPerson.id) {
+        ui.adminCuentaNote = "Ese celular ya es de otra cuenta.";
+        render();
+        return;
+      }
+      if (!userPerson.authLoginEmail && userPerson.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+        userPerson.authLoginEmail = window.AvanzaCloud.phoneEmail(userPerson.authPhone);
+      }
+      userPerson.authPhone = nextPhone;
+      userPerson.phone = nextPhone;
+      persist();
+      ui.adminCuentas = ui.adminCuentas || {};
+      var prevCuenta = ui.adminCuentas[userPerson.id] || {};
+      ui.adminCuentas[userPerson.id] = { usuario: nextPhone, password: prevCuenta.password || "" };
+      if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
+        window.AvanzaCloud.saveAdminCuenta(userPerson.id, ui.adminCuentas[userPerson.id]).catch(function () {});
+      }
+      ui.adminCuentaNote = "Usuario actualizado.";
+      render();
+      return;
+    }
     if (act === "admin-cuenta-save") {
       if (!isAdmin()) return;
       var cuenta = netPerson(t.dataset.id || ui.adminAccountId);
       var nextCuentaPass = String(((document.getElementById("admin-cuenta-pass") || {}).value || ""));
       if (!cuenta) return;
-      if (accountIsGmail(cuenta)) {
-        ui.adminCuentaNote = "Esta cuenta entra con Gmail.";
-        render();
-        return;
-      }
       if (!accountHasPhoneLogin(cuenta)) {
         ui.adminCuentaNote = "Todavía no creó la cuenta.";
         render();
@@ -11756,7 +11913,7 @@
         meProfile.businessName = ui.accountBusiness;
         meProfile.country = ui.accountCountry;
         meProfile.gender = ui.accountGender;
-        finishAccountEnter(meProfile, cloudUser);
+        enterWithAccount(cloudUser);
         return;
       }
       ui.accountStep = "register-choose";
@@ -11776,6 +11933,81 @@
       ui.accountStep = "register-profile";
       ui.accountNote = "";
       render();
+      return;
+    }
+    if (act === "account-link-phone") {
+      var linkRaw = ((document.getElementById("account-phone") || {}).value || "").trim();
+      var linkPhone = phoneE164(linkRaw);
+      if (!linkPhone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
+      if (isAdminPhone(linkPhone)) { ui.accountNote = "Ese celular entra como administrador."; render(); return; }
+      ensureNetwork();
+      var takenPhone = netPersonByPhone(linkPhone);
+      var linkPerson = netPerson(readNetId()) || netPersonByUid(cloudUser && cloudUser.uid) || netPersonByEmail(cloudUser && cloudUser.email) || netPersonByCode(ui.accountCode || readPendingAmway());
+      if (takenPhone && linkPerson && takenPhone.id !== linkPerson.id) {
+        ui.accountNote = "Ese celular ya tiene una cuenta.";
+        render();
+        return;
+      }
+      if (!linkPerson || !cloudUser) { ui.accountNote = "No pude guardar el celular."; render(); return; }
+      var defaultPass = phonePassDefault(linkPhone);
+      if (defaultPass.length < 6) { ui.accountNote = "Revisa el número de celular."; render(); return; }
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      ui.accountPhone = linkRaw;
+      var linkJob = window.AvanzaCloud && window.AvanzaCloud.linkPhonePassword
+        ? window.AvanzaCloud.linkPhonePassword(linkPhone, defaultPass)
+        : Promise.reject(new Error("cloud"));
+      linkJob.then(function (user) {
+        linkPerson.authPhone = linkPhone;
+        linkPerson.phone = linkPhone;
+        linkPerson.authLoginEmail = window.AvanzaCloud.phoneEmail(linkPhone);
+        rememberAuth(linkPerson, user || cloudUser);
+        if (window.AvanzaCloud.saveAdminCuenta) {
+          window.AvanzaCloud.saveAdminCuenta(linkPerson.id, { usuario: linkPhone, password: defaultPass }).catch(function () {});
+        }
+        return finishAccountEnter(linkPerson, user || cloudUser);
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountNote = err && err.code === "auth/credential-already-in-use"
+          ? "Ese celular ya tiene una cuenta."
+          : (err && err.code === "auth/provider-already-linked"
+            ? "Esta cuenta ya tiene celular."
+            : accountErrorText(err));
+        render();
+      });
+      return;
+    }
+    if (act === "account-link-gmail") {
+      if (!window.AvanzaCloud || !window.AvanzaCloud.linkGoogle) return;
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      window.AvanzaCloud.linkGoogle().then(function (user) {
+        if (!user || !isGmailAddress(user.email)) {
+          ui.accountBusy = false;
+          ui.accountNote = "La cuenta debe ser de Gmail.";
+          render();
+          return;
+        }
+        var gPerson = netPerson(readNetId()) || netPersonByUid(user.uid) || netPersonByPhone(ui.accountPhone) || netPersonByCode(ui.accountCode || readPendingAmway());
+        if (!gPerson) {
+          ui.accountBusy = false;
+          ui.accountNote = "No pude unir el Gmail.";
+          render();
+          return;
+        }
+        rememberAuth(gPerson, user);
+        return finishAccountEnter(gPerson, user);
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountNote = accountErrorText(err);
+        render();
+      });
+      return;
+    }
+    if (act === "account-skip-gmail") {
+      var skipPerson = netPerson(readNetId()) || netPersonByUid(cloudUser && cloudUser.uid) || netPersonByPhone(ui.accountPhone) || netPersonByCode(ui.accountCode || readPendingAmway());
+      if (!skipPerson || !cloudUser) { ui.accountNote = "No pude continuar."; render(); return; }
+      finishAccountEnter(skipPerson, cloudUser);
       return;
     }
     if (act === "account-google") {
@@ -11812,10 +12044,14 @@
       }
       ui.accountBusy = true;
       ui.accountNote = "";
+      var phonePerson = act === "account-phone-login" ? netPersonByPhone(phone) : null;
+      var loginEmail = phonePerson && phonePerson.authLoginEmail ? phonePerson.authLoginEmail : "";
       var phoneJob = act === "account-phone-login" && isAdminPhone(phone)
         ? signInAdminPhone(pass)
         : (window.AvanzaCloud && window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"]
-          ? window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"](phone, pass)
+          ? (act === "account-phone-register"
+            ? window.AvanzaCloud.registerPhone(phone, pass)
+            : window.AvanzaCloud.signInPhone(phone, pass, loginEmail))
           : Promise.reject(new Error("cloud")));
       phoneJob.then(function (user) {
         pass = "";
@@ -12167,27 +12403,75 @@
       var st = db.settings;
       var nameEl = document.getElementById("ownerName");
       var bizEl = document.getElementById("businessName");
+      var phoneEl = document.getElementById("ownerPhone");
       st.owner = nameEl ? nameEl.value.trim() || st.owner : st.owner;
       st.businessName = bizEl ? bizEl.value.trim() || st.businessName : st.businessName;
       st.activePerson = st.owner;
       st.people = [st.owner];
+      var meSet = currentNetPerson();
+      var nextPhone = phoneEl ? phoneE164(phoneEl.value) : "";
+      if (phoneEl && phoneEl.value.trim() && !nextPhone) { toast("Escribe un celular de 10 dígitos."); return; }
+      if (nextPhone && meSet) {
+        var otherPhone = netPersonByPhone(nextPhone);
+        if (otherPhone && otherPhone.id !== meSet.id) { toast("Ese celular ya es de otra cuenta."); return; }
+        if (!meSet.authLoginEmail && meSet.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+          meSet.authLoginEmail = window.AvanzaCloud.phoneEmail(meSet.authPhone);
+        }
+        meSet.authPhone = nextPhone;
+        meSet.phone = nextPhone;
+        st.ownerPhone = nextPhone;
+      }
       persist();
       var passEl = document.getElementById("ownerPass");
       var nextPass = passEl ? String(passEl.value || "") : "";
-      if (nextPass) {
-        if (nextPass.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
-        if (!phoneAccountUser() || !window.AvanzaCloud || !window.AvanzaCloud.updatePassword) {
-          toast("La contraseña se cambia cuando entras con celular.");
-          return;
-        }
-        window.AvanzaCloud.updatePassword(nextPass).then(function () {
-          toast("Guardado.");
-        }).catch(function () {
-          toast("Cierra sesión, entra de nuevo y vuelve a cambiar la contraseña.");
+      var phoneJob = Promise.resolve();
+      if (nextPhone && meSet && phoneAccountUser() && window.AvanzaCloud && window.AvanzaCloud.updatePhoneEmail) {
+        phoneJob = window.AvanzaCloud.updatePhoneEmail(nextPhone).then(function () {
+          meSet.authLoginEmail = window.AvanzaCloud.phoneEmail(nextPhone);
+        }).catch(function () {});
+      } else if (nextPhone && meSet && !phoneAccountUser() && window.AvanzaCloud && window.AvanzaCloud.linkPhonePassword && !meSet.authLoginEmail) {
+        var startPass = nextPass || phonePassDefault(nextPhone);
+        phoneJob = window.AvanzaCloud.linkPhonePassword(nextPhone, startPass).then(function () {
+          meSet.authLoginEmail = window.AvanzaCloud.phoneEmail(nextPhone);
         });
-        return;
       }
-      toast("Guardado.");
+      phoneJob.then(function () {
+        persist();
+        if (nextPass) {
+          if (nextPass.length < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
+          if (!window.AvanzaCloud || !window.AvanzaCloud.updatePassword) {
+            toast("La contraseña se cambia cuando hay ingreso con celular.");
+            return;
+          }
+          return window.AvanzaCloud.updatePassword(nextPass).then(function () {
+            toast("Guardado.");
+          }).catch(function () {
+            toast("Cierra sesión, entra de nuevo y vuelve a cambiar la contraseña.");
+          });
+        }
+        toast("Guardado.");
+      }).catch(function () {
+        toast("No pude guardar el celular.");
+      });
+      return;
+    }
+    if (act === "settings-gmail") {
+      var meG = currentNetPerson();
+      if (!meG || !window.AvanzaCloud) return;
+      var addJob = window.AvanzaCloud.linkGoogle
+        ? window.AvanzaCloud.linkGoogle().catch(function () { return window.AvanzaCloud.signInGoogle(); })
+        : window.AvanzaCloud.signInGoogle();
+      addJob.then(function (user) {
+        if (!user || !isGmailAddress(user.email)) { toast("La cuenta debe ser de Gmail."); return; }
+        var owned = netPersonByEmail(user.email) || netPersonByUid(user.uid);
+        if (owned && owned.id !== meG.id) { toast("Ese Gmail ya está en otra cuenta."); return; }
+        rememberAuth(meG, user);
+        persist();
+        toast("Gmail añadido. Puedes entrar con esa cuenta y ver los mismos datos.");
+        render();
+      }).catch(function () {
+        toast("No pude añadir ese Gmail.");
+      });
       return;
     }
     if (act === "close-day") {

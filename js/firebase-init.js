@@ -17,6 +17,9 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   updatePassword,
+  updateEmail,
+  EmailAuthProvider,
+  linkWithCredential,
   sendPasswordResetEmail,
   RecaptchaVerifier,
   signInWithPhoneNumber,
@@ -124,14 +127,37 @@ const cloud = {
       return createUserWithEmailAndPassword(auth, phoneEmail(phone), String(password || ""));
     }).then(function (cred) { return cred.user; });
   },
-  signInPhone: function (phone, password) {
+  signInPhone: function (phone, password, loginEmail) {
     return leaveAnonymous().then(function () {
-      return signInWithEmailAndPassword(auth, phoneEmail(phone), String(password || ""));
+      return signInWithEmailAndPassword(auth, String(loginEmail || phoneEmail(phone)), String(password || ""));
     }).then(function (cred) { return cred.user; });
   },
   updatePassword: function (next) {
     if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
     return updatePassword(auth.currentUser, String(next || ""));
+  },
+  updatePhoneEmail: function (phone) {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    return updateEmail(auth.currentUser, phoneEmail(phone));
+  },
+  linkPhonePassword: function (phone, password) {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    var cred = EmailAuthProvider.credential(phoneEmail(phone), String(password || ""));
+    return linkWithCredential(auth.currentUser, cred).then(function (linked) {
+      return linked && linked.user ? linked.user : auth.currentUser;
+    });
+  },
+  linkGoogle: function () {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    return linkWithPopup(auth.currentUser, googleProvider).catch(function (err) {
+      if (googleErrorNeedsRedirect(err)) return linkWithRedirect(auth.currentUser, googleProvider);
+      throw err;
+    }).then(function (cred) {
+      return cred && cred.user ? cred.user : auth.currentUser;
+    });
+  },
+  phoneEmail: function (phone) {
+    return phoneEmail(phone);
   },
   sendResetEmail: function (email) {
     return sendPasswordResetEmail(auth, String(email || ""));
@@ -229,10 +255,13 @@ const cloud = {
       return snap.data() || null;
     });
   },
-  saveBook: function (personId, authUid, state) {
+  saveBook: function (personId, authUid, state, authUids) {
+    var uids = Array.isArray(authUids) ? authUids.map(function (id) { return String(id || ""); }).filter(Boolean) : [];
+    if (authUid && uids.indexOf(String(authUid)) < 0) uids.unshift(String(authUid));
     return runTransaction(fs, function (tx) {
       return tx.set(bookRef(personId), {
         authUid: String(authUid || ""),
+        authUids: uids,
         personId: String(personId || ""),
         state: JSON.parse(JSON.stringify(state)),
         updatedAt: serverTimestamp(),
