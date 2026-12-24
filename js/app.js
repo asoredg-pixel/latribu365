@@ -8194,7 +8194,9 @@
         + (phoneLogin
           ? ('<label class="field"><span>Contraseña</span><input class="input admin-cuenta-pass" value="' + esc(passNow || "") + '" placeholder="' + (passNow ? "" : "Aún no hay una clave guardada aquí") + '" readonly></label>'
             + '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres" value="' + esc(passDraft) + '"></label>'
-            + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>')
+            + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>'
+            + '<button type="button" class="btn primary" data-act="admin-cuenta-restore" data-id="' + esc(person.id) + '">Restaurar acceso</button>'
+            + '<p class="help">Si olvidó el usuario o la contraseña, restaura el acceso. El usuario de arriba es el celular con el que entra.</p>')
           : (gmail ? '<p class="help">Esta cuenta entra con Gmail.</p>' : '<p class="help">Todavía no creó la cuenta.</p>'))
         + (ui.adminCuentaNote ? '<p class="help">' + esc(ui.adminCuentaNote) + "</p>" : "")
         + "</div>";
@@ -10624,10 +10626,12 @@
       });
       return;
     }
-    if (act === "admin-cuenta-save") {
+    if (act === "admin-cuenta-save" || act === "admin-cuenta-restore") {
       if (!isAdmin()) return;
       var cuenta = netPerson(t.dataset.id || ui.adminAccountId);
       var nextCuentaPass = String(((document.getElementById("admin-cuenta-pass") || {}).value || ui.adminCuentaPassDraft || ""));
+      var nextCuentaUser = ((document.getElementById("admin-cuenta-user") || {}).value || ui.adminCuentaUserDraft || "").trim();
+      var restoreAccess = act === "admin-cuenta-restore";
       if (!cuenta) return;
       if (!accountHasPhoneLogin(cuenta)) {
         ui.adminCuentaNote = "Todavía no creó la cuenta.";
@@ -10639,9 +10643,30 @@
         render();
         return;
       }
+      if (restoreAccess && nextCuentaUser) {
+        var restorePhone = phoneE164(nextCuentaUser);
+        if (!restorePhone) {
+          ui.adminCuentaNote = "El usuario debe ser un celular de 10 dígitos.";
+          render();
+          return;
+        }
+        var takenRestore = netPersonByPhone(restorePhone);
+        if (takenRestore && takenRestore.id !== cuenta.id) {
+          ui.adminCuentaNote = "Ese celular ya es de otra cuenta.";
+          render();
+          return;
+        }
+        if (!cuenta.authLoginEmail && cuenta.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+          cuenta.authLoginEmail = window.AvanzaCloud.phoneEmail(cuenta.authPhone);
+        }
+        cuenta.authPhone = restorePhone;
+        cuenta.phone = restorePhone;
+        stampAuthPhone(cuenta);
+      }
       ui.adminCuentaPassDraft = nextCuentaPass;
-      ui.adminCuentaNote = "Guardando…";
+      ui.adminCuentaNote = restoreAccess ? "Restaurando acceso…" : "Guardando…";
       render();
+      var userReady = restoreAccess ? persist() : Promise.resolve(true);
       var saveJob;
       var selfAdmin = cuenta.id === "admin" && phoneAccountUser() && window.AvanzaCloud && window.AvanzaCloud.updatePassword;
       var currentGuesses = [];
@@ -10649,10 +10674,35 @@
       if (savedPass) currentGuesses.push(savedPass);
       currentGuesses.push(phonePassDefault(cuenta.authPhone || cuenta.phone));
       currentGuesses.push(phonePassDefault(cuenta.authLoginEmail));
-      if (selfAdmin) saveJob = window.AvanzaCloud.updatePassword(nextCuentaPass);
-      else if (window.AvanzaCloud && window.AvanzaCloud.adminSetPassword) saveJob = window.AvanzaCloud.adminSetPassword(cuenta, nextCuentaPass, currentGuesses);
-      else saveJob = Promise.reject(new Error("cloud"));
-      saveJob.then(function () {
+      if (selfAdmin) saveJob = window.AvanzaCloud.updatePassword(nextCuentaPass).then(function () { return { restored: false }; });
+      else if (window.AvanzaCloud && window.AvanzaCloud.adminSetPassword) {
+        saveJob = window.AvanzaCloud.adminSetPassword(cuenta, nextCuentaPass, currentGuesses).then(function () {
+          return { restored: false };
+        }).catch(function (err) {
+          var code = err && err.code;
+          if (code === "gmail" || code === "missing" || code === "weak") throw err;
+          if (!window.AvanzaCloud.createResetPhoneLogin) throw err;
+          return window.AvanzaCloud.createResetPhoneLogin(nextCuentaPass).then(function (created) {
+            if (!created || !created.uid || !created.email) throw err;
+            cuenta.authUids = mergeIdList(cuenta.authUids, cuenta.authUid, created.uid);
+            if (!accountIsGmail(cuenta)) cuenta.authUid = created.uid;
+            cuenta.authLoginEmail = created.email;
+            if (!cuenta.authPhone) {
+              cuenta.authPhone = phoneE164(cuenta.phone) || cuenta.phone || "";
+              cuenta.phone = cuenta.authPhone;
+            }
+            stampAuthPhone(cuenta);
+            var linkBook = window.AvanzaCloud.adminLinkBook
+              ? window.AvanzaCloud.adminLinkBook(cuenta.id, cuenta.authUid, cuenta.authUids).catch(function () { return null; })
+              : Promise.resolve();
+            return linkBook.then(function () { return persist(); }).then(function () {
+              return { restored: true };
+            });
+          });
+        });
+      } else saveJob = Promise.reject(new Error("cloud"));
+      saveJob = userReady.then(function () { return saveJob; });
+      saveJob.then(function (result) {
         var usuario = accountUsuario(cuenta);
         ui.adminCuentas = ui.adminCuentas || {};
         ui.adminCuentas[cuenta.id] = { usuario: usuario, password: nextCuentaPass };
@@ -10664,10 +10714,16 @@
         if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
           secretJobs.push(window.AvanzaCloud.saveAdminCuenta(cuenta.id, { usuario: usuario, password: nextCuentaPass }).catch(function () {}));
         }
-        return Promise.all(secretJobs);
-      }).then(function () {
+        return Promise.all(secretJobs).then(function () { return result || { restored: false }; });
+      }).then(function (result) {
         ui.adminCuentaPassDraft = null;
-        ui.adminCuentaNote = "Contraseña actualizada.";
+        ui.adminCuentaUserDraft = null;
+        var usuarioNow = accountUsuario(cuenta);
+        ui.adminCuentaNote = result && result.restored
+          ? ("Acceso restaurado. Usuario " + usuarioNow + ". Contraseña " + nextCuentaPass + ".")
+          : (restoreAccess
+            ? ("Acceso listo. Usuario " + usuarioNow + ". Contraseña " + nextCuentaPass + ".")
+            : "Contraseña actualizada.");
         render();
       }).catch(function (err) {
         var code = err && err.code;
@@ -10675,11 +10731,9 @@
           ? "Esta cuenta entra con Gmail."
           : (code === "missing"
             ? "Esa cuenta no está en Firebase."
-            : (code === "need-current" || code === "offline" || !code
-              ? "No pude cambiarla. Esa persona tiene que entrar una vez con su clave actual; después sí puedo ajustarla."
-              : (code === "auth/requires-recent-login"
-                ? "Cierra sesión, entra de nuevo y vuelve a ajustar la contraseña."
-                : "No pude ajustar la contraseña.")));
+            : (code === "auth/requires-recent-login"
+              ? "Cierra sesión, entra de nuevo y vuelve a ajustar la contraseña."
+              : "No pude restaurar el acceso. Inténtalo de nuevo."));
         render();
       });
       return;

@@ -302,6 +302,47 @@ const cloud = {
       });
     });
   },
+  createResetPhoneLogin: function (password) {
+    var next = String(password || "");
+    if (next.length < 6) {
+      var weak = new Error("weak");
+      weak.code = "weak";
+      return Promise.reject(weak);
+    }
+    function attempt(left) {
+      var email = "reset" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) + "@phone.latribu365.app";
+      return sideAuth().then(function (authSide) {
+        return createUserWithEmailAndPassword(authSide, email, next).then(function (cred) {
+          var uid = cred && cred.user ? cred.user.uid : "";
+          return signOut(authSide).catch(function () {}).then(function () {
+            return { uid: uid, email: email };
+          });
+        }, function (err) {
+          return signOut(authSide).catch(function () {}).then(function () {
+            if (left > 0 && err && err.code === "auth/email-already-in-use") return attempt(left - 1);
+            throw err;
+          });
+        });
+      });
+    }
+    return attempt(4);
+  },
+  adminLinkBook: function (personId, authUid, authUids) {
+    var id = String(personId || "");
+    var uids = Array.isArray(authUids) ? authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
+    if (authUid && uids.indexOf(String(authUid)) < 0) uids.unshift(String(authUid));
+    return getDoc(bookRef(id)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data() || {};
+      return setDoc(bookRef(id), {
+        authUid: String(data.authUid || authUid || ""),
+        authUids: uids,
+        personId: id,
+        state: data.state || {},
+        updatedAt: serverTimestamp(),
+      });
+    });
+  },
   adminSetPassword: function (person, password, currents) {
     if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
     var next = String(password || "");
