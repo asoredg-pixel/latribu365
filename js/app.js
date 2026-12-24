@@ -32,6 +32,8 @@
   ui.adminCuentas = {};
   ui.adminCuentasBusy = false;
   ui.adminCuentaNote = "";
+  ui.adminCuentaUserDraft = null;
+  ui.adminCuentaPassDraft = null;
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -1575,14 +1577,22 @@
       }
       if (src.status === "active") dest.status = "active";
       if (src.name) dest.name = src.name;
-      if (src.phone) dest.phone = src.phone;
       if (src.amwayCode) dest.amwayCode = src.amwayCode;
       if (src.sponsorId) dest.sponsorId = src.sponsorId;
       if (src.invite) dest.invite = src.invite;
       if (src.authUid) dest.authUid = src.authUid;
       if (src.authEmail) dest.authEmail = src.authEmail;
-      if (src.authPhone) dest.authPhone = src.authPhone;
-      if (src.authLoginEmail) dest.authLoginEmail = src.authLoginEmail;
+      var srcPhoneAt = Number(src.authPhoneAt) || 0;
+      var destPhoneAt = Number(dest.authPhoneAt) || 0;
+      var keepSrcPhone = srcPhoneAt > destPhoneAt || (srcPhoneAt === destPhoneAt && (src.authPhone || src.phone));
+      if (keepSrcPhone) {
+        if (src.phone) dest.phone = src.phone;
+        if (src.authPhone) dest.authPhone = src.authPhone;
+        if (src.authLoginEmail) dest.authLoginEmail = src.authLoginEmail;
+        if (srcPhoneAt) dest.authPhoneAt = srcPhoneAt;
+      } else if (!dest.authLoginEmail && src.authLoginEmail) {
+        dest.authLoginEmail = src.authLoginEmail;
+      }
       dest.authUids = mergeIdList(dest.authUids, src.authUids, src.authUid, dest.authUid);
       dest.authEmails = mergeIdList(dest.authEmails, src.authEmails, src.authEmail, dest.authEmail);
       if (src.gender) dest.gender = src.gender;
@@ -1910,7 +1920,7 @@
           var uid = cloudUser && cloudUser.uid;
           var bookPerson = netPerson(viewerPersonId());
           return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids).then(function () {
-            return window.AvanzaCloud.saveNetwork(db.network || {});
+            return window.AvanzaCloud.saveNetwork(db.network || {}, viewerPersonId());
           });
         }
         return window.AvanzaCloud.save(rev, db);
@@ -7831,6 +7841,7 @@
       p.authEmail = p.authEmail || "";
       p.authPhone = p.authPhone || "";
       p.authLoginEmail = p.authLoginEmail || "";
+      p.authPhoneAt = Number(p.authPhoneAt) || 0;
       p.authUids = mergeIdList(p.authUids, p.authUid);
       p.authEmails = mergeIdList(p.authEmails, p.authEmail);
       if (!p.authLoginEmail && p.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
@@ -8058,6 +8069,22 @@
       + "</section>";
   }
 
+  function stampAuthPhone(person) {
+    if (!person) return;
+    person.authPhoneAt = Date.now();
+  }
+
+  function rememberLoginSecret(password, person) {
+    var pass = String(password || "");
+    if (pass.length < 6 || !cloudUser || cloudUser.isAnonymous) return Promise.resolve();
+    if (!window.AvanzaCloud || !window.AvanzaCloud.saveLoginSecret) return Promise.resolve();
+    return window.AvanzaCloud.saveLoginSecret(cloudUser.uid, {
+      password: pass,
+      personId: (person && person.id) || readNetId() || "",
+      email: cloudUser.email || "",
+    }).catch(function () {});
+  }
+
   function phonePassDefault(phone) {
     var digits = String(phoneE164(phone) || phone || "").replace(/\D+/g, "");
     if (digits.indexOf("57") === 0 && digits.length >= 12) return digits.slice(-10);
@@ -8116,8 +8143,25 @@
   function loadAdminCuentas() {
     if (!window.AvanzaCloud || !window.AvanzaCloud.loadAdminCuentas) return Promise.resolve();
     ui.adminCuentasBusy = true;
-    return window.AvanzaCloud.loadAdminCuentas().then(function (rows) {
-      ui.adminCuentas = rows || {};
+    var secretsJob = window.AvanzaCloud.loadLoginSecrets
+      ? window.AvanzaCloud.loadLoginSecrets().catch(function () { return {}; })
+      : Promise.resolve({});
+    return Promise.all([window.AvanzaCloud.loadAdminCuentas(), secretsJob]).then(function (pack) {
+      ui.adminCuentas = pack[0] || {};
+      var secrets = pack[1] || {};
+      netPeople().forEach(function (person) {
+        if (!person) return;
+        var current = ui.adminCuentas[person.id] || {};
+        if (current.password) return;
+        var ids = mergeIdList(person.authUids, person.authUid);
+        for (var i = 0; i < ids.length; i++) {
+          var secret = secrets[ids[i]];
+          if (secret && secret.password) {
+            ui.adminCuentas[person.id] = { usuario: current.usuario || accountUsuario(person), password: String(secret.password) };
+            break;
+          }
+        }
+      });
       ui.adminCuentasBusy = false;
     }).catch(function () {
       ui.adminCuentasBusy = false;
@@ -8131,8 +8175,10 @@
     var group = personGroupPoints(person, ym);
     var kids = netChildren(person.id);
     var open = ui.adminAccountId === person.id;
-    var usuario = accountUsuario(person);
-    var bits = [];
+      var usuario = accountUsuario(person);
+      var userValue = open && ui.adminCuentaUserDraft != null ? ui.adminCuentaUserDraft : (usuario || "");
+      var passDraft = open && ui.adminCuentaPassDraft != null ? ui.adminCuentaPassDraft : "";
+      var bits = [];
     if (streak > 0) bits.push('<span class="net-chip fire" aria-label="' + streak + (streak === 1 ? " día de racha" : " días de racha") + '"><span class="net-fire" aria-hidden="true">🔥</span>' + streak + "</span>");
     bits.push('<span class="net-chip">PV ' + formatBuyPoints(personal) + "</span>");
     bits.push('<span class="net-chip group">Grupo ' + formatBuyPoints(group) + "</span>");
@@ -8142,12 +8188,12 @@
       var gmail = accountIsGmail(person);
       var phoneLogin = accountHasPhoneLogin(person);
       detail = '<div class="admin-cuenta">'
-        + '<label class="field"><span>Usuario</span><input class="input" id="admin-cuenta-user" value="' + esc(usuario || "") + '" placeholder="Celular"></label>'
+        + '<label class="field"><span>Usuario</span><input class="input" id="admin-cuenta-user" value="' + esc(userValue) + '" placeholder="Celular"></label>'
         + '<button type="button" class="btn primary" data-act="admin-cuenta-user" data-id="' + esc(person.id) + '">Guardar usuario</button>'
         + (gmail ? '<p class="help">Gmail: ' + esc(person.authEmail) + "</p>" : "")
         + (phoneLogin
           ? ('<label class="field"><span>Contraseña</span><input class="input admin-cuenta-pass" value="' + esc(passNow || "") + '" placeholder="' + (passNow ? "" : "Aún no hay una clave guardada aquí") + '" readonly></label>'
-            + '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres"></label>'
+            + '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres" value="' + esc(passDraft) + '"></label>'
             + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>')
           : (gmail ? '<p class="help">Esta cuenta entra con Gmail.</p>' : '<p class="help">Todavía no creó la cuenta.</p>'))
         + (ui.adminCuentaNote ? '<p class="help">' + esc(ui.adminCuentaNote) + "</p>" : "")
@@ -9043,10 +9089,22 @@
 
   function finishAccountEnter(person, user) {
     rememberAuth(person, user);
-    if (ui.accountPhone) {
-      person.authPhone = phoneE164(ui.accountPhone) || person.authPhone || "";
-      person.phone = person.authPhone;
-      if (!person.authLoginEmail && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+    var phoneLogin = !!(user && user.email && String(user.email).indexOf("@phone.latribu365.app") >= 0);
+    if (phoneLogin && ui.accountPhone) {
+      var typedPhone = phoneE164(ui.accountPhone) || "";
+      if (typedPhone && typedPhone !== person.authPhone) {
+        if (!person.authLoginEmail && person.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
+          person.authLoginEmail = window.AvanzaCloud.phoneEmail(person.authPhone);
+        }
+        person.authPhone = typedPhone;
+        person.phone = typedPhone;
+        stampAuthPhone(person);
+      } else if (typedPhone) {
+        person.authPhone = typedPhone;
+        person.phone = typedPhone;
+        if (!person.authPhoneAt) stampAuthPhone(person);
+      }
+      if (!person.authLoginEmail && person.authPhone && window.AvanzaCloud && window.AvanzaCloud.phoneEmail) {
         person.authLoginEmail = window.AvanzaCloud.phoneEmail(person.authPhone);
       }
     }
@@ -10522,13 +10580,15 @@
       if (!isAdmin()) return;
       ui.adminAccountId = ui.adminAccountId === t.dataset.id ? "" : (t.dataset.id || "");
       ui.adminCuentaNote = "";
+      ui.adminCuentaUserDraft = null;
+      ui.adminCuentaPassDraft = null;
       render();
       return;
     }
     if (act === "admin-cuenta-user") {
       if (!isAdmin()) return;
       var userPerson = netPerson(t.dataset.id || ui.adminAccountId);
-      var nextUser = ((document.getElementById("admin-cuenta-user") || {}).value || "").trim();
+      var nextUser = ((document.getElementById("admin-cuenta-user") || {}).value || ui.adminCuentaUserDraft || "").trim();
       if (!userPerson) return;
       var nextPhone = phoneE164(nextUser);
       if (!nextPhone) {
@@ -10547,21 +10607,27 @@
       }
       userPerson.authPhone = nextPhone;
       userPerson.phone = nextPhone;
-      persist();
+      stampAuthPhone(userPerson);
       ui.adminCuentas = ui.adminCuentas || {};
       var prevCuenta = ui.adminCuentas[userPerson.id] || {};
       ui.adminCuentas[userPerson.id] = { usuario: nextPhone, password: prevCuenta.password || "" };
-      if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
-        window.AvanzaCloud.saveAdminCuenta(userPerson.id, ui.adminCuentas[userPerson.id]).catch(function () {});
-      }
-      ui.adminCuentaNote = "Usuario actualizado.";
+      ui.adminCuentaUserDraft = nextPhone;
+      ui.adminCuentaNote = "Guardando usuario…";
       render();
+      persist().then(function (ok) {
+        if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
+          window.AvanzaCloud.saveAdminCuenta(userPerson.id, ui.adminCuentas[userPerson.id]).catch(function () {});
+        }
+        ui.adminCuentaNote = ok ? "Usuario actualizado." : "No pude guardar el usuario. Inténtalo de nuevo.";
+        if (ok) ui.adminCuentaUserDraft = null;
+        render();
+      });
       return;
     }
     if (act === "admin-cuenta-save") {
       if (!isAdmin()) return;
       var cuenta = netPerson(t.dataset.id || ui.adminAccountId);
-      var nextCuentaPass = String(((document.getElementById("admin-cuenta-pass") || {}).value || ""));
+      var nextCuentaPass = String(((document.getElementById("admin-cuenta-pass") || {}).value || ui.adminCuentaPassDraft || ""));
       if (!cuenta) return;
       if (!accountHasPhoneLogin(cuenta)) {
         ui.adminCuentaNote = "Todavía no creó la cuenta.";
@@ -10573,32 +10639,44 @@
         render();
         return;
       }
+      ui.adminCuentaPassDraft = nextCuentaPass;
       ui.adminCuentaNote = "Guardando…";
       render();
       var saveJob;
       var selfAdmin = cuenta.id === "admin" && phoneAccountUser() && window.AvanzaCloud && window.AvanzaCloud.updatePassword;
+      var currentGuesses = [];
+      var savedPass = savedAccountPass(cuenta.id);
+      if (savedPass) currentGuesses.push(savedPass);
+      currentGuesses.push(phonePassDefault(cuenta.authPhone || cuenta.phone));
+      currentGuesses.push(phonePassDefault(cuenta.authLoginEmail));
       if (selfAdmin) saveJob = window.AvanzaCloud.updatePassword(nextCuentaPass);
-      else if (window.AvanzaCloud && window.AvanzaCloud.adminSetPassword) saveJob = window.AvanzaCloud.adminSetPassword(cuenta, nextCuentaPass);
+      else if (window.AvanzaCloud && window.AvanzaCloud.adminSetPassword) saveJob = window.AvanzaCloud.adminSetPassword(cuenta, nextCuentaPass, currentGuesses);
       else saveJob = Promise.reject(new Error("cloud"));
       saveJob.then(function () {
         var usuario = accountUsuario(cuenta);
         ui.adminCuentas = ui.adminCuentas || {};
         ui.adminCuentas[cuenta.id] = { usuario: usuario, password: nextCuentaPass };
+        var secretIds = mergeIdList(cuenta.authUids, cuenta.authUid);
+        var secretJobs = secretIds.map(function (uid) {
+          if (!window.AvanzaCloud || !window.AvanzaCloud.saveLoginSecret) return Promise.resolve();
+          return window.AvanzaCloud.saveLoginSecret(uid, { password: nextCuentaPass, personId: cuenta.id, email: cuenta.authLoginEmail || "" }).catch(function () {});
+        });
         if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
-          return window.AvanzaCloud.saveAdminCuenta(cuenta.id, { usuario: usuario, password: nextCuentaPass }).catch(function () {});
+          secretJobs.push(window.AvanzaCloud.saveAdminCuenta(cuenta.id, { usuario: usuario, password: nextCuentaPass }).catch(function () {}));
         }
+        return Promise.all(secretJobs);
       }).then(function () {
+        ui.adminCuentaPassDraft = null;
         ui.adminCuentaNote = "Contraseña actualizada.";
         render();
       }).catch(function (err) {
         var code = err && err.code;
-        var offline = code === "offline" || !code;
-        ui.adminCuentaNote = offline
-          ? "No pude cambiar la contraseña de ingreso. Falta publicar esa función en Firebase."
-          : (code === "gmail"
-            ? "Esta cuenta entra con Gmail."
-            : (code === "missing"
-              ? "Esa cuenta no está en Firebase."
+        ui.adminCuentaNote = code === "gmail"
+          ? "Esta cuenta entra con Gmail."
+          : (code === "missing"
+            ? "Esa cuenta no está en Firebase."
+            : (code === "need-current" || code === "offline" || !code
+              ? "No pude cambiarla. Esa persona tiene que entrar una vez con su clave actual; después sí puedo ajustarla."
               : (code === "auth/requires-recent-login"
                 ? "Cierra sesión, entra de nuevo y vuelve a ajustar la contraseña."
                 : "No pude ajustar la contraseña.")));
@@ -11961,7 +12039,9 @@
         linkPerson.authPhone = linkPhone;
         linkPerson.phone = linkPhone;
         linkPerson.authLoginEmail = window.AvanzaCloud.phoneEmail(linkPhone);
+        stampAuthPhone(linkPerson);
         rememberAuth(linkPerson, user || cloudUser);
+        rememberLoginSecret(defaultPass, linkPerson);
         if (window.AvanzaCloud.saveAdminCuenta) {
           window.AvanzaCloud.saveAdminCuenta(linkPerson.id, { usuario: linkPhone, password: defaultPass }).catch(function () {});
         }
@@ -12054,9 +12134,12 @@
             : window.AvanzaCloud.signInPhone(phone, pass, loginEmail))
           : Promise.reject(new Error("cloud")));
       phoneJob.then(function (user) {
+        var usedPass = pass;
         pass = "";
         if (isAdminPhone(phone)) return enterAdminSession(user);
-        return enterWithAccount(user);
+        return enterWithAccount(user).then(function () {
+          return rememberLoginSecret(usedPass, netPersonByUid(user && user.uid) || phonePerson || netPersonByPhone(phone));
+        });
       }).catch(function (err) {
         pass = "";
         ui.accountBusy = false;
@@ -12419,6 +12502,7 @@
         }
         meSet.authPhone = nextPhone;
         meSet.phone = nextPhone;
+        stampAuthPhone(meSet);
         st.ownerPhone = nextPhone;
       }
       persist();
@@ -12444,6 +12528,7 @@
             return;
           }
           return window.AvanzaCloud.updatePassword(nextPass).then(function () {
+            rememberLoginSecret(nextPass, meSet);
             toast("Guardado.");
           }).catch(function () {
             toast("Cierra sesión, entra de nuevo y vuelve a cambiar la contraseña.");
@@ -12630,6 +12715,14 @@
   }
 
   function onInput(e) {
+    if (e.target && e.target.id === "admin-cuenta-user") {
+      ui.adminCuentaUserDraft = e.target.value;
+      return;
+    }
+    if (e.target && e.target.id === "admin-cuenta-pass") {
+      ui.adminCuentaPassDraft = e.target.value;
+      return;
+    }
     if (e.target && e.target.dataset && (e.target.dataset.leadGoal || e.target.dataset.leadNote || e.target.dataset.leadDue)) {
       if (pullLeadField(e.target)) persistLeadSoon();
       return;

@@ -27,6 +27,15 @@ service cloud.firestore {
       allow read, write: if isAdminAuth();
     }
 
+    match /loginSecrets/{uid} {
+      allow read: if isAdminAuth();
+      allow create, update: if signedIn()
+        && request.resource.data.password is string
+        && request.resource.data.password.size() >= 6
+        && (isAdminAuth() || request.auth.uid == uid);
+      allow delete: if isAdminAuth();
+    }
+
     function ownsBook() {
       return resource.data.authUid == request.auth.uid
         || (resource.data.authUids is list && request.auth.uid in resource.data.authUids);

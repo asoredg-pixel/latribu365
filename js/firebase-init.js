@@ -2,7 +2,7 @@
 // La clave de 4 dígitos abre una sesión anónima.
 // Gmail y celular abren la cuenta de cada empresario con contraseña.
 // Drive no se usa: aquí solo hay datos.
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   getAuth,
   signInAnonymously,
@@ -58,6 +58,94 @@ let recoverVerifier = null;
 let recoverConfirm = null;
 const recoverUrl = "https://us-central1-latribu365.cloudfunctions.net/recoverPassword";
 const adminPassUrl = "https://us-central1-latribu365.cloudfunctions.net/adminSetPassword";
+let passAuth = null;
+
+function sideAuth() {
+  if (passAuth) return passAuth;
+  var existing = getApps().filter(function (item) { return item && item.name === "n21-pass"; })[0];
+  var side = existing || initializeApp(firebaseConfig, "n21-pass");
+  passAuth = getAuth(side);
+  return passAuth;
+}
+
+function uniqueTexts(list) {
+  var out = [];
+  (list || []).forEach(function (item) {
+    var value = String(item || "").trim();
+    if (value && out.indexOf(value) < 0) out.push(value);
+  });
+  return out;
+}
+
+function loginEmailsFor(person) {
+  var emails = [];
+  function add(value) {
+    var email = String(value || "").trim();
+    if (email && emails.indexOf(email) < 0) emails.push(email);
+  }
+  add(person && person.authLoginEmail);
+  add(phoneEmail((person && (person.authPhone || person.phone)) || ""));
+  var digits = String((person && (person.authLoginEmail || person.authPhone || person.phone)) || "").replace(/\D+/g, "");
+  if (digits.indexOf("57") === 0 && digits.length >= 12) add(digits.slice(2) + "@phone.latribu365.app");
+  if (digits.length === 10) add("57" + digits + "@phone.latribu365.app");
+  return emails;
+}
+
+function setPasswordWithCurrent(person, next, currents) {
+  var emails = loginEmailsFor(person);
+  var list = uniqueTexts(currents).filter(function (item) { return item.length >= 6; });
+  var authSide = sideAuth();
+  function failNeed() {
+    var err = new Error("need-current");
+    err.code = "need-current";
+    return Promise.reject(err);
+  }
+  function tryOne(emailIndex, passIndex) {
+    if (emailIndex >= emails.length) return failNeed();
+    if (passIndex >= list.length) return tryOne(emailIndex + 1, 0);
+    return signInWithEmailAndPassword(authSide, emails[emailIndex], list[passIndex]).then(function () {
+      var same = String(next || "") === String(list[passIndex] || "");
+      var job = same ? Promise.resolve() : updatePassword(authSide.currentUser, String(next || ""));
+      return job.then(function () {
+        return signOut(authSide).catch(function () {});
+      }, function (err) {
+        return signOut(authSide).catch(function () {}).then(function () { throw err; });
+      });
+    }, function () {
+      return tryOne(emailIndex, passIndex + 1);
+    });
+  }
+  if (!emails.length || !list.length) return failNeed();
+  return tryOne(0, 0);
+}
+
+function mergeMemberNetwork(remoteNet, localNet, personId) {
+  var remote = remoteNet && typeof remoteNet === "object" ? JSON.parse(JSON.stringify(remoteNet)) : { diamondId: "", rootId: "", people: [] };
+  if (!Array.isArray(remote.people)) remote.people = [];
+  var localPeople = localNet && Array.isArray(localNet.people) ? localNet.people : [];
+  var mine = null;
+  localPeople.forEach(function (row) { if (row && row.id === personId) mine = row; });
+  if (!mine) return remote;
+  var found = false;
+  remote.people = remote.people.map(function (row) {
+    if (!row || row.id !== personId) return row;
+    found = true;
+    var next = Object.assign({}, row, JSON.parse(JSON.stringify(mine)));
+    var remoteAt = Number(row.authPhoneAt) || 0;
+    var localAt = Number(mine.authPhoneAt) || 0;
+    if (remoteAt > localAt || (remoteAt === 0 && localAt === 0 && row.authPhone)) {
+      next.authPhone = row.authPhone || next.authPhone;
+      next.phone = row.phone || next.phone;
+      next.authLoginEmail = row.authLoginEmail || next.authLoginEmail;
+      next.authPhoneAt = row.authPhoneAt || next.authPhoneAt || 0;
+    }
+    return next;
+  });
+  if (!found) remote.people.push(JSON.parse(JSON.stringify(mine)));
+  if (!remote.diamondId && localNet && localNet.diamondId) remote.diamondId = localNet.diamondId;
+  if (!remote.rootId && localNet && localNet.rootId) remote.rootId = localNet.rootId;
+  return remote;
+}
 
 function currentUser() {
   return auth.currentUser || null;
@@ -206,8 +294,9 @@ const cloud = {
       });
     });
   },
-  adminSetPassword: function (person, password) {
+  adminSetPassword: function (person, password, currents) {
     if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    var next = String(password || "");
     return auth.currentUser.getIdToken().then(function (token) {
       return fetch(adminPassUrl, {
         method: "POST",
@@ -219,7 +308,7 @@ const cloud = {
           personId: String((person && person.id) || ""),
           uid: String((person && person.authUid) || ""),
           phone: String((person && (person.authPhone || person.phone)) || ""),
-          password: String(password || ""),
+          password: next,
         }),
       });
     }).then(function (res) {
@@ -233,6 +322,10 @@ const cloud = {
         }
         return body;
       });
+    }).catch(function (err) {
+      var code = err && err.code;
+      if (code === "gmail" || code === "missing" || code === "weak" || code === "admin" || code === "auth") throw err;
+      return setPasswordWithCurrent(person, next, currents);
     });
   },
   loadAdminCuentas: function () {
@@ -246,6 +339,24 @@ const cloud = {
     return setDoc(doc(fs, "adminCuentas", String(personId || "")), {
       usuario: String((data && data.usuario) || ""),
       password: String((data && data.password) || ""),
+      updatedAt: serverTimestamp(),
+    });
+  },
+  loadLoginSecrets: function () {
+    return getDocs(collection(fs, "loginSecrets")).then(function (snap) {
+      var out = {};
+      snap.forEach(function (row) { out[row.id] = row.data() || {}; });
+      return out;
+    });
+  },
+  saveLoginSecret: function (uid, data) {
+    var id = String(uid || "");
+    var password = String((data && data.password) || "");
+    if (!id || password.length < 6) return Promise.resolve();
+    return setDoc(doc(fs, "loginSecrets", id), {
+      password: password,
+      personId: String((data && data.personId) || ""),
+      email: String((data && data.email) || ""),
       updatedAt: serverTimestamp(),
     });
   },
@@ -268,13 +379,15 @@ const cloud = {
       });
     });
   },
-  saveNetwork: function (network) {
+  saveNetwork: function (network, personId) {
     return runTransaction(fs, function (tx) {
       return tx.get(ref).then(function (snap) {
         if (!snap.exists()) throw new Error("missing");
         const data = snap.data() || {};
         const state = data.state || {};
-        state.network = JSON.parse(JSON.stringify(network || {}));
+        state.network = personId
+          ? mergeMemberNetwork(state.network, network, String(personId || ""))
+          : JSON.parse(JSON.stringify(network || {}));
         const next = (data.rev || 0) + 1;
         tx.set(ref, {
           rev: next,
