@@ -201,8 +201,8 @@ const cloud = {
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
         if (!res.ok || !body || !body.ok) {
-          const err = new Error((body && body.error) || (res.status === 404 ? "offline" : "save"));
-          err.code = (body && body.error) || (res.status === 404 ? "offline" : "save");
+          const err = new Error((body && body.error) || "offline");
+          err.code = (body && body.error) || "offline";
           throw err;
         }
         return body;
