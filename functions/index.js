@@ -127,9 +127,8 @@ exports.adminSetPassword = onRequest({
     }
     const decoded = await admin.auth().verifyIdToken(token);
     if (!isAdminToken(decoded)) {
-      const house = await admin.firestore().doc("negocio/latribu365").get();
-      const people = (((house.data() || {}).state || {}).network || {}).people || [];
-      const root = people.filter(function (p) { return p && p.id === "admin"; })[0];
+      const rootSnap = await admin.firestore().doc("red/admin").get();
+      const root = rootSnap.exists ? (rootSnap.data() || {}) : null;
       if (!root || String(root.authUid || "") !== String(decoded.uid || "")) {
         res.status(403).json({ error: "admin" });
         return;

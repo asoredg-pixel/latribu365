@@ -3615,6 +3615,7 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 .edu-event-code strong { font-size: 1.05rem; letter-spacing: .04em; color: #0f3d4c; }
 .admin-home-pals { display: grid; gap: 10px; margin-top: 8px; }
 .admin-home-pal {
+  position: relative;
   width: 100%; display: flex; align-items: center; gap: 12px;
   border: 1px solid var(--edu-line, #d7e3e6); background: #fff;
   border-radius: 18px; padding: 14px 14px; text-align: left;
@@ -3623,6 +3624,33 @@ small svg.flag { width: 16px; height: 16px; display: inline-block; vertical-alig
 }
 .admin-home-pal b { display: block; font-size: 1.05rem; }
 .admin-home-pal small { display: block; color: var(--muted); font-size: .82rem; margin-top: 2px; }
+.admin-pal-badge {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #163a66;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.admin-solicitud-open {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.admin-solicitud-open b { display: block; }
+.admin-solicitud-open small { display: block; color: var(--muted); margin-top: 3px; }
+.admin-solicitud-detail { margin-top: 12px; }
 .admin-back { display: inline-block; margin: 4px 0 12px; }
 .admin-book-now {
   background: #fff; border: 1px solid #d7e3e6; border-radius: 18px;

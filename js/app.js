@@ -34,7 +34,13 @@
   ui.adminCuentaNote = "";
   ui.adminCuentaUserDraft = null;
   ui.adminCuentaPassDraft = null;
+  ui.adminSolicitudes = [];
+  ui.adminSolicitudId = "";
+  ui.adminSolicitudNote = "";
+  ui.accountSponsor = "";
+  ui.accountRequestName = "";
   var leadSaveTimer = 0;
+  var dirtyPeople = {};
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
     { pv: 10000, pct: 21 },
@@ -1441,8 +1447,22 @@
       img.src = src;
     });
   }
+  function cloudSharedState(state) {
+    try {
+      var copy = JSON.parse(JSON.stringify(state || {}));
+      if (copy.network && typeof copy.network === "object") {
+        copy.network = {
+          rootId: copy.network.rootId || "",
+          diamondId: copy.network.diamondId || "",
+        };
+      }
+      return copy;
+    } catch (e) {
+      return state || {};
+    }
+  }
   function cloudPayloadSize(state) {
-    try { return JSON.stringify(state || {}).length; }
+    try { return JSON.stringify(cloudSharedState(state)).length; }
     catch (e) { return 0; }
   }
   function shrinkEduImages(state, maxSide, maxChars) {
@@ -1612,6 +1632,136 @@
     });
     return remoteState;
   }
+  function markPersonDirty(person) {
+    if (person && person.id) dirtyPeople[person.id] = true;
+  }
+  function cloudPeopleToSave() {
+    ensureNetworkSoft();
+    if (isEntrepreneurView()) {
+      var me = netPerson(viewerPersonId());
+      return me ? [me] : [];
+    }
+    var all = netPeople();
+    if (all.length <= 80) return all;
+    var out = [];
+    var seen = {};
+    function add(person) {
+      if (!person || !person.id || seen[person.id]) return;
+      seen[person.id] = true;
+      out.push(person);
+    }
+    add(netPerson("admin"));
+    Object.keys(dirtyPeople).forEach(function (id) { add(netPerson(id)); });
+    return out;
+  }
+  function saveCloudPeople() {
+    if (!window.AvanzaCloud || !window.AvanzaCloud.savePeople) return Promise.resolve();
+    var rows = cloudPeopleToSave();
+    rows.forEach(function (person) { if (person && person.id) delete dirtyPeople[person.id]; });
+    return window.AvanzaCloud.savePeople(rows);
+  }
+  function rememberPerson(person) {
+    if (!person || !person.id || !db) return person;
+    ensureNetworkSoft();
+    var found = netPerson(person.id);
+    if (!found) {
+      db.network.people.push(person);
+      return person;
+    }
+    Object.keys(person).forEach(function (key) {
+      if (person[key] == null || person[key] === "") return;
+      found[key] = person[key];
+    });
+    return found;
+  }
+  function hydrateCloudNetwork(state) {
+    if (!state || !window.AvanzaCloud) return Promise.resolve(state);
+    state.network = state.network && typeof state.network === "object" ? state.network : {};
+    var embedded = Array.isArray(state.network.people) ? state.network.people.slice() : [];
+    var migrate = Promise.resolve();
+    if (embedded.length && window.AvanzaCloud.savePeople) {
+      migrate = window.AvanzaCloud.loadRedPeople().then(function (people) {
+        var have = {};
+        (people || []).forEach(function (row) { if (row && row.id) have[row.id] = true; });
+        var missing = embedded.filter(function (row) { return row && row.id && !have[row.id]; });
+        var job = missing.length ? window.AvanzaCloud.savePeople(missing) : Promise.resolve();
+        return job.then(function () {
+          if (!window.AvanzaCloud.stripEmbeddedNetwork) return;
+          return window.AvanzaCloud.stripEmbeddedNetwork().then(function (next) {
+            if (next) {
+              rev = next;
+              ignoreCloudRev = next;
+            }
+          });
+        });
+      }).catch(function () {});
+    }
+    return migrate.then(function () {
+      if (!sessionEntered()) {
+        state.network.people = [];
+        if (!state.network.rootId) state.network.rootId = "admin";
+        if (!state.network.diamondId) state.network.diamondId = "admin";
+        return state;
+      }
+      var entrepreneur = isEntrepreneurView();
+      var personId = viewerPersonId();
+      var job = entrepreneur && personId && personId !== "admin" && window.AvanzaCloud.loadRedScope
+        ? window.AvanzaCloud.loadRedScope(personId)
+        : (window.AvanzaCloud.loadRedPeople ? window.AvanzaCloud.loadRedPeople() : Promise.resolve(embedded));
+      return job.then(function (people) {
+        state.network.people = (people && people.length) ? people : (embedded.length ? embedded : (state.network.people || []));
+        if (!state.network.rootId) state.network.rootId = "admin";
+        if (!state.network.diamondId) state.network.diamondId = "admin";
+        if (!entrepreneur) watchAdminSolicitudes();
+        return state;
+      }).catch(function () {
+        if (!Array.isArray(state.network.people) || !state.network.people.length) state.network.people = embedded;
+        return state;
+      });
+    });
+  }
+  function cloudLookupPerson(opts) {
+    opts = opts || {};
+    var local = (opts.code && netPersonByCode(opts.code))
+      || (opts.uid && netPersonByUid(opts.uid))
+      || (opts.email && netPersonByEmail(opts.email))
+      || (opts.phone && netPersonByPhone(opts.phone))
+      || null;
+    if (local) return Promise.resolve(local);
+    if (!window.AvanzaCloud) return Promise.resolve(null);
+    var job = Promise.resolve(null);
+    if (opts.code && window.AvanzaCloud.findPersonByCode) {
+      job = window.AvanzaCloud.findPersonByCode(opts.code);
+    }
+    return job.then(function (found) {
+      if (found || !opts.uid || !window.AvanzaCloud.findPersonByUid) return found;
+      return window.AvanzaCloud.findPersonByUid(opts.uid);
+    }).then(function (found) {
+      if (found || !opts.email || !window.AvanzaCloud.findPersonByEmail) return found;
+      return window.AvanzaCloud.findPersonByEmail(opts.email);
+    }).then(function (found) {
+      if (found || !opts.phone || !window.AvanzaCloud.findPersonByPhone) return found;
+      return window.AvanzaCloud.findPersonByPhone(opts.phone);
+    }).then(function (found) {
+      if (found) rememberPerson(found);
+      return found || null;
+    }).catch(function () { return null; });
+  }
+  function adminPendingCount() {
+    var n = 0;
+    (ui.adminSolicitudes || []).forEach(function (row) {
+      if (row && row.status === "pending") n += 1;
+    });
+    return n;
+  }
+  function watchAdminSolicitudes() {
+    if (!isAdmin() || !window.AvanzaCloud || !window.AvanzaCloud.listenSolicitudes || watchAdminSolicitudes.started) return;
+    watchAdminSolicitudes.started = true;
+    window.AvanzaCloud.listenSolicitudes(function (rows) {
+      ui.adminSolicitudes = rows || [];
+      if (sessionEntered() && isAdmin()) render();
+    });
+  }
   function pendingLocalCloud(remote) {
     var local = readLocal();
     if (!local || !local.dirty || !local.state) return null;
@@ -1684,22 +1834,31 @@
         var localState = db;
         var pack = readLocal();
         var dirty = !!(pack && pack.dirty);
+        var keepPeople = localState && localState.network && Array.isArray(localState.network.people)
+          ? localState.network.people
+          : [];
         db = remote.state;
         rev = remote.rev;
+        if (db) {
+          db.network = db.network && typeof db.network === "object" ? db.network : {};
+          if (!Array.isArray(db.network.people) || !db.network.people.length) db.network.people = keepPeople;
+        }
         if (isEntrepreneurView()) {
           var keepBook = localState ? personalSlice(localState) : (window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
-          db = applyEntrepreneurState(remote.state, keepBook);
+          db = applyEntrepreneurState(db, keepBook);
         }
         if (dirty && localState) {
           db = keepLocalEduEdits(localState, db);
           db = keepLocalLeadGoals(localState, db);
           db = keepLocalNetwork(localState, db);
         }
-        ensureShape();
-        writeLocal({ baseRev: rev, state: db, dirty: dirty });
-        if (dirty) persist();
-        else toast("Llegó un cambio desde otro celular.");
-        render();
+        hydrateCloudNetwork(db).then(function () {
+          ensureShape();
+          writeLocal({ baseRev: rev, state: db, dirty: dirty });
+          if (dirty) persist();
+          else toast("Llegó un cambio desde otro celular.");
+          render();
+        });
       }
     });
   }
@@ -1762,6 +1921,12 @@
 
   function startCloudSession() {
     return window.AvanzaCloud.load().then(function (remote) {
+      if (!remote || !remote.state) return remote;
+      return hydrateCloudNetwork(remote.state).then(function (state) {
+        remote.state = state;
+        return remote;
+      });
+    }).then(function (remote) {
       if (!isEntrepreneurView() || !window.AvanzaCloud.loadBook) return remote;
       var person = ((remote && remote.state && remote.state.network && remote.state.network.people) || []).filter(function (p) { return p && p.id === viewerPersonId(); })[0];
       return loadMemberBook(viewerPersonId(), remote && remote.state, person).then(function (book) {
@@ -1820,6 +1985,8 @@
           return;
         }
         return window.AvanzaCloud.save(remoteRev, db).then(function (next) {
+          return saveCloudPeople().then(function () { return next; });
+        }).then(function (next) {
           rev = next;
           ignoreCloudRev = next;
           writeLocal({ baseRev: rev, state: db, dirty: false });
@@ -1920,10 +2087,14 @@
           var uid = cloudUser && cloudUser.uid;
           var bookPerson = netPerson(viewerPersonId());
           return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids).then(function () {
+            if (bookPerson && window.AvanzaCloud.savePerson) return window.AvanzaCloud.savePerson(bookPerson);
             return window.AvanzaCloud.saveNetwork(db.network || {}, viewerPersonId());
-          });
+          }).then(function () { return rev; });
         }
-        return window.AvanzaCloud.save(rev, db);
+        markPersonDirty(currentNetPerson() || netPerson("admin"));
+        return window.AvanzaCloud.save(rev, db).then(function (next) {
+          return saveCloudPeople().then(function () { return next; });
+        });
       }).then(function (next) {
         rev = next;
         ignoreCloudRev = next;
@@ -1936,6 +2107,12 @@
           db = keepLocalEduEdits(localClubState, err.remote.state);
           db = keepLocalLeadGoals(localClubState, db);
           db = keepLocalNetwork(localClubState, db);
+          if (db) {
+            db.network = db.network && typeof db.network === "object" ? db.network : {};
+            if ((!Array.isArray(db.network.people) || !db.network.people.length) && localClubState && localClubState.network) {
+              db.network.people = localClubState.network.people || [];
+            }
+          }
           if (isEntrepreneurView()) db = applyEntrepreneurState(db, personalSlice(localClubState));
           rev = err.remote.rev || 0;
           ensureShape();
@@ -4517,6 +4694,7 @@
   function nav() {
     var section = sectionName();
     var pending = loyaltyPendingCount();
+    var adminPending = adminPendingCount();
     // ids internos: home / day / lead / admin
     var items = [
       ["home", "biz", "Negocio"],
@@ -4526,7 +4704,7 @@
     if (isAdmin()) items.push(["admin", "admin", "Admin"]);
     return '<nav class="nav' + (isAdmin() ? " nav-4" : "") + '" aria-label="Secciones">' + items.map(function (it) {
       var on = section === it[0] ? " on" : "";
-      var badge = it[0] === "home" ? countBadge(pending) : "";
+      var badge = it[0] === "home" ? countBadge(pending) : (it[0] === "admin" ? countBadge(adminPending) : "");
       var ico = it[1] === "admin"
         ? '<span class="nav-svg" aria-hidden="true">' + icon("admin") + "</span>"
         : '<span class="nav-ico nav-ico-' + it[1] + '" aria-hidden="true"></span>';
@@ -6850,6 +7028,7 @@
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="edu"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Educación</b><small>" + esc(bookNow.title || "Libro, citas, lecturas y audios") + "</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="eventos"><span class="edu-ico ico-audio">' + icon("calendar") + "</span><span><b>Eventos</b><small>Seminarios, juntas y convenciones</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="cuentas"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Cuentas</b><small>Red, rachas, puntos, usuario y contraseña</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="ingresos"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Ingresos</b><small>Solicitudes para habilitar el acceso</small></span>" + countBadge(adminPendingCount(), "admin-pal-badge") + "</button>"
         + "</div>";
       return '<section class="screen flat edu-admin">' + body + "</section>";
     }
@@ -6927,6 +7106,8 @@
       body = backBar + '<p class="help">Elige una opción de Educación.</p>';
     } else if (ui.adminTab === "cuentas") {
       body = backBar + viewAdminCuentas();
+    } else if (ui.adminTab === "ingresos") {
+      body = backBar + viewAdminIngresos();
     } else {
       body = backBar;
     }
@@ -7885,7 +8066,7 @@
       personRow.name = db.settings.owner;
     }
     if (db.settings.businessName) personRow.businessName = db.settings.businessName;
-    personRow.checkins = clone(db.checkins || {});
+    if (personRow.checkins) delete personRow.checkins;
     var months = purchaseHistoryMonths();
     months.push(monthKey(L.todayISO()));
     months.forEach(function (ym) {
@@ -7966,11 +8147,7 @@
   }
 
   function netNeedsInvite() {
-    ensureNetworkSoft();
-    var id = readNetId();
-    if (id === "admin") return false;
-    if (id && netPerson(id) && netPerson(id).status === "active") return false;
-    return netPeople().some(function (p) { return p && p.id !== "admin"; });
+    return false;
   }
 
   function viewNetInvite() {
@@ -8224,27 +8401,55 @@
     return '<p class="help">La misma red, con racha, puntos, usuario y contraseña.</p>' + tree;
   }
 
+  function viewAdminIngresos() {
+    ensureNetwork();
+    var pending = (ui.adminSolicitudes || []).filter(function (row) { return row && row.status === "pending"; });
+    var others = (ui.adminSolicitudes || []).filter(function (row) { return row && row.status !== "pending"; });
+    function rowHtml(row) {
+      var sponsor = netPersonByCode(row.sponsorCode);
+      var open = ui.adminSolicitudId === row.amwayCode;
+      var sponsorName = sponsor ? (sponsor.name || sponsor.profileName || row.sponsorCode) : "Todavía no está en la red";
+      var detail = open
+        ? ('<div class="admin-solicitud-detail">'
+          + '<p class="help">Quedará debajo de quien la invitó. Si el código no es el correcto, cámbialo antes de habilitar.</p>'
+          + '<label class="field"><span>Código de quien invita</span><input class="input" id="admin-solicitud-sponsor" value="' + esc(row.sponsorCode || "") + '" autocapitalize="characters"></label>'
+          + '<p class="help">Ahora mismo ese código es: ' + esc(sponsorName) + "</p>"
+          + (ui.adminSolicitudNote ? '<p class="err">' + esc(ui.adminSolicitudNote) + "</p>" : "")
+          + (row.status === "pending"
+            ? '<button type="button" class="btn primary" data-act="admin-solicitud-ok" data-id="' + esc(row.amwayCode) + '">Habilitar acceso</button>'
+              + '<button type="button" class="btn ghost" data-act="admin-solicitud-no" data-id="' + esc(row.amwayCode) + '">Rechazar</button>'
+            : '<p class="help">' + (row.status === "approved" ? "Ya quedó habilitada." : "Esta solicitud quedó rechazada.") + "</p>")
+          + "</div>")
+        : "";
+      return '<article class="card admin-solicitud">'
+        + '<button type="button" class="admin-solicitud-open" data-act="admin-solicitud-open" data-id="' + esc(row.amwayCode) + '">'
+        + "<b>" + esc(row.name || "Sin nombre") + "</b>"
+        + "<small>Código " + esc(row.amwayCode || "") + (row.phone ? " · " + esc(row.phone) : "") + "</small>"
+        + "<small>Invita: " + esc(row.sponsorCode || "") + " · " + esc(sponsorName) + "</small>"
+        + "</button>"
+        + detail
+        + "</article>";
+    }
+    var pendingHtml = pending.map(rowHtml).join("") || '<p class="help">No hay solicitudes pendientes.</p>';
+    var otherHtml = others.length
+      ? '<h3 class="shop-label">Ya revisadas</h3>' + others.map(rowHtml).join("")
+      : "";
+    return '<p class="help">Cuando alguien pide entrar, llega aquí. Al habilitarla, indica debajo de quién queda en la red.</p>'
+      + '<h3 class="shop-label">Pendientes (' + pending.length + ")</h3>"
+      + pendingHtml
+      + otherHtml;
+  }
+
   function viewLeadNet() {
     var missingRoot = !netPerson("admin");
     ensureNetwork();
     if (missingRoot && isNetAdmin()) persist();
     var root = netPerson(netRootId());
-    var linkForm = "";
-    if (root && canLinkEntrepreneur(root.id)) {
-      linkForm = '<article class="card"><h3>Vincular a empresario</h3>'
-        + '<p class="help">Queda en tu primera línea. Pide el código de empresario Amway: ese código servirá después para entrar.</p>'
-        + '<label class="field"><span>Nombre</span><input class="input" id="net-link-name" placeholder="Nombre del empresario"></label>'
-        + '<label class="field"><span>Código de empresario Amway</span><input class="input" id="net-link-code" placeholder="Código" autocapitalize="characters"></label>'
-        + '<label class="field"><span>Celular</span><input class="input" id="net-link-phone" inputmode="tel" placeholder="300 000 0000"></label>'
-        + '<button type="button" class="btn primary" data-act="net-link-person">Vincular a empresario</button>'
-        + "</article>";
-    }
     var tree = root
       ? '<div class="net-tree">' + netPersonCard(root, 0) + "</div>"
       : '<p class="help">Aquí ves solo lo que está debajo de ti.</p>';
     return '<section class="screen plain lead-net">'
-      + '<p class="help">Ves tu red hacia abajo: quienes vinculaste y quienes ellos vincularon.</p>'
-      + linkForm
+      + '<p class="help">Ves tu red hacia abajo. Para ingresar a alguien nuevo, esa persona pide acceso con su código Amway y el administrador la deja debajo de quien la invitó.</p>'
       + tree
       + "</section>";
   }
@@ -8896,9 +9101,11 @@
     if (db && db.settings) db.settings.seenWelcome = true;
     writeSessionMark(true);
     cloudUser = user || cloudUser;
-    persist();
-    render();
-    return Promise.resolve();
+    return hydrateCloudNetwork(db).then(function () {
+      watchAdminSolicitudes();
+      persist();
+      render();
+    });
   }
   function signInAdminPhone(pass) {
     if (!window.AvanzaCloud || !window.AvanzaCloud.signInPhone) return Promise.reject(new Error("cloud"));
@@ -9025,11 +9232,18 @@
       body = '<p class="pin-help">Te enviamos al correo un enlace para crear una nueva contraseña e ingresar.</p>'
         + '<button type="button" class="btn enter" data-act="account-login">Volver</button>';
     } else if (ui.accountStep === "register-code") {
-      title = "Crear cuenta";
-      body = '<p class="pin-help">Escribe tu código de empresario Amway. Si tu upline no lo vinculó, no puedes crear la cuenta.</p>'
-        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Código" autocapitalize="characters">'
-        + '<button type="button" class="btn enter" data-act="account-code-ok">Continuar</button>'
+      title = "Pedir acceso";
+      body = '<p class="pin-help">Escribe tu código de empresario Amway y el de quien te invita. El administrador habilita el acceso y te deja debajo de esa persona.</p>'
+        + '<input class="account-input" id="account-owner" value="' + esc(ui.accountRequestName || ui.accountOwner || "") + '" placeholder="Tu nombre">'
+        + '<input class="account-input" id="account-code" value="' + esc(ui.accountCode) + '" placeholder="Tu código Amway" autocapitalize="characters">'
+        + '<input class="account-input" id="account-sponsor" value="' + esc(ui.accountSponsor || "") + '" placeholder="Código de quien te invita" autocapitalize="characters">'
+        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="Celular">'
+        + '<button type="button" class="btn enter" data-act="account-code-ok">Enviar solicitud</button>'
         + '<button type="button" class="btn enter alt" data-act="account-login">Ya tengo cuenta</button>';
+    } else if (ui.accountStep === "register-wait") {
+      title = "Solicitud enviada";
+      body = '<p class="pin-help">Tu solicitud quedó con el administrador. Cuando habilite el acceso, vuelve a Crear cuenta con tu código Amway.</p>'
+        + '<button type="button" class="btn enter" data-act="account-login">Volver</button>';
     } else if (ui.accountStep === "register-profile" || ui.accountStep === "profile-complete") {
       title = ui.accountStep === "profile-complete" ? "Tus datos" : "Crear cuenta";
       var countryPick = COUNTRIES.map(function (c) {
@@ -9140,7 +9354,11 @@
       enterReady();
       return Promise.resolve();
     }
-    return loadMemberBook(person.id, shared, person).then(function (book) {
+    return hydrateCloudNetwork(shared).then(function (state) {
+      db = state;
+      shared = state;
+      return loadMemberBook(person.id, shared, person);
+    }).then(function (book) {
       window.__n21PersonalBook = book;
       db = applyEntrepreneurState(shared, book);
       ensureShape();
@@ -9189,12 +9407,23 @@
     if (isAdminPhone(ui.accountPhone) || (user.email && String(user.email).indexOf("573212007484@phone.") === 0)) {
       return enterAdminSession(user);
     }
-    var person = netPersonByUid(user.uid) || netPersonByEmail(user.email) || netPersonByPhone(ui.accountPhone);
+    return cloudLookupPerson({ uid: user.uid, email: user.email, phone: ui.accountPhone }).then(function (found) {
+      return enterWithAccountReady(user, found);
+    });
+  }
+
+  function enterWithAccountReady(user, foundPerson) {
+    var gmailUser = !!(user.email && String(user.email).indexOf("@phone.latribu365.app") < 0);
+    var person = foundPerson || netPersonByUid(user.uid) || netPersonByEmail(user.email) || netPersonByPhone(ui.accountPhone);
     if (person && person.id === "admin") return enterAdminSession(user);
     if (!person || !person.authUid) {
       return rejectAccount("Esta cuenta todavía no está creada. Usa Crear cuenta con tu código de empresario.");
     }
-    var emailOk = !!(user.email && netPersonByEmail(user.email) && netPersonByEmail(user.email).id === person.id);
+    var emailWant = String(user.email || "").trim().toLowerCase();
+    var emailOk = !!(emailWant && (
+      String(person.authEmail || "").trim().toLowerCase() === emailWant
+      || (Array.isArray(person.authEmails) && person.authEmails.some(function (item) { return String(item || "").trim().toLowerCase() === emailWant; }))
+    ));
     if (!personHasUid(person, user.uid) && !emailOk) {
       return rejectAccount("Esa cuenta no coincide con el registro.");
     }
@@ -9238,8 +9467,14 @@
 
   function registerWithAccount(user) {
     var code = normalizeAmwayCode(ui.accountCode || readPendingAmway());
+    return cloudLookupPerson({ code: code, uid: user.uid }).then(function () {
+      return registerWithAccountReady(user, code);
+    });
+  }
+
+  function registerWithAccountReady(user, code) {
     var person = netPersonByCode(code);
-    if (!person) return rejectAccount("Tu upline todavía no vinculó ese código de empresario.");
+    if (!person) return rejectAccount("El administrador todavía no habilitó ese código de empresario.");
     if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con Gmail o celular.");
     var linked = netPersonByUid(user.uid);
     if (linked && linked.id !== person.id) return rejectAccount("Esta cuenta ya está unida a otro código de empresario.");
@@ -10573,7 +10808,30 @@
         ui.adminAccountId = "";
         ui.adminCuentaNote = "";
       } else {
-        loadAdminCuentas().then(function () { render(); });
+        var cuentasReady = window.AvanzaCloud && window.AvanzaCloud.loadRedPeople
+          ? window.AvanzaCloud.loadRedPeople().then(function (people) {
+            (people || []).forEach(rememberPerson);
+          }).catch(function () {})
+          : Promise.resolve();
+        cuentasReady.then(function () { return loadAdminCuentas(); }).then(function () { render(); });
+      }
+      if (ui.adminTab !== "ingresos") {
+        ui.adminSolicitudId = "";
+        ui.adminSolicitudNote = "";
+      } else {
+        watchAdminSolicitudes();
+        if (window.AvanzaCloud && window.AvanzaCloud.loadSolicitudes) {
+          window.AvanzaCloud.loadSolicitudes().then(function (rows) {
+            ui.adminSolicitudes = rows || [];
+            render();
+          }).catch(function () {});
+        }
+        if (window.AvanzaCloud && window.AvanzaCloud.loadRedPeople) {
+          window.AvanzaCloud.loadRedPeople().then(function (people) {
+            (people || []).forEach(rememberPerson);
+            render();
+          }).catch(function () {});
+        }
       }
       render();
       return;
@@ -10616,6 +10874,7 @@
       ui.adminCuentaUserDraft = nextPhone;
       ui.adminCuentaNote = "Guardando usuario…";
       render();
+      markPersonDirty(userPerson);
       persist().then(function (ok) {
         if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
           window.AvanzaCloud.saveAdminCuenta(userPerson.id, ui.adminCuentas[userPerson.id]).catch(function () {});
@@ -10633,6 +10892,7 @@
       var nextCuentaUser = ((document.getElementById("admin-cuenta-user") || {}).value || ui.adminCuentaUserDraft || "").trim();
       var restoreAccess = act === "admin-cuenta-restore";
       if (!cuenta) return;
+      markPersonDirty(cuenta);
       if (!accountHasPhoneLogin(cuenta)) {
         ui.adminCuentaNote = "Todavía no creó la cuenta.";
         render();
@@ -11299,33 +11559,91 @@
       render();
       return;
     }
-    if (act === "net-link-person") {
-      ensureNetwork();
-      var me = currentNetPerson();
-      if (!me || !canLinkEntrepreneur(me.id)) return;
-      var linkName = ((document.getElementById("net-link-name") || {}).value || "").trim();
-      var linkCode = normalizeAmwayCode((document.getElementById("net-link-code") || {}).value || "");
-      if (!linkName) { toast("Escribe el nombre del empresario."); return; }
-      if (!linkCode) { toast("Escribe el código de empresario Amway."); return; }
-      if (netCodeTaken(linkCode)) { toast("Ese código de empresario ya está vinculado."); return; }
-      var linked = {
-        id: L.uid("n"),
-        name: linkName,
-        phone: ((document.getElementById("net-link-phone") || {}).value || "").trim(),
-        amwayCode: linkCode,
-        sponsorId: me.id,
-        invite: linkCode,
-        status: "invited",
-        root: false,
-        diamond: false,
-        monthPoints: {},
-        leadGoals: {},
-        streak: 0,
-      };
-      db.network.people.push(linked);
-      persist();
-      toast("Empresario vinculado. Código: " + linked.amwayCode);
+    if (act === "admin-solicitud-open") {
+      if (!isAdmin()) return;
+      ui.adminSolicitudId = ui.adminSolicitudId === t.dataset.id ? "" : (t.dataset.id || "");
+      ui.adminSolicitudNote = "";
       render();
+      return;
+    }
+    if (act === "admin-solicitud-no") {
+      if (!isAdmin()) return;
+      var rejectCode = normalizeAmwayCode(t.dataset.id || ui.adminSolicitudId);
+      var rejectRow = (ui.adminSolicitudes || []).filter(function (row) { return row && row.amwayCode === rejectCode; })[0];
+      if (!rejectRow || !window.AvanzaCloud || !window.AvanzaCloud.saveSolicitud) return;
+      rejectRow.status = "rejected";
+      window.AvanzaCloud.saveSolicitud(rejectRow).then(function () {
+        ui.adminSolicitudNote = "";
+        toast("Solicitud rechazada.");
+        render();
+      }).catch(function () {
+        ui.adminSolicitudNote = "No pude rechazar la solicitud.";
+        render();
+      });
+      return;
+    }
+    if (act === "admin-solicitud-ok") {
+      if (!isAdmin()) return;
+      ensureNetwork();
+      var approveCode = normalizeAmwayCode(t.dataset.id || ui.adminSolicitudId);
+      var approveRow = (ui.adminSolicitudes || []).filter(function (row) { return row && row.amwayCode === approveCode; })[0];
+      if (!approveRow) return;
+      var sponsorTyped = normalizeAmwayCode(((document.getElementById("admin-solicitud-sponsor") || {}).value || approveRow.sponsorCode || ""));
+      if (!sponsorTyped) {
+        ui.adminSolicitudNote = "Escribe el código de quien invita.";
+        render();
+        return;
+      }
+      cloudLookupPerson({ code: sponsorTyped }).then(function (sponsor) {
+        if (!sponsor || sponsor.status !== "active") {
+          ui.adminSolicitudNote = "Ese código de quien invita no está activo en la red.";
+          render();
+          return;
+        }
+        return cloudLookupPerson({ code: approveCode }).then(function (existing) {
+          var person = existing;
+          if (!person) {
+            person = {
+              id: L.uid("n"),
+              name: approveRow.name || "",
+              phone: approveRow.phone || "",
+              amwayCode: approveCode,
+              sponsorId: sponsor.id,
+              invite: approveCode,
+              status: "invited",
+              root: false,
+              diamond: false,
+              monthPoints: {},
+              leadGoals: {},
+              streak: 0,
+            };
+            db.network.people.push(person);
+          } else {
+            person.sponsorId = sponsor.id;
+            person.amwayCode = approveCode;
+            person.invite = approveCode;
+            if (approveRow.name) person.name = person.name || approveRow.name;
+            if (approveRow.phone) person.phone = person.phone || approveRow.phone;
+            if (!person.authUid) person.status = "invited";
+          }
+          approveRow.sponsorCode = sponsorTyped;
+          approveRow.sponsorId = sponsor.id;
+          approveRow.personId = person.id;
+          approveRow.status = "approved";
+          var savePersonJob = window.AvanzaCloud.savePerson ? window.AvanzaCloud.savePerson(person) : Promise.resolve();
+          return savePersonJob.then(function () {
+            return window.AvanzaCloud.saveSolicitud(approveRow);
+          }).then(function () {
+            persist();
+            ui.adminSolicitudNote = "";
+            toast("Acceso habilitado. Quedó debajo de " + (sponsor.name || sponsorTyped) + ".");
+            render();
+          });
+        });
+      }).catch(function () {
+        ui.adminSolicitudNote = "No pude habilitar el acceso.";
+        render();
+      });
       return;
     }
     if (act === "net-invite-ok") {
@@ -12056,15 +12374,99 @@
     if (act === "account-code-ok") {
       ensureNetwork();
       var typed = normalizeAmwayCode(((document.getElementById("account-code") || {}).value || ""));
+      var sponsorTyped = normalizeAmwayCode(((document.getElementById("account-sponsor") || {}).value || ui.accountSponsor || ""));
+      var requestName = ((document.getElementById("account-owner") || {}).value || ui.accountRequestName || "").trim();
+      var requestPhone = ((document.getElementById("account-phone") || {}).value || ui.accountPhone || "").trim();
       ui.accountCode = typed;
+      ui.accountSponsor = sponsorTyped;
+      ui.accountRequestName = requestName;
+      ui.accountPhone = requestPhone;
       if (!typed) { ui.accountNote = "Escribe el código de empresario Amway."; render(); return; }
-      var foundCode = netPersonByCode(typed);
-      if (!foundCode) { ui.accountNote = "Tu upline todavía no vinculó ese código de empresario."; render(); return; }
-      if (foundCode.authUid) { ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular."; render(); return; }
-      writePendingAmway(typed);
-      ui.accountStep = "register-profile";
+      ui.accountBusy = true;
       ui.accountNote = "";
       render();
+      cloudLookupPerson({ code: typed }).then(function (foundCode) {
+        if (foundCode && foundCode.authUid) {
+          ui.accountBusy = false;
+          ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular.";
+          render();
+          return;
+        }
+        if (foundCode && !foundCode.authUid) {
+          writePendingAmway(typed);
+          ui.accountBusy = false;
+          ui.accountStep = "register-profile";
+          ui.accountNote = "";
+          render();
+          return;
+        }
+        var solicitudJob = window.AvanzaCloud && window.AvanzaCloud.loadSolicitud
+          ? window.AvanzaCloud.loadSolicitud(typed)
+          : Promise.resolve(null);
+        return solicitudJob.then(function (solicitud) {
+          if (solicitud && solicitud.status === "pending") {
+            ui.accountBusy = false;
+            ui.accountStep = "register-wait";
+            ui.accountNote = "";
+            render();
+            return;
+          }
+          if (solicitud && solicitud.status === "approved") {
+            ui.accountBusy = false;
+            ui.accountNote = "El acceso ya fue habilitado. Inténtalo de nuevo en un momento.";
+            render();
+            return;
+          }
+          if (!requestName) {
+            ui.accountBusy = false;
+            ui.accountNote = "Escribe tu nombre.";
+            render();
+            return;
+          }
+          if (!sponsorTyped) {
+            ui.accountBusy = false;
+            ui.accountNote = "Escribe el código de quien te invita.";
+            render();
+            return;
+          }
+          if (sponsorTyped === typed) {
+            ui.accountBusy = false;
+            ui.accountNote = "El código de quien te invita debe ser distinto al tuyo.";
+            render();
+            return;
+          }
+          return cloudLookupPerson({ code: sponsorTyped }).then(function (sponsor) {
+            if (!sponsor || sponsor.status !== "active") {
+              ui.accountBusy = false;
+              ui.accountNote = "Ese código de quien te invita no está en la red.";
+              render();
+              return;
+            }
+            if (!window.AvanzaCloud || !window.AvanzaCloud.saveSolicitud) {
+              ui.accountBusy = false;
+              ui.accountNote = "No pude enviar la solicitud.";
+              render();
+              return;
+            }
+            return window.AvanzaCloud.saveSolicitud({
+              amwayCode: typed,
+              sponsorCode: sponsorTyped,
+              name: requestName,
+              phone: requestPhone,
+              status: "pending",
+            }).then(function () {
+              ui.accountBusy = false;
+              ui.accountStep = "register-wait";
+              ui.accountNote = "";
+              render();
+            });
+          });
+        });
+      }).catch(function () {
+        ui.accountBusy = false;
+        ui.accountNote = "No pude revisar ese código. Inténtalo de nuevo.";
+        render();
+      });
       return;
     }
     if (act === "account-link-phone") {
@@ -12178,21 +12580,25 @@
       }
       ui.accountBusy = true;
       ui.accountNote = "";
-      var phonePerson = act === "account-phone-login" ? netPersonByPhone(phone) : null;
-      var loginEmail = phonePerson && phonePerson.authLoginEmail ? phonePerson.authLoginEmail : "";
-      var phoneJob = act === "account-phone-login" && isAdminPhone(phone)
-        ? signInAdminPhone(pass)
-        : (window.AvanzaCloud && window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"]
-          ? (act === "account-phone-register"
-            ? window.AvanzaCloud.registerPhone(phone, pass)
-            : window.AvanzaCloud.signInPhone(phone, pass, loginEmail))
-          : Promise.reject(new Error("cloud")));
-      phoneJob.then(function (user) {
-        var usedPass = pass;
-        pass = "";
-        if (isAdminPhone(phone)) return enterAdminSession(user);
-        return enterWithAccount(user).then(function () {
-          return rememberLoginSecret(usedPass, netPersonByUid(user && user.uid) || phonePerson || netPersonByPhone(phone));
+      var lookupPhone = act === "account-phone-login" && !isAdminPhone(phone)
+        ? cloudLookupPerson({ phone: phone })
+        : Promise.resolve(act === "account-phone-login" ? netPersonByPhone(phone) : null);
+      lookupPhone.then(function (phonePerson) {
+        var loginEmail = phonePerson && phonePerson.authLoginEmail ? phonePerson.authLoginEmail : "";
+        var phoneJob = act === "account-phone-login" && isAdminPhone(phone)
+          ? signInAdminPhone(pass)
+          : (window.AvanzaCloud && window.AvanzaCloud[act === "account-phone-register" ? "registerPhone" : "signInPhone"]
+            ? (act === "account-phone-register"
+              ? window.AvanzaCloud.registerPhone(phone, pass)
+              : window.AvanzaCloud.signInPhone(phone, pass, loginEmail))
+            : Promise.reject(new Error("cloud")));
+        return phoneJob.then(function (user) {
+          var usedPass = pass;
+          pass = "";
+          if (isAdminPhone(phone)) return enterAdminSession(user);
+          return enterWithAccount(user).then(function () {
+            return rememberLoginSecret(usedPass, netPersonByUid(user && user.uid) || phonePerson || netPersonByPhone(phone));
+          });
         });
       }).catch(function (err) {
         pass = "";
@@ -12217,9 +12623,10 @@
       ui.accountPhone = recoverRaw;
       var recoverPhone = phoneE164(recoverRaw);
       if (!recoverPhone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
-      var channel = recoveryChannel(recoverPhone);
       ui.accountBusy = true;
       ui.accountNote = "";
+      cloudLookupPerson({ phone: recoverPhone }).then(function () {
+      var channel = recoveryChannel(recoverPhone);
       if (channel.channel === "email") {
         if (!window.AvanzaCloud || !window.AvanzaCloud.sendResetEmail) {
           ui.accountBusy = false;
@@ -12257,6 +12664,11 @@
         ui.accountNote = err && err.code === "auth/operation-not-allowed"
           ? "Falta activar el envío al celular en Firebase."
           : accountErrorText(err);
+        render();
+      });
+      }).catch(function () {
+        ui.accountBusy = false;
+        ui.accountNote = "No pude revisar ese celular. Inténtalo de nuevo.";
         render();
       });
       return;

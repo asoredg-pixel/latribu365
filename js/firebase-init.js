@@ -33,6 +33,9 @@ import {
   getDocs,
   setDoc,
   collection,
+  query,
+  where,
+  limit,
   runTransaction,
   onSnapshot,
   serverTimestamp,
@@ -53,6 +56,86 @@ const fs = getFirestore(app);
 const ref = doc(fs, "negocio", "latribu365");
 function bookRef(personId) {
   return doc(fs, "empresarios", String(personId || ""));
+}
+function personRef(personId) {
+  return doc(fs, "red", String(personId || ""));
+}
+function photoRef(personId) {
+  return doc(fs, "redFotos", String(personId || ""));
+}
+function requestRef(code) {
+  return doc(fs, "solicitudes", String(code || ""));
+}
+function rowToPerson(row) {
+  var data = row && row.data ? (row.data() || {}) : {};
+  data.id = data.id || (row && row.id) || "";
+  return data;
+}
+function slimPersonDoc(person) {
+  var copy = JSON.parse(JSON.stringify(person || {}));
+  var photo = String(copy.photo || "");
+  delete copy.photo;
+  delete copy.checkins;
+  copy.id = String(copy.id || "");
+  copy.amwayCode = String(copy.amwayCode || copy.invite || "").replace(/\s+/g, "").toUpperCase();
+  copy.invite = copy.amwayCode;
+  copy.authUid = String(copy.authUid || "");
+  copy.authEmail = String(copy.authEmail || "").trim().toLowerCase();
+  copy.authPhone = String(copy.authPhone || copy.phone || "");
+  copy.authLoginEmail = String(copy.authLoginEmail || "");
+  copy.sponsorId = copy.id === "admin" ? "" : String(copy.sponsorId || "admin");
+  copy.authUids = Array.isArray(copy.authUids) ? copy.authUids.map(function (id) { return String(id || ""); }).filter(Boolean) : [];
+  if (copy.authUid && copy.authUids.indexOf(copy.authUid) < 0) copy.authUids.unshift(copy.authUid);
+  copy.authEmails = Array.isArray(copy.authEmails) ? copy.authEmails.map(function (item) { return String(item || "").trim().toLowerCase(); }).filter(Boolean) : [];
+  if (copy.authEmail && copy.authEmails.indexOf(copy.authEmail) < 0) copy.authEmails.unshift(copy.authEmail);
+  copy.updatedAt = serverTimestamp();
+  return { doc: copy, photo: photo };
+}
+function sharedNetworkState(state) {
+  var next = JSON.parse(JSON.stringify(state || {}));
+  var net = next.network && typeof next.network === "object" ? next.network : {};
+  next.network = {
+    rootId: String(net.rootId || ""),
+    diamondId: String(net.diamondId || ""),
+  };
+  return next;
+}
+function firstPerson(q) {
+  return getDocs(q).then(function (snap) {
+    var found = null;
+    snap.forEach(function (row) {
+      if (!found) found = rowToPerson(row);
+    });
+    return found;
+  });
+}
+function savePersonDoc(person) {
+  if (!person || !person.id) return Promise.resolve();
+  var pack = slimPersonDoc(person);
+  var jobs = [setDoc(personRef(pack.doc.id), pack.doc)];
+  if (pack.photo && pack.photo.indexOf("data:image") === 0) {
+    jobs.push(setDoc(photoRef(pack.doc.id), { photo: pack.photo, updatedAt: serverTimestamp() }));
+  }
+  return Promise.all(jobs).then(function () { return pack.doc.id; });
+}
+function savePeopleDocs(people) {
+  var list = Array.isArray(people) ? people.filter(function (p) { return p && p.id; }) : [];
+  var jobs = [];
+  list.forEach(function (person) { jobs.push(savePersonDoc(person)); });
+  return Promise.all(jobs).then(function () { return list.length; });
+}
+function attachPhotos(people) {
+  var list = Array.isArray(people) ? people : [];
+  if (!list.length) return Promise.resolve(list);
+  if (list.length > 40) return Promise.resolve(list);
+  var jobs = list.map(function (person) {
+    if (!person || !person.id) return Promise.resolve();
+    if (person.photo && String(person.photo).indexOf("data:image") === 0) return Promise.resolve();
+    return getDoc(photoRef(person.id)).then(function (snap) {
+      if (snap.exists() && snap.data() && snap.data().photo) person.photo = snap.data().photo;
+    }).catch(function () {});
+  });
+  return Promise.all(jobs).then(function () { return list; });
 }
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
@@ -428,22 +511,203 @@ const cloud = {
       });
     });
   },
-  saveNetwork: function (network, personId) {
+  savePerson: function (person) {
+    return savePersonDoc(person);
+  },
+  savePeople: function (people) {
+    return savePeopleDocs(people);
+  },
+  loadPerson: function (personId) {
+    return getDoc(personRef(personId)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var person = rowToPerson(snap);
+      return getDoc(photoRef(person.id)).then(function (photoSnap) {
+        if (photoSnap.exists() && photoSnap.data() && photoSnap.data().photo) person.photo = photoSnap.data().photo;
+        return person;
+      }).catch(function () { return person; });
+    });
+  },
+  loadRedPeople: function () {
+    return getDocs(collection(fs, "red")).then(function (snap) {
+      var people = [];
+      snap.forEach(function (row) { people.push(rowToPerson(row)); });
+      return attachPhotos(people);
+    });
+  },
+  loadRedScope: function (personId) {
+    var id = String(personId || "");
+    var have = {};
+    var people = [];
+    function add(person) {
+      if (!person || !person.id || have[person.id]) return;
+      have[person.id] = true;
+      people.push(person);
+    }
+    function loadOne(pid) {
+      return getDoc(personRef(pid)).then(function (snap) {
+        return snap.exists() ? rowToPerson(snap) : null;
+      });
+    }
+    function walkUp(person) {
+      add(person);
+      if (!person || !person.sponsorId || have[person.sponsorId]) return Promise.resolve();
+      return loadOne(person.sponsorId).then(function (up) {
+        if (!up) return;
+        return walkUp(up);
+      });
+    }
+    function walkDown(pid) {
+      return getDocs(query(collection(fs, "red"), where("sponsorId", "==", String(pid || "")))).then(function (snap) {
+        var kids = [];
+        snap.forEach(function (row) { kids.push(rowToPerson(row)); });
+        var chain = Promise.resolve();
+        kids.forEach(function (kid) {
+          chain = chain.then(function () {
+            add(kid);
+            return walkDown(kid.id);
+          });
+        });
+        return chain;
+      });
+    }
+    if (!id) return Promise.resolve([]);
+    return loadOne(id).then(function (me) {
+      if (!me) return [];
+      return walkUp(me).then(function () { return walkDown(id); }).then(function () {
+        return attachPhotos(people);
+      });
+    });
+  },
+  findPersonByCode: function (code) {
+    var want = String(code || "").replace(/\s+/g, "").toUpperCase();
+    if (!want) return Promise.resolve(null);
+    return firstPerson(query(collection(fs, "red"), where("amwayCode", "==", want), limit(1))).then(function (found) {
+      if (found) return found;
+      return firstPerson(query(collection(fs, "red"), where("invite", "==", want), limit(1)));
+    });
+  },
+  findPersonByUid: function (uid) {
+    var want = String(uid || "");
+    if (!want) return Promise.resolve(null);
+    return firstPerson(query(collection(fs, "red"), where("authUids", "array-contains", want), limit(1))).then(function (found) {
+      if (found) return found;
+      return firstPerson(query(collection(fs, "red"), where("authUid", "==", want), limit(1)));
+    });
+  },
+  findPersonByEmail: function (email) {
+    var want = String(email || "").trim().toLowerCase();
+    if (!want) return Promise.resolve(null);
+    return firstPerson(query(collection(fs, "red"), where("authEmails", "array-contains", want), limit(1))).then(function (found) {
+      if (found) return found;
+      return firstPerson(query(collection(fs, "red"), where("authEmail", "==", want), limit(1)));
+    });
+  },
+  findPersonByPhone: function (phone) {
+    var raw = String(phone || "").trim();
+    var digits = raw.replace(/\D+/g, "");
+    var wants = [];
+    function add(value) {
+      var item = String(value || "").trim();
+      if (item && wants.indexOf(item) < 0) wants.push(item);
+    }
+    add(raw);
+    add(digits);
+    if (digits.indexOf("57") === 0 && digits.length >= 12) add("+" + digits);
+    if (digits.length === 10) add("+57" + digits);
+    function next(index, field) {
+      if (index >= wants.length) {
+        if (field === "authPhone") return next(0, "phone");
+        return Promise.resolve(null);
+      }
+      return firstPerson(query(collection(fs, "red"), where(field, "==", wants[index]), limit(1))).then(function (found) {
+        return found || next(index + 1, field);
+      });
+    }
+    if (!wants.length) return Promise.resolve(null);
+    return next(0, "authPhone");
+  },
+  saveSolicitud: function (row) {
+    var code = String((row && row.amwayCode) || "").replace(/\s+/g, "").toUpperCase();
+    if (!code) return Promise.reject(new Error("code"));
+    return setDoc(requestRef(code), {
+      amwayCode: code,
+      sponsorCode: String((row && row.sponsorCode) || "").replace(/\s+/g, "").toUpperCase(),
+      name: String((row && row.name) || ""),
+      phone: String((row && row.phone) || ""),
+      status: String((row && row.status) || "pending"),
+      personId: String((row && row.personId) || ""),
+      sponsorId: String((row && row.sponsorId) || ""),
+      note: String((row && row.note) || ""),
+      updatedAt: serverTimestamp(),
+    });
+  },
+  loadSolicitud: function (code) {
+    var want = String(code || "").replace(/\s+/g, "").toUpperCase();
+    if (!want) return Promise.resolve(null);
+    return getDoc(requestRef(want)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data() || {};
+      data.id = snap.id;
+      data.amwayCode = data.amwayCode || snap.id;
+      return data;
+    });
+  },
+  loadSolicitudes: function () {
+    return getDocs(collection(fs, "solicitudes")).then(function (snap) {
+      var rows = [];
+      snap.forEach(function (row) {
+        var data = row.data() || {};
+        data.id = row.id;
+        data.amwayCode = data.amwayCode || row.id;
+        rows.push(data);
+      });
+      return rows;
+    });
+  },
+  listenSolicitudes: function (cb) {
+    return onSnapshot(collection(fs, "solicitudes"), function (snap) {
+      var rows = [];
+      snap.forEach(function (row) {
+        var data = row.data() || {};
+        data.id = row.id;
+        data.amwayCode = data.amwayCode || row.id;
+        rows.push(data);
+      });
+      cb(rows);
+    });
+  },
+  stripEmbeddedNetwork: function () {
     return runTransaction(fs, function (tx) {
       return tx.get(ref).then(function (snap) {
-        if (!snap.exists()) throw new Error("missing");
+        if (!snap.exists()) return 0;
         const data = snap.data() || {};
         const state = data.state || {};
-        state.network = personId
-          ? mergeMemberNetwork(state.network, network, String(personId || ""))
-          : JSON.parse(JSON.stringify(network || {}));
+        const people = state.network && Array.isArray(state.network.people) ? state.network.people : [];
+        if (!people.length) return data.rev || 0;
         const next = (data.rev || 0) + 1;
         tx.set(ref, {
           rev: next,
-          state: state,
+          state: sharedNetworkState(state),
           updatedAt: serverTimestamp(),
         });
         return next;
+      });
+    });
+  },
+  saveNetwork: function (network, personId) {
+    var people = network && Array.isArray(network.people) ? network.people : [];
+    if (personId) {
+      var mine = null;
+      people.forEach(function (row) { if (row && row.id === personId) mine = row; });
+      return savePersonDoc(mine).then(function () {
+        return getDoc(ref).then(function (snap) {
+          return snap.exists() ? ((snap.data() || {}).rev || 0) : 0;
+        });
+      });
+    }
+    return savePeopleDocs(people).then(function () {
+      return getDoc(ref).then(function (snap) {
+        return snap.exists() ? ((snap.data() || {}).rev || 0) : 0;
       });
     });
   },
@@ -466,7 +730,7 @@ const cloud = {
         const next = current + 1;
         tx.set(ref, {
           rev: next,
-          state: JSON.parse(JSON.stringify(state)),
+          state: sharedNetworkState(state),
           updatedAt: serverTimestamp(),
         });
         return next;

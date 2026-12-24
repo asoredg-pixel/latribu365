@@ -2,6 +2,7 @@ rules_version = '2';
 
 // Datos del negocio. No hay archivos aquí.
 // Entra quien tenga sesión. El ingreso de cada persona es con contraseña.
+// La red vive en red/{personId} para no llenar el documento único.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -65,6 +66,53 @@ service cloud.firestore {
         && request.resource.data.state == resource.data.state
         && request.resource.data.authUid == resource.data.authUid
         && request.resource.data.authUids is list;
+      allow delete: if false;
+    }
+
+    function ownsPerson() {
+      return resource.data.authUid == request.auth.uid
+        || (resource.data.authUids is list && request.auth.uid in resource.data.authUids);
+    }
+
+    function claimingInvite() {
+      return (!("authUid" in resource.data) || resource.data.authUid == "")
+        && request.resource.data.authUid == request.auth.uid;
+    }
+
+    match /red/{personId} {
+      allow get, list: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.id == personId;
+      allow update: if signedIn() && (
+        isAdminAuth()
+        || ownsPerson()
+        || claimingInvite()
+      );
+      allow delete: if false;
+    }
+
+    match /redFotos/{personId} {
+      allow get: if signedIn();
+      allow list: if isAdminAuth();
+      allow create, update: if signedIn();
+      allow delete: if false;
+    }
+
+    match /solicitudes/{code} {
+      allow get: if signedIn();
+      allow list: if isAdminAuth();
+      allow create: if signedIn()
+        && request.resource.data.amwayCode == code
+        && request.resource.data.status == "pending"
+        && request.resource.data.sponsorCode is string
+        && request.resource.data.sponsorCode.size() > 0;
+      allow update: if isAdminAuth()
+        || (
+          signedIn()
+          && resource.data.status != "approved"
+          && request.resource.data.amwayCode == code
+          && request.resource.data.status == "pending"
+        );
       allow delete: if false;
     }
   }
