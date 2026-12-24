@@ -16,6 +16,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isAdminAuth() {
+      return signedIn() && (
+        request.auth.token.email == "573212007484@phone.latribu365.app"
+        || request.auth.token.email == "3212007484@phone.latribu365.app"
+      );
+    }
+
+    match /adminCuentas/{personId} {
+      allow read, write: if isAdminAuth();
+    }
+
     match /empresarios/{personId} {
       allow get: if signedIn() && (
         !exists(/databases/$(database)/documents/empresarios/$(personId))

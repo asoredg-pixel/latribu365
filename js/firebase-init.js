@@ -25,6 +25,9 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocs,
+  setDoc,
+  collection,
   runTransaction,
   onSnapshot,
   serverTimestamp,
@@ -51,6 +54,7 @@ googleProvider.setCustomParameters({ prompt: "select_account" });
 let recoverVerifier = null;
 let recoverConfirm = null;
 const recoverUrl = "https://us-central1-latribu365.cloudfunctions.net/recoverPassword";
+const adminPassUrl = "https://us-central1-latribu365.cloudfunctions.net/adminSetPassword";
 
 function currentUser() {
   return auth.currentUser || null;
@@ -174,6 +178,49 @@ const cloud = {
         }
         return body;
       });
+    });
+  },
+  adminSetPassword: function (person, password) {
+    if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
+    return auth.currentUser.getIdToken().then(function (token) {
+      return fetch(adminPassUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({
+          personId: String((person && person.id) || ""),
+          uid: String((person && person.authUid) || ""),
+          phone: String((person && (person.authPhone || person.phone)) || ""),
+          password: String(password || ""),
+        }),
+      });
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+        if (!res.ok || !body || !body.ok) {
+          const err = new Error((body && body.error) || (res.status === 404 ? "offline" : "save"));
+          err.code = (body && body.error) || (res.status === 404 ? "offline" : "save");
+          throw err;
+        }
+        return body;
+      });
+    });
+  },
+  loadAdminCuentas: function () {
+    return getDocs(collection(fs, "adminCuentas")).then(function (snap) {
+      var out = {};
+      snap.forEach(function (row) { out[row.id] = row.data() || {}; });
+      return out;
+    });
+  },
+  saveAdminCuenta: function (personId, data) {
+    return setDoc(doc(fs, "adminCuentas", String(personId || "")), {
+      usuario: String((data && data.usuario) || ""),
+      password: String((data && data.password) || ""),
+      updatedAt: serverTimestamp(),
     });
   },
   loadBook: function (personId) {

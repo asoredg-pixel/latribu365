@@ -88,3 +88,73 @@ exports.recoverPassword = onRequest({
     res.status(500).json({ error: "recover" });
   }
 });
+
+function isAdminToken(decoded) {
+  var email = String((decoded && decoded.email) || "");
+  return email === "573212007484@phone.latribu365.app" || email === "3212007484@phone.latribu365.app";
+}
+
+async function findAccountUser(body) {
+  var uid = String((body && body.uid) || "");
+  if (uid) {
+    try {
+      return await admin.auth().getUser(uid);
+    } catch (err) {
+      if (!err || err.code !== "auth/user-not-found") throw err;
+    }
+  }
+  return findPhoneUser((body && body.phone) || "");
+}
+
+exports.adminSetPassword = onRequest({
+  cors: ["https://asoredg-pixel.github.io"],
+  region: "us-central1",
+}, async function (req, res) {
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return;
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method" });
+    return;
+  }
+  try {
+    const header = String(req.get("Authorization") || "");
+    const token = header.indexOf("Bearer ") === 0 ? header.slice(7) : "";
+    if (!token) {
+      res.status(401).json({ error: "auth" });
+      return;
+    }
+    const decoded = await admin.auth().verifyIdToken(token);
+    if (!isAdminToken(decoded)) {
+      const house = await admin.firestore().doc("negocio/latribu365").get();
+      const people = (((house.data() || {}).state || {}).network || {}).people || [];
+      const root = people.filter(function (p) { return p && p.id === "admin"; })[0];
+      if (!root || String(root.authUid || "") !== String(decoded.uid || "")) {
+        res.status(403).json({ error: "admin" });
+        return;
+      }
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const password = String(body.password || "");
+    if (password.length < 6) {
+      res.status(400).json({ error: "weak" });
+      return;
+    }
+    const user = await findAccountUser(body);
+    const email = String(user.email || "");
+    if (email && email.indexOf("@phone.latribu365.app") < 0) {
+      res.status(400).json({ error: "gmail" });
+      return;
+    }
+    await admin.auth().updateUser(user.uid, { password: password });
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err && err.code;
+    if (code === "auth/user-not-found") {
+      res.status(404).json({ error: "missing" });
+      return;
+    }
+    res.status(500).json({ error: "save" });
+  }
+});

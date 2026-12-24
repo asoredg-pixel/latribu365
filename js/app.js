@@ -28,6 +28,10 @@
   ui.accountGender = "";
   ui.accountForgot = false;
   ui.accountRecoverPass = "";
+  ui.adminAccountId = "";
+  ui.adminCuentas = {};
+  ui.adminCuentasBusy = false;
+  ui.adminCuentaNote = "";
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -6814,6 +6818,7 @@
         + '<div class="admin-home-pals">'
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="edu"><span class="edu-ico ico-lectura">' + icon("bookOpen") + "</span><span><b>Educación</b><small>" + esc(bookNow.title || "Libro, citas, lecturas y audios") + "</small></span></button>"
         + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="eventos"><span class="edu-ico ico-audio">' + icon("calendar") + "</span><span><b>Eventos</b><small>Seminarios, juntas y convenciones</small></span></button>"
+        + '<button type="button" class="admin-home-pal" data-act="admin-tab" data-to="cuentas"><span class="edu-ico ico-club">' + icon("people") + "</span><span><b>Cuentas</b><small>Red, rachas, puntos, usuario y contraseña</small></span></button>"
         + "</div>";
       return '<section class="screen flat edu-admin">' + body + "</section>";
     }
@@ -6889,6 +6894,8 @@
         + '<h3 class="shop-label">Eventos (' + (db.edu.events || []).length + ")</h3>" + eventRows;
     } else if (ui.adminTab === "edu") {
       body = backBar + '<p class="help">Elige una opción de Educación.</p>';
+    } else if (ui.adminTab === "cuentas") {
+      body = backBar + viewAdminCuentas();
     } else {
       body = backBar;
     }
@@ -8017,6 +8024,95 @@
       + "</article>"
       + "</div>"
       + "</section>";
+  }
+
+  function accountUsuario(person) {
+    if (!person) return "";
+    if (person.id === "admin") return person.authPhone || ADMIN_PHONE;
+    if (person.authEmail && String(person.authEmail).indexOf("@phone.latribu365.app") < 0) return person.authEmail;
+    if (person.authPhone) return person.authPhone;
+    if (person.phone) return phoneE164(person.phone) || person.phone;
+    return "";
+  }
+
+  function accountIsGmail(person) {
+    var email = person && person.authEmail ? String(person.authEmail) : "";
+    return !!(email && email.indexOf("@phone.latribu365.app") < 0);
+  }
+
+  function accountHasPhoneLogin(person) {
+    if (!person) return false;
+    if (person.id === "admin") return true;
+    if (accountIsGmail(person)) return false;
+    return !!(person.authUid && (person.authPhone || person.phone));
+  }
+
+  function savedAccountPass(personId) {
+    var row = ui.adminCuentas && ui.adminCuentas[personId];
+    return row && row.password ? String(row.password) : "";
+  }
+
+  function loadAdminCuentas() {
+    if (!window.AvanzaCloud || !window.AvanzaCloud.loadAdminCuentas) return Promise.resolve();
+    ui.adminCuentasBusy = true;
+    return window.AvanzaCloud.loadAdminCuentas().then(function (rows) {
+      ui.adminCuentas = rows || {};
+      ui.adminCuentasBusy = false;
+    }).catch(function () {
+      ui.adminCuentasBusy = false;
+    });
+  }
+
+  function adminAccountCard(person, gen) {
+    var ym = monthKey(L.todayISO());
+    var streak = personStreak(person);
+    var personal = personMonthPoints(person, ym);
+    var group = personGroupPoints(person, ym);
+    var kids = netChildren(person.id);
+    var open = ui.adminAccountId === person.id;
+    var usuario = accountUsuario(person);
+    var bits = [];
+    if (streak > 0) bits.push('<span class="net-chip fire" aria-label="' + streak + (streak === 1 ? " día de racha" : " días de racha") + '"><span class="net-fire" aria-hidden="true">🔥</span>' + streak + "</span>");
+    bits.push('<span class="net-chip">PV ' + formatBuyPoints(personal) + "</span>");
+    bits.push('<span class="net-chip group">Grupo ' + formatBuyPoints(group) + "</span>");
+    var detail = "";
+    if (open) {
+      var passNow = savedAccountPass(person.id);
+      var gmail = accountIsGmail(person);
+      var phoneLogin = accountHasPhoneLogin(person);
+      detail = '<div class="admin-cuenta">'
+        + '<label class="field"><span>Usuario</span><input class="input" value="' + esc(usuario || "Sin cuenta") + '" readonly></label>'
+        + (gmail
+          ? '<p class="help">Esta cuenta entra con Gmail.</p>'
+          : ('<label class="field"><span>Contraseña</span><input class="input admin-cuenta-pass" value="' + esc(passNow || "") + '" placeholder="' + (passNow ? "" : "Aún no hay una clave guardada aquí") + '" readonly></label>'
+            + (phoneLogin
+              ? '<label class="field"><span>Nueva contraseña</span><input class="input" id="admin-cuenta-pass" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres"></label>'
+                + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>'
+              : '<p class="help">Todavía no creó la cuenta.</p>')))
+        + (ui.adminCuentaNote ? '<p class="help">' + esc(ui.adminCuentaNote) + "</p>" : "")
+        + "</div>";
+    }
+    var kidsHtml = kids.map(function (child) { return adminAccountCard(child, gen + 1); }).join("");
+    var role = (person.root || person.id === "admin") ? "Principal" : ("Generación " + gen);
+    return '<article class="net-node gen-' + Math.min(gen, 6) + '">'
+      + '<button type="button" class="net-person" data-act="admin-cuenta-open" data-id="' + esc(person.id) + '">'
+      + personAvatarHtml(person)
+      + '<span class="net-copy"><b>' + esc(person.name || "Sin nombre") + "</b>"
+      + "<small>" + role + (person.status === "invited" ? " · espera registro" : "") + (usuario ? " · " + esc(usuario) : "") + "</small>"
+      + '<span class="net-chips">' + bits.join("") + "</span></span>"
+      + "</button>"
+      + detail
+      + (kidsHtml ? '<div class="net-kids">' + kidsHtml + "</div>" : "")
+      + "</article>";
+  }
+
+  function viewAdminCuentas() {
+    ensureNetwork();
+    var root = netPerson("admin") || netPerson(netRootPersonId());
+    var tree = root
+      ? '<div class="net-tree">' + adminAccountCard(root, 0) + "</div>"
+      : '<p class="help">Aún no hay cuentas en la red.</p>';
+    return '<p class="help">La misma red, con racha, puntos, usuario y contraseña.</p>' + tree;
   }
 
   function viewLeadNet() {
@@ -10284,7 +10380,72 @@
         ui.adminEventDraft = null;
         ui.adminEventForm = false;
       }
+      if (ui.adminTab !== "cuentas") {
+        ui.adminAccountId = "";
+        ui.adminCuentaNote = "";
+      } else {
+        loadAdminCuentas().then(function () { render(); });
+      }
       render();
+      return;
+    }
+    if (act === "admin-cuenta-open") {
+      if (!isAdmin()) return;
+      ui.adminAccountId = ui.adminAccountId === t.dataset.id ? "" : (t.dataset.id || "");
+      ui.adminCuentaNote = "";
+      render();
+      return;
+    }
+    if (act === "admin-cuenta-save") {
+      if (!isAdmin()) return;
+      var cuenta = netPerson(t.dataset.id || ui.adminAccountId);
+      var nextCuentaPass = String(((document.getElementById("admin-cuenta-pass") || {}).value || ""));
+      if (!cuenta) return;
+      if (accountIsGmail(cuenta)) {
+        ui.adminCuentaNote = "Esta cuenta entra con Gmail.";
+        render();
+        return;
+      }
+      if (!accountHasPhoneLogin(cuenta)) {
+        ui.adminCuentaNote = "Todavía no creó la cuenta.";
+        render();
+        return;
+      }
+      if (nextCuentaPass.length < 6) {
+        ui.adminCuentaNote = "La contraseña debe tener al menos 6 caracteres.";
+        render();
+        return;
+      }
+      ui.adminCuentaNote = "Guardando…";
+      render();
+      var saveJob;
+      var selfAdmin = cuenta.id === "admin" && phoneAccountUser() && window.AvanzaCloud && window.AvanzaCloud.updatePassword;
+      if (selfAdmin) saveJob = window.AvanzaCloud.updatePassword(nextCuentaPass);
+      else if (window.AvanzaCloud && window.AvanzaCloud.adminSetPassword) saveJob = window.AvanzaCloud.adminSetPassword(cuenta, nextCuentaPass);
+      else saveJob = Promise.reject(new Error("cloud"));
+      saveJob.then(function () {
+        var usuario = accountUsuario(cuenta);
+        ui.adminCuentas = ui.adminCuentas || {};
+        ui.adminCuentas[cuenta.id] = { usuario: usuario, password: nextCuentaPass };
+        if (window.AvanzaCloud && window.AvanzaCloud.saveAdminCuenta) {
+          return window.AvanzaCloud.saveAdminCuenta(cuenta.id, { usuario: usuario, password: nextCuentaPass }).catch(function () {});
+        }
+      }).then(function () {
+        ui.adminCuentaNote = "Contraseña actualizada.";
+        render();
+      }).catch(function (err) {
+        var code = err && err.code;
+        ui.adminCuentaNote = code === "offline"
+          ? "No pude cambiar la contraseña de ingreso. Falta publicar esa función en Firebase."
+          : (code === "gmail"
+            ? "Esta cuenta entra con Gmail."
+            : (code === "missing"
+              ? "Esa cuenta no está en Firebase."
+              : (code === "auth/requires-recent-login"
+                ? "Cierra sesión, entra de nuevo y vuelve a ajustar la contraseña."
+                : "No pude ajustar la contraseña.")));
+        render();
+      });
       return;
     }
     if (act === "admin-edu-pane") {
@@ -10997,6 +11158,12 @@
           ui.adminEventId = "";
           ui.adminEventImages = [];
           ui.adminEventDraft = null;
+          render();
+          return;
+        }
+        if (ui.adminTab === "cuentas" && ui.adminAccountId) {
+          ui.adminAccountId = "";
+          ui.adminCuentaNote = "";
           render();
           return;
         }

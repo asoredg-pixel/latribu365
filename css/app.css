@@ -3927,6 +3927,12 @@ body.lib-dragging-books .lib-queue-book { cursor: grabbing; }
   border-left: 2px solid #d7e3e6; display: grid; gap: 8px;
 }
 .net-add { padding: 4px 2px 8px; }
+.admin-cuenta {
+  background: #fff; border: 1px solid rgba(20, 33, 43, 0.08);
+  border-radius: 16px; padding: 12px; display: grid; gap: 8px;
+}
+.admin-cuenta .field { margin: 0; }
+.admin-cuenta-pass { font-weight: 750; letter-spacing: .04em; }
 .bonus-row {
   display: flex; justify-content: space-between; gap: 8px;
   padding: 8px 0; border-top: 1px solid var(--line);
