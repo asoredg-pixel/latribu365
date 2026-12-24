@@ -26,6 +26,8 @@
   ui.accountBusiness = "";
   ui.accountCountry = "";
   ui.accountGender = "";
+  ui.accountForgot = false;
+  ui.accountRecoverPass = "";
   var leadSaveTimer = 0;
   var NET_KEY = "n21-net-id";
   var BONUS_PV = [
@@ -8738,6 +8740,14 @@
     return netPeople().filter(function (p) { return p && String(p.authEmail || "").trim().toLowerCase() === want; })[0] || null;
   }
 
+  function recoveryChannel(phone) {
+    if (isAdminPhone(phone)) return { channel: "phone" };
+    var person = netPersonByPhone(phone);
+    var email = person && person.authEmail ? String(person.authEmail).trim() : "";
+    if (email && email.indexOf("@phone.latribu365.app") < 0) return { channel: "email", email: email };
+    return { channel: "phone" };
+  }
+
   function netPersonByPhone(phone) {
     var want = phoneE164(phone) || String(phone || "");
     if (!want) return null;
@@ -8777,7 +8787,31 @@
         + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
         + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password">'
         + '<button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>'
+        + (ui.accountForgot
+          ? '<p class="pin-help">¿Olvidaste la contraseña?</p><button type="button" class="btn enter" data-act="account-forgot-yes">Sí, enviar nueva</button><button type="button" class="btn enter alt" data-act="account-forgot-no">No</button>'
+          : "")
         + '<button type="button" class="btn enter alt" data-act="account-login">Volver</button>';
+    } else if (ui.accountStep === "recover-ask") {
+      title = "Recuperar contraseña";
+      body = '<p class="pin-help">¿Olvidaste la contraseña?</p>'
+        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<button type="button" class="btn enter" data-act="account-forgot-yes">Sí, enviar nueva</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-forgot-no">No</button>';
+    } else if (ui.accountStep === "recover-code") {
+      title = "Recuperar contraseña";
+      body = '<p class="pin-help">Escribe el código que llegó al celular. Después te mostramos la nueva contraseña para ingresar.</p>'
+        + '<input class="account-input" id="account-code-sms" inputmode="numeric" placeholder="Código">'
+        + '<div id="recover-captcha"></div>'
+        + '<button type="button" class="btn enter" data-act="account-recover-code">Continuar</button>'
+        + '<button type="button" class="btn enter alt" data-act="account-phone">Volver</button>';
+    } else if (ui.accountStep === "recover-done") {
+      title = "Recuperar contraseña";
+      body = '<p class="pin-help">Confirmamos tu celular. Tu nueva contraseña para ingresar es <b>' + esc(ui.accountRecoverPass) + "</b></p>"
+        + '<button type="button" class="btn enter" data-act="account-recover-enter">Entrar</button>';
+    } else if (ui.accountStep === "recover-email") {
+      title = "Recuperar contraseña";
+      body = '<p class="pin-help">Te enviamos al correo un enlace para crear una nueva contraseña e ingresar.</p>'
+        + '<button type="button" class="btn enter" data-act="account-login">Volver</button>';
     } else if (ui.accountStep === "register-code") {
       title = "Crear cuenta";
       body = '<p class="pin-help">Escribe tu código de empresario Amway. Si tu upline no lo vinculó, no puedes crear la cuenta.</p>'
@@ -11496,6 +11530,8 @@
       ui.accountOpen = false;
       ui.accountBusy = false;
       ui.accountNote = "";
+      ui.accountForgot = false;
+      ui.accountRecoverPass = "";
       writePendingAmway("");
       render();
       return;
@@ -11503,6 +11539,8 @@
     if (act === "account-login") {
       ui.accountStep = "login";
       ui.accountCode = "";
+      ui.accountForgot = false;
+      ui.accountRecoverPass = "";
       writePendingAmway("");
       ui.accountNote = "";
       render();
@@ -11617,6 +11655,122 @@
         return enterWithAccount(user);
       }).catch(function (err) {
         pass = "";
+        ui.accountBusy = false;
+        ui.accountNote = accountErrorText(err);
+        var badPass = err && (err.code === "auth/invalid-credential" || err.code === "auth/wrong-password" || err.code === "auth/user-not-found" || err.code === "auth/invalid-email");
+        ui.accountForgot = !!(act === "account-phone-login" && badPass);
+        if (ui.accountForgot) ui.accountNote = "Celular o contraseña incorrectos. ¿Olvidaste la contraseña?";
+        render();
+      });
+      return;
+    }
+    if (act === "account-forgot-no") {
+      ui.accountForgot = false;
+      ui.accountStep = "login-phone";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-forgot-yes") {
+      var recoverRaw = ((document.getElementById("account-phone") || {}).value || ui.accountPhone || "").trim();
+      ui.accountPhone = recoverRaw;
+      var recoverPhone = phoneE164(recoverRaw);
+      if (!recoverPhone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
+      var channel = recoveryChannel(recoverPhone);
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      if (channel.channel === "email") {
+        if (!window.AvanzaCloud || !window.AvanzaCloud.sendResetEmail) {
+          ui.accountBusy = false;
+          ui.accountNote = "No pude enviar el correo. Inténtalo de nuevo.";
+          render();
+          return;
+        }
+        window.AvanzaCloud.sendResetEmail(channel.email).then(function () {
+          ui.accountBusy = false;
+          ui.accountForgot = false;
+          ui.accountStep = "recover-email";
+          render();
+        }).catch(function (err) {
+          ui.accountBusy = false;
+          ui.accountNote = accountErrorText(err);
+          render();
+        });
+        return;
+      }
+      if (!window.AvanzaCloud || !window.AvanzaCloud.sendPhoneCode) {
+        ui.accountBusy = false;
+        ui.accountNote = "No pude enviar el código al celular. Inténtalo de nuevo.";
+        render();
+        return;
+      }
+      ui.accountStep = "recover-code";
+      render();
+      window.AvanzaCloud.sendPhoneCode(recoverPhone, "recover-captcha").then(function () {
+        ui.accountBusy = false;
+        ui.accountNote = "Te enviamos un código al celular para crear la nueva contraseña.";
+        render();
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        ui.accountStep = "recover-ask";
+        ui.accountNote = err && err.code === "auth/operation-not-allowed"
+          ? "Falta activar el envío al celular en Firebase."
+          : accountErrorText(err);
+        render();
+      });
+      return;
+    }
+    if (act === "account-recover-code") {
+      var sms = String(((document.getElementById("account-code-sms") || {}).value || "")).trim();
+      var recoverTo = phoneE164(ui.accountPhone);
+      if (!sms) { ui.accountNote = "Escribe el código que llegó al celular."; render(); return; }
+      if (!window.AvanzaCloud || !window.AvanzaCloud.confirmPhoneCode || !window.AvanzaCloud.recoverPassword) return;
+      ui.accountBusy = true;
+      ui.accountNote = "";
+      window.AvanzaCloud.confirmPhoneCode(sms).then(function () {
+        return window.AvanzaCloud.recoverPassword(recoverTo);
+      }).then(function (body) {
+        ui.accountRecoverPass = body.password;
+        ui.accountStep = "recover-done";
+        ui.accountNote = "";
+        var finishRecover = function () {
+          ui.accountBusy = false;
+          render();
+        };
+        if (!window.AvanzaCloud.signOut) {
+          finishRecover();
+          return;
+        }
+        return window.AvanzaCloud.signOut().then(function () {
+          return window.AvanzaCloud.enter ? window.AvanzaCloud.enter() : null;
+        }).then(finishRecover).catch(finishRecover);
+      }).catch(function (err) {
+        ui.accountBusy = false;
+        var code = err && err.code;
+        ui.accountNote = code === "missing"
+          ? "Ese celular no tiene una cuenta."
+          : (code === "offline"
+            ? "La recuperación todavía no está publicada en Firebase."
+            : (code === "auth/invalid-verification-code" || code === "auth/code-expired"
+              ? "El código no es válido. Pide otro e inténtalo de nuevo."
+              : "No pude crear la nueva contraseña. Inténtalo de nuevo."));
+        render();
+      });
+      return;
+    }
+    if (act === "account-recover-enter") {
+      var enterPhone = phoneE164(ui.accountPhone);
+      var enterPass = ui.accountRecoverPass;
+      if (!enterPhone || !enterPass) { ui.accountStep = "login-phone"; render(); return; }
+      ui.accountBusy = true;
+      var enterJob = isAdminPhone(enterPhone)
+        ? signInAdminPhone(enterPass)
+        : window.AvanzaCloud.signInPhone(enterPhone, enterPass);
+      enterJob.then(function (user) {
+        ui.accountRecoverPass = "";
+        if (isAdminPhone(enterPhone)) return enterAdminSession(user);
+        return enterWithAccount(user);
+      }).catch(function (err) {
         ui.accountBusy = false;
         ui.accountNote = accountErrorText(err);
         render();
@@ -12319,6 +12473,8 @@
     cloudUser = ev.detail || null;
     if (!authReady) return;
     if (ui.accountBusy) return;
+    if (ui.accountOpen && (ui.accountStep === "recover-code" || ui.accountStep === "recover-done" || ui.accountStep === "recover-ask" || ui.accountStep === "recover-email")) return;
+    if (cloudUser && cloudUser.phoneNumber && !cloudUser.email) return;
     if (!cloudUser) {
       if (sessionFresh()) {
         resumeFreshSession().then(function (ok) {

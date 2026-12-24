@@ -17,6 +17,9 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   updatePassword,
+  sendPasswordResetEmail,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore,
@@ -45,6 +48,9 @@ function bookRef(personId) {
 }
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+let recoverVerifier = null;
+let recoverConfirm = null;
+const recoverUrl = "https://us-central1-latribu365.cloudfunctions.net/recoverPassword";
 
 function currentUser() {
   return auth.currentUser || null;
@@ -122,6 +128,53 @@ const cloud = {
   updatePassword: function (next) {
     if (!auth.currentUser || auth.currentUser.isAnonymous) return Promise.reject(new Error("no-user"));
     return updatePassword(auth.currentUser, String(next || ""));
+  },
+  sendResetEmail: function (email) {
+    return sendPasswordResetEmail(auth, String(email || ""));
+  },
+  sendPhoneCode: function (phone, boxId) {
+    recoverConfirm = null;
+    if (recoverVerifier) {
+      try { recoverVerifier.clear(); } catch (e) {}
+      recoverVerifier = null;
+    }
+    recoverVerifier = new RecaptchaVerifier(auth, boxId || "recover-captcha", { size: "invisible" });
+    return leaveAnonymous().then(function () {
+      return signInWithPhoneNumber(auth, String(phone || ""), recoverVerifier);
+    }).then(function (confirm) {
+      recoverConfirm = confirm;
+      return true;
+    });
+  },
+  confirmPhoneCode: function (code) {
+    if (!recoverConfirm) return Promise.reject(new Error("no-code"));
+    return recoverConfirm.confirm(String(code || "")).then(function (cred) {
+      return cred && cred.user ? cred.user : auth.currentUser;
+    });
+  },
+  recoverPassword: function (phone) {
+    if (!auth.currentUser) return Promise.reject(new Error("no-user"));
+    return auth.currentUser.getIdToken().then(function (token) {
+      return fetch(recoverUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ phone: String(phone || "") }),
+      });
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+        if (!res.ok || !body || !body.password) {
+          const err = new Error((body && body.error) || (res.status === 404 ? "offline" : "recover"));
+          err.code = (body && body.error) || (res.status === 404 ? "offline" : "recover");
+          throw err;
+        }
+        return body;
+      });
+    });
   },
   loadBook: function (personId) {
     return getDoc(bookRef(personId)).then(function (snap) {
