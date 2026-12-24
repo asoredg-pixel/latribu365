@@ -10435,7 +10435,8 @@
         render();
       }).catch(function (err) {
         var code = err && err.code;
-        ui.adminCuentaNote = code === "offline"
+        var offline = code === "offline" || !code;
+        ui.adminCuentaNote = offline
           ? "No pude cambiar la contraseña de ingreso. Falta publicar esa función en Firebase."
           : (code === "gmail"
             ? "Esta cuenta entra con Gmail."
