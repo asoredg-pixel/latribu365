@@ -1075,6 +1075,9 @@
     return slides.length ? slides : [raw];
   }
   function isAdmin() {
+    if (cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) {
+      return isAdminPhone(cloudUser.email || "");
+    }
     var netId = "";
     try { netId = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
     if (netId && netId !== "admin") return false;
@@ -1224,8 +1227,7 @@
 
   function localStateKey() {
     if (!portalPassed) return "avanza-state-v1";
-    var id = "";
-    try { id = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
+    var id = viewerPersonId();
     if (id && id !== "admin") return "avanza-state-v1-" + id;
     return "avanza-state-v1";
   }
@@ -1238,10 +1240,31 @@
     catch (e) {}
   }
   var PERSONAL_KEYS = ["clients", "sales", "purchases", "consumption", "payments", "debts", "sources", "personal", "cashMoves", "cashWallets", "incomeOrigins", "checkins", "leadGoals", "products"];
+  function phoneFromAuthUser(user) {
+    var email = String((user && user.email) || "");
+    if (email.indexOf("@phone.latribu365.app") < 0) return "";
+    return email.split("@")[0] || "";
+  }
+  function authBoundPersonId() {
+    if (!cloudUser || cloudUser.isAnonymous || !isPhoneAuthUser(cloudUser)) return "";
+    if (isAdminPhone(cloudUser.email || "")) return "admin";
+    var byUid = netPersonByUid(cloudUser.uid);
+    if (byUid && byUid.id) return byUid.id;
+    var byEmail = netPersonByEmail(cloudUser.email);
+    if (byEmail && byEmail.id) return byEmail.id;
+    var digits = phoneFromAuthUser(cloudUser);
+    var byPhone = digits ? (netPersonByPhone(digits) || netPersonByPhone("+" + digits)) : null;
+    if (byPhone && byPhone.id) return byPhone.id;
+    return "";
+  }
   function viewerPersonId() {
     if (!portalPassed) return "admin";
-    var id = "";
-    try { id = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
+    var bound = authBoundPersonId();
+    if (bound) {
+      if (readNetId() !== bound) writeNetId(bound);
+      return bound;
+    }
+    var id = readNetId();
     if (!id || id === "admin") return "admin";
     return id;
   }
@@ -1321,6 +1344,7 @@
     if (profile.businessName) next.settings.businessName = profile.businessName;
     if (profile.amwayCode) next.settings.amwayCode = profile.amwayCode;
     if (profile.gender) next.settings.gender = profile.gender;
+    if (profile.ownerPhone) next.settings.ownerPhone = profile.ownerPhone;
     next.settings.photo = profile.photo && String(profile.photo).indexOf("data:image") === 0 ? profile.photo : "";
     if (profile.country) {
       next.settings.country = profile.country;
@@ -1328,7 +1352,100 @@
       next.settings.ownerCountry = profile.country;
     }
     next.settings.role = "member";
+    next.settings.people = [next.settings.owner || ""];
+    next.settings.activePerson = next.settings.owner || "";
     return next;
+  }
+  function adminIdentity() {
+    var admin = netPerson("admin") || {};
+    return {
+      owner: admin.profileName || admin.name || "",
+      businessName: admin.businessName || "",
+      phone: admin.authPhone || admin.phone || "",
+      amwayCode: admin.amwayCode || "",
+    };
+  }
+  function profileLooksLikeAdmin(profile) {
+    var admin = adminIdentity();
+    var row = profile || {};
+    if (!admin.owner || !row.owner) return false;
+    if (row.owner !== admin.owner) return false;
+    if (admin.businessName && row.businessName && row.businessName !== admin.businessName) return false;
+    return true;
+  }
+  function profileFromBookSafe(book, person) {
+    var profile = profileFromBook(book);
+    if (!person || person.id === "admin") return profile;
+    if (profileLooksLikeAdmin(profile) && !profileLooksLikeAdmin(profileFromPerson(person))) {
+      profile.owner = "";
+      profile.businessName = "";
+    }
+    return profile;
+  }
+  function jimmyPhoneMatch(person) {
+    var digits = phoneDigits((person && (person.authPhone || person.phone)) || "");
+    return digits === "573122540135" || digits === "3122540135";
+  }
+  function repairKnownMemberIdentity(person) {
+    if (!person || person.id !== "nmxyz14fz796d" || !jimmyPhoneMatch(person)) return false;
+    var name = person.profileName || person.name || "";
+    var biz = person.businessName || "";
+    if (name && name !== "Charles" && biz && biz !== "CYE") return false;
+    person.name = "Jimmy Santos";
+    person.profileName = "Jimmy Santos";
+    person.businessName = "Lexus";
+    return true;
+  }
+  function persistRepairedIdentity(person) {
+    if (!repairKnownMemberIdentity(person)) return Promise.resolve(false);
+    var email = cloudUser && cloudUser.email;
+    var canSave = !!(cloudUser && !cloudUser.isAnonymous && window.AvanzaCloud && window.AvanzaCloud.savePerson
+      && (isAdminPhone(email || "") || personHasUid(person, cloudUser.uid)));
+    if (!canSave) return Promise.resolve(true);
+    return window.AvanzaCloud.savePerson(person).then(function () { return true; }).catch(function () { return true; });
+  }
+  function repairNetworkIdentities() {
+    var changed = [];
+    netPeople().forEach(function (person) {
+      if (repairKnownMemberIdentity(person)) changed.push(person);
+    });
+    return changed;
+  }
+  function guardMemberIdentity() {
+    if (!db || !db.settings || !isEntrepreneurView()) return false;
+    var person = netPerson(viewerPersonId());
+    if (!person || person.id === "admin") return false;
+    repairKnownMemberIdentity(person);
+    var admin = adminIdentity();
+    var personName = person.profileName || person.name || "";
+    var personBiz = person.businessName || "";
+    var changed = false;
+    var settingsName = db.settings.owner || "";
+    var settingsBiz = db.settings.businessName || "";
+    var nameLeaked = !!(admin.owner && settingsName === admin.owner && personName && personName !== admin.owner);
+    var bizLeaked = !!(admin.businessName && settingsBiz === admin.businessName && personBiz && personBiz !== admin.businessName);
+    if ((nameLeaked || !settingsName) && personName) {
+      db.settings.owner = personName;
+      changed = true;
+    }
+    if ((bizLeaked || !settingsBiz) && personBiz) {
+      db.settings.businessName = personBiz;
+      changed = true;
+    }
+    var ownPhone = person.authPhone || person.phone || "";
+    if (ownPhone && (!db.settings.ownerPhone || (admin.phone && db.settings.ownerPhone === admin.phone && ownPhone !== admin.phone))) {
+      db.settings.ownerPhone = ownPhone;
+      changed = true;
+    }
+    if (person.amwayCode && db.settings.amwayCode !== person.amwayCode && (!db.settings.amwayCode || nameLeaked)) {
+      db.settings.amwayCode = person.amwayCode;
+      changed = true;
+    }
+    if (person.country && !db.settings.country) db.settings.country = person.country;
+    db.settings.role = "member";
+    db.settings.people = [db.settings.owner || ""];
+    db.settings.activePerson = db.settings.owner || "";
+    return changed;
   }
   function applyEntrepreneurState(shared, personal) {
     var next = cloneJson(shared || {}) || {};
@@ -1857,9 +1974,11 @@
         if (!state.network.rootId) state.network.rootId = "admin";
         if (!state.network.diamondId) state.network.diamondId = "admin";
         if (!entrepreneur) watchAdminSolicitudes();
-        return state;
+        var repairs = (state.network.people || []).map(function (person) { return persistRepairedIdentity(person); });
+        return Promise.all(repairs).then(function () { return state; });
       }).catch(function () {
         if (!Array.isArray(state.network.people) || !state.network.people.length) state.network.people = embedded;
+        (state.network.people || []).forEach(function (person) { repairKnownMemberIdentity(person); });
         return state;
       });
     });
@@ -2100,8 +2219,11 @@
     db = remote.state;
     rev = remote.rev || 0;
     mode = "cloud";
+    repairNetworkIdentities();
     if (isEntrepreneurView()) {
-      db = applyEntrepreneurState(remote.state, window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
+      var member = netPerson(viewerPersonId());
+      repairKnownMemberIdentity(member);
+      db = applyEntrepreneurState(remote.state, lockMemberProfile(window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(member) || {}), member));
     }
     ensureShape();
     var saveCatalog = catalogPending;
@@ -2134,6 +2256,7 @@
         if (isEntrepreneurView()) {
           db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, personalSlice(pending.state));
         }
+        repairNetworkIdentities();
         rev = remote && remote.state ? (remote.rev || 0) : (pending.baseRev || 0);
         mode = "cloud";
         ensureShape();
@@ -2296,6 +2419,9 @@
           }
           var uid = cloudUser && cloudUser.uid;
           var bookPerson = netPerson(viewerPersonId());
+          repairKnownMemberIdentity(bookPerson);
+          guardMemberIdentity();
+          if (bookPerson) lockMemberProfile(db, bookPerson);
           isolateAccountPhoto();
           var personJob = bookPerson && window.AvanzaCloud.savePerson
             ? window.AvanzaCloud.savePerson(bookPerson)
@@ -2397,6 +2523,7 @@
     ensureEdu();
     ensureLeadGoals();
     ensureNetwork();
+    guardMemberIdentity();
     if (!db.settings.owner) db.settings.owner = isEntrepreneurView() ? "" : "Charles";
     var solo = db.settings.people && db.settings.people.length === 1 && db.settings.people[0] === db.settings.owner && db.settings.activePerson === db.settings.owner;
     db.settings.people = [db.settings.owner];
@@ -8166,7 +8293,7 @@
   }
 
   function currentNetPerson() {
-    var id = readNetId();
+    var id = portalPassed ? viewerPersonId() : readNetId();
     if (!id || id === "admin") return isNetAdmin() ? netPerson(netRootPersonId()) : null;
     return netPerson(id);
   }
@@ -8302,21 +8429,26 @@
 
   function syncNetworkStats() {
     if (!db || !db.network) return;
+    guardMemberIdentity();
     var owner = currentNetPerson();
     var targetId = owner ? owner.id : (isNetAdmin() ? netRootPersonId() : "");
     var personRow = targetId ? netPerson(targetId) : null;
     if (!personRow) return;
+    repairKnownMemberIdentity(personRow);
     personRow.leadGoals = clone(db.leadGoals || {});
     personRow.streak = eduStreak(L.todayISO());
     if (db.settings.gender) personRow.gender = db.settings.gender;
     isolateAccountPhoto();
     if (db.settings.photo) personRow.photo = db.settings.photo;
     else if (personRow.id !== "admin") personRow.photo = personRow.photo && personRow.photo !== ((netPerson("admin") || {}).photo || "") ? personRow.photo : "";
-    if (db.settings.owner) {
+    var admin = adminIdentity();
+    var leakedName = personRow.id !== "admin" && admin.owner && db.settings.owner === admin.owner && (personRow.profileName || personRow.name) && (personRow.profileName || personRow.name) !== admin.owner;
+    var leakedBiz = personRow.id !== "admin" && admin.businessName && db.settings.businessName === admin.businessName && personRow.businessName && personRow.businessName !== admin.businessName;
+    if (db.settings.owner && !leakedName) {
       personRow.profileName = db.settings.owner;
       personRow.name = db.settings.owner;
     }
-    if (db.settings.businessName) personRow.businessName = db.settings.businessName;
+    if (db.settings.businessName && !leakedBiz) personRow.businessName = db.settings.businessName;
     if (db.settings.country) personRow.country = db.settings.country;
     if (personRow.checkins) delete personRow.checkins;
     var months = purchaseHistoryMonths();
@@ -9610,13 +9742,17 @@
       enterReady();
       return Promise.resolve();
     }
+    repairKnownMemberIdentity(person);
     return hydrateCloudNetwork(shared).then(function (state) {
       db = state;
       shared = state;
-      return loadMemberBook(person.id, shared, person);
+      repairKnownMemberIdentity(person);
+      return persistRepairedIdentity(person).then(function () {
+        return loadMemberBook(person.id, shared, person);
+      });
     }).then(function (book) {
-      window.__n21PersonalBook = book;
-      db = applyEntrepreneurState(shared, book);
+      window.__n21PersonalBook = lockMemberProfile(book, person);
+      db = applyEntrepreneurState(shared, window.__n21PersonalBook);
       ensureShape();
       enterReady();
     });
@@ -9684,15 +9820,17 @@
       return rejectAccount("Esa cuenta no coincide con el registro.");
     }
     rememberAuth(person, user);
+    repairKnownMemberIdentity(person);
     var profile = profileFromPerson(person);
     var localPack = readLocalBook(person.id);
-    if (localPack && localPack.state) profile = mergeProfile(profile, profileFromBook(localPack.state));
+    if (localPack && localPack.state) profile = mergeProfile(profile, profileFromBookSafe(localPack.state, person));
     var bookJob = window.AvanzaCloud && window.AvanzaCloud.loadBook
       ? window.AvanzaCloud.loadBook(person.id).catch(function () { return null; })
       : Promise.resolve(null);
     return bookJob.then(function (row) {
-      if (row && row.state) profile = mergeProfile(profile, profileFromBook(row.state));
+      if (row && row.state) profile = mergeProfile(profile, profileFromBookSafe(row.state, person));
       if (profileReady(profile)) applyProfileToPerson(person, profile);
+      repairKnownMemberIdentity(person);
       if (!profileReady(profile)) {
         ui.accountBusy = false;
         ui.accountOpen = true;
