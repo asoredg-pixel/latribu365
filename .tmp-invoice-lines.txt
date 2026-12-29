@@ -1,0 +1,95 @@
+Amway Colombia
+N.I.T.: 830007716-8
+Autorretenedores Res. DIAN 6104 del 07/09/1998
+FACTURA ELECTRÓNICA DE VENTA
+Dirección Principal: CR 19 100 45 P 12 Bogotá D.C.
+N.º WN204124
+Tel.6444420
+ICA - Actividad Económica 47191.
+www.amway.com.co
+ENTREGAR A/EN
+Nombre :
+SANTOS MURILLO JIMMY ANDRES
+Nombre :
+JIMMY ANDRES SANTOS MURILLO
+Rut/Doc :
+1098070890
+No Asociado Dirección
+: :
+7029030081 RUITOQUE VDA ESPERANZA # ESTADERO REAL
+E-mail :
+jimmyasm21@gmail.com
+Ciudad :
+GIRON
+Fecha Emisión No Orden Forma de pago Plazo de pago Medio de pago
+11/12/2026 15:16:01 10000672525 Contado Débito Ahorro
+UNIDAD
+CODIGO DE TARIFA
+# CANT DE DESCRIPCIÓN DEL PRODUCTO IMPUESTO *PRECIO UNITARIO PRECIO TOTAL
+ARTICULO IMPUESTO
+MEDIDA
+1 1 94 XS Cranberry Grape - 12 piezas 328677 0,00 0,00 0,00
+2 1 94 Omega 3 Plus 30 122173CO IVA 19,00 42.226,89 42.226,89
+3 2 94 Tapa Vertedora y Medidora AD5113 IVA 19,00 6.617,65 13.235,30
+4 2 94 Bomba Dosificadora 103972 IVA 19,00 6.617,65 13.235,30
+5 1 94 Limpiador Nivelador en Gel 123792V IVA 19,00 63.151,26 63.151,26
+6 1 94 Loción Corporal Refrescante 125893SP IVA 19,00 43.991,60 43.991,60
+7 1 94 Barra de Jabón Nutritiva 125913SP IVA 19,00 32.300,42 32.300,42
+8 1 94 Daily Plus 30 117548CO IVA 19,00 34.411,76 34.411,76
+9 1 94 Proteína Vegetal 110415CO IVA 19,00 92.331,93 92.331,93
+10 1 94 C Plus Extended Release / Liberación Prolongada 109741CO IVA 19,00 36.964,29 36.964,29
+11 2 94 Botella con Pistola Rociadora 110483S IVA 19,00 15.189,08 30.378,16
+12 2 94 Botella Oprimible con Tapa 110487S IVA 19,00 11.281,51 22.563,02
+13 2 94 L.O.C. Limpiador Concentrado Multiusos E0001S IVA 19,00 38.476,89 76.953,78
+14 2 94 Dish Drops™ Lavaplatos Líquido Concentrado 110488S IVA 19,00 52.852,31 105.704,62
+15 4 94 Enjuague Bucal Multiacción 124108SP IVA 19,00 33.750,00 135.000,00
+16 5 94 Desodorante y Antitranspirante Roll-On 125896SP IVA 19,00 25.840,34 129.201,70
+17 6 94 Pasta de Dientes Multiacción con Fluoruro 200 g 124106SP IVA 19,00 18.680,67 112.084,01
+18 5 94 Refrescante Bucal en Spray 124111SP IVA 19,00 15.031,51 75.157,55
+Total líneas: 18
+CUFE:
+Autorización Numeración de
+a6e54ab1862347815f430f1c604fc48f9520bd286444060b0b30852941ead25a5dc5070f7a82
+Facturación Electrónica DIAN:
+88264a1d7da19e4e4820
+18764092661753 del 02//0/2025 al
+Software security code:
+02//0/2027 Autoriza del WN1 al
+af41e4b95a960167aa58dbe7bc091fb03b0ae0e1a8d9447b82779e04589b7f624fe363507818
+WN500000
+94fc0f2ce47e9e71f977
+Factura electrónica generada por Edicom S.A.S. -
+Fecha y hora de generación:
+NIT: 900680995-4 - Software: Ediwin ASP
+11/12/2026 09:15:50
+Núm. Cód. del producto Descripción Información adicional Cantidad U/M Valor unitario Total línea
+NOTAS SUBTOTAL 1.058.891,59
+IMPORTANTE: LOS PRODUCTOS EN PROMOCION NO TIENEN CAMBIO LA PAPELERIA Y EL MATERIAL DE APOYO IVA 19.00 % 201.189,43
+SUMINISTRADO POR AMWAY NO TIENE DEVOLUCION
+TOTAL 1.260.081,02
+SI TIENE DUDAS O RECLAMOS SOBRE EL CONTENIDO DE ESTA FACTURA POR FAVOR COMUNIQUESE:
+Desde Bogotá y/o teléfonos celulares marca al 3078340
+DESCUENTO EMPRESARIO
+0,00
+Línea gratuita: 018000 126929 ó para más fácil recordación 018000 1 AMWAY
+OTROS DESCUENTOS 0,00
+CORREO: amway.colombia@amway.com
+o amway_colombia@amway.com
+166,87
+PTOS ESTA COMPRA
+* Precios con descuento aplicado.
+CUFE:
+Autorización Numeración de
+a6e54ab1862347815f430f1c604fc48f9520bd286444060b0b30852941ead25a5dc5070f7a82
+Facturación Electrónica DIAN:
+88264a1d7da19e4e4820
+18764092661753 del 02//0/2025 al
+Software security code:
+02//0/2027 Autoriza del WN1 al
+af41e4b95a960167aa58dbe7bc091fb03b0ae0e1a8d9447b82779e04589b7f624fe363507818
+WN500000
+94fc0f2ce47e9e71f977
+Factura electrónica generada por Edicom S.A.S. -
+Fecha y hora de generación:
+NIT: 900680995-4 - Software: Ediwin ASP
+11/12/2026 09:15:50
