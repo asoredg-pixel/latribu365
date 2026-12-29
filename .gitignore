@@ -4,3 +4,6 @@ js/seed.js
 firebase-debug.log
 firebase-debug.*.log
 node_modules/
+.tmp-chrome-ls/
+.tmp-level/
+.tmp-recover-*.json
