@@ -1958,6 +1958,7 @@
       return false;
     }).then(function (ok) {
       saving = false;
+      flushHeldCloud();
       if (saveQueued) {
         saveQueued = false;
         return persist().then(function (nextOk) {
@@ -1996,46 +1997,61 @@
     }).catch(function () {});
   }
 
+  function applyCloudRemote(remote) {
+    if (!remote || !remote.state) return;
+    if (remote.rev === rev || remote.rev === ignoreCloudRev) {
+      rev = remote.rev;
+      return;
+    }
+    if (remote.rev > rev) {
+      var localState = db;
+      var pack = readLocal();
+      var dirty = !!(pack && pack.dirty);
+      var keepPeople = localState && localState.network && Array.isArray(localState.network.people)
+        ? localState.network.people
+        : [];
+      db = remote.state;
+      rev = remote.rev;
+      if (db) {
+        db.network = db.network && typeof db.network === "object" ? db.network : {};
+        if (!Array.isArray(db.network.people) || !db.network.people.length) db.network.people = keepPeople;
+      }
+      if (isEntrepreneurView()) {
+        var keepBook = localState ? personalSlice(localState) : (window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
+        db = applyEntrepreneurState(db, keepBook);
+      }
+      if (dirty && localState) {
+        db = keepLocalEduEdits(localState, db);
+        db = keepLocalLeadGoals(localState, db);
+        db = keepLocalNetwork(localState, db);
+      }
+      hydrateCloudNetwork(db).then(function () {
+        ensureShape();
+        writeLocal({ baseRev: rev, state: db, dirty: dirty });
+        if (dirty) persist();
+        else toast("Llegó un cambio desde otro celular.");
+        if (ui.accountOpen) return;
+        render();
+      });
+    }
+  }
+
+  function flushHeldCloud() {
+    var held = watchCloud.held;
+    watchCloud.held = null;
+    if (held) applyCloudRemote(held);
+  }
+
   function watchCloud() {
     if (!window.AvanzaCloud || watchCloud.started) return;
     watchCloud.started = true;
     window.AvanzaCloud.listen(function (remote) {
       if (!remote || !remote.state) return;
-      if (remote.rev === rev || remote.rev === ignoreCloudRev) {
-        rev = remote.rev;
+      if (saving) {
+        watchCloud.held = remote;
         return;
       }
-      if (remote.rev > rev) {
-        var localState = db;
-        var pack = readLocal();
-        var dirty = !!(pack && pack.dirty);
-        var keepPeople = localState && localState.network && Array.isArray(localState.network.people)
-          ? localState.network.people
-          : [];
-        db = remote.state;
-        rev = remote.rev;
-        if (db) {
-          db.network = db.network && typeof db.network === "object" ? db.network : {};
-          if (!Array.isArray(db.network.people) || !db.network.people.length) db.network.people = keepPeople;
-        }
-        if (isEntrepreneurView()) {
-          var keepBook = localState ? personalSlice(localState) : (window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
-          db = applyEntrepreneurState(db, keepBook);
-        }
-        if (dirty && localState) {
-          db = keepLocalEduEdits(localState, db);
-          db = keepLocalLeadGoals(localState, db);
-          db = keepLocalNetwork(localState, db);
-        }
-        hydrateCloudNetwork(db).then(function () {
-          ensureShape();
-          writeLocal({ baseRev: rev, state: db, dirty: dirty });
-          if (dirty) persist();
-          else toast("Llegó un cambio desde otro celular.");
-          if (ui.accountOpen) return;
-          render();
-        });
-      }
+      applyCloudRemote(remote);
     });
   }
 
@@ -2298,6 +2314,7 @@
         rev = next;
         ignoreCloudRev = next;
         persistOnce.tries = 0;
+        window.__n21HouseRenamePending = false;
         writeLocal({ baseRev: rev, state: db, dirty: false });
         mirrorServer();
       }).catch(function (err) {
@@ -10150,6 +10167,10 @@
 
   function ensureClient(name) {
     if (!name) return;
+    if (L.isHouseName(name)) {
+      if (db.clients.some(function (c) { return L.isHouseName(c.name); })) return;
+      name = L.HOUSE;
+    }
     if (db.clients.some(function (c) { return c.name === name; })) return;
     var short = L.isHouseName(name) ? "Autoconsumo" : name.split(" ")[0];
     db.clients.push({ id: L.uid("c"), name: name, shortName: short, promise: "", legacy: false });
@@ -10221,7 +10242,8 @@
     } else if (d.kind === "cliente") {
       var cname = String(d.name || "").trim();
       if (!cname) return fail("Escribe el nombre.");
-      if (db.clients.some(function (c) { return c.name.toLowerCase() === cname.toLowerCase(); })) return fail("Ese cliente ya está en la lista.");
+      if (L.isHouseName(cname)) cname = L.HOUSE;
+      if (db.clients.some(function (c) { return c.name.toLowerCase() === cname.toLowerCase() || (L.isHouseName(cname) && L.isHouseName(c.name)); })) return fail("Ese cliente ya está en la lista.");
       db.clients.push({
         id: L.uid("c"),
         name: cname,
@@ -13135,7 +13157,8 @@
       }
       var nextClient = document.getElementById("clientName").value.trim();
       if (!nextClient) { toast("Escribe el nombre."); return; }
-      if (nextClient !== client.name && db.clients.some(function (c) { return c !== client && c.name.toLowerCase() === nextClient.toLowerCase(); })) {
+      if (L.isHouseName(nextClient)) nextClient = L.HOUSE;
+      if (nextClient !== client.name && db.clients.some(function (c) { return c !== client && (c.name.toLowerCase() === nextClient.toLowerCase() || (L.isHouseName(nextClient) && L.isHouseName(c.name))); })) {
         toast("Ya hay un cliente con ese nombre.");
         return;
       }
