@@ -2,10 +2,10 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.AvanzaLogic = factory();
 })(typeof self !== "undefined" ? self : this, function () {
-  var HOUSE = "Hogar";
+  var HOUSE = "Autoconsumo";
   var LEGACY_HOUSE = "Nosotros (casa)";
   function isHouseName(name) {
-    return name === HOUSE || name === LEGACY_HOUSE;
+    return name === HOUSE || name === LEGACY_HOUSE || name === "Hogar";
   }
   function normalizeClient(name) {
     return isHouseName(name) ? HOUSE : name;
@@ -615,6 +615,8 @@
 
   return {
     HOUSE: HOUSE,
+    isHouseName: isHouseName,
+    normalizeClient: normalizeClient,
     num: num,
     sum: sum,
     todayISO: todayISO,

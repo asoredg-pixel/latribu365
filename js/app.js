@@ -20,6 +20,7 @@
   ui.accountStep = "login";
   ui.accountCode = "";
   ui.accountPhone = "";
+  ui.accountPass = "";
   ui.accountNote = "";
   ui.accountBusy = false;
   ui.accountOwner = "";
@@ -2031,6 +2032,7 @@
           writeLocal({ baseRev: rev, state: db, dirty: dirty });
           if (dirty) persist();
           else toast("Llegó un cambio desde otro celular.");
+          if (ui.accountOpen) return;
           render();
         });
       }
@@ -2233,12 +2235,21 @@
         render();
         return;
       }
-      if (sessionFresh() && cloudUser && !cloudUser.isAnonymous) portalPassed = true;
+      if (cloudUser && !cloudUser.isAnonymous && !isPhoneAuthUser(cloudUser)) {
+        portalPassed = false;
+        clearSessionMark();
+        if (window.AvanzaCloud.signOut) window.AvanzaCloud.signOut().catch(function () {});
+        cloudUser = null;
+      }
+      if (sessionFresh() && cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) portalPassed = true;
       return startCloudSession().then(function () {
         if (portalPassed) {
           isolateAccountPhoto();
           rememberDeviceAccount(currentNetPerson() || netPerson(readNetId()) || netPerson("admin"), cloudUser);
-          if (window.__n21BookNeedsUpload) persist();
+          if (window.__n21BookNeedsUpload || window.__n21HouseRenamePending) {
+            window.__n21HouseRenamePending = false;
+            persist();
+          }
         }
         if (portalPassed || !cloudUser || cloudUser.isAnonymous || !readPendingAmway()) return;
         ui.accountCode = readPendingAmway();
@@ -2248,6 +2259,7 @@
 
   function persistOnce() {
     if (db) {
+      ensureShape();
       ensureLeadGoals();
       ensureNetwork();
     }
@@ -2395,28 +2407,55 @@
       db.settings.loyaltyNotifyRebuy = db.settings.loyaltyNotify !== false;
     }
     delete db.settings.loyaltyNotify;
+    var houseBefore = JSON.stringify({
+      clients: (db.clients || []).map(function (c) { return c && c.name; }),
+      sales: (db.sales || []).map(function (s) { return s && s.client; }),
+      payments: (db.payments || []).map(function (p) { return p && p.client; }),
+    });
     db.clients.forEach(function (c) {
-      if (c.name === "Nosotros (casa)") c.name = L.HOUSE;
-      if (c.shortName === "Casa") c.shortName = "Hogar";
+      if (L.isHouseName(c.name)) {
+        c.name = L.HOUSE;
+        c.shortName = "Autoconsumo";
+      }
     });
     db.sales.forEach(function (s) {
-      if (s.client === "Nosotros (casa)") s.client = L.HOUSE;
+      if (L.isHouseName(s.client)) s.client = L.HOUSE;
     });
     db.payments.forEach(function (p) {
-      if (p.client === "Nosotros (casa)") p.client = L.HOUSE;
+      if (L.isHouseName(p.client)) p.client = L.HOUSE;
+    });
+    (db.consumption || []).forEach(function (c) {
+      if (!c.who || L.isHouseName(c.who) || c.who === "Hogar") c.who = L.HOUSE;
+    });
+    (db.debts || []).forEach(function (d) {
+      if (d && L.isHouseName(d.who || d.client || d.name)) {
+        if (d.who) d.who = L.HOUSE;
+        if (d.client) d.client = L.HOUSE;
+        if (d.name && L.isHouseName(d.name)) d.name = L.HOUSE;
+      }
     });
     if (!db.clients.some(function (c) { return c.name === L.HOUSE; })) {
       db.clients.push({
         id: L.uid("c"),
         name: L.HOUSE,
-        shortName: "Hogar",
+        shortName: "Autoconsumo",
         email: "",
         address: "",
         phone: "",
         promise: "",
         legacy: false,
       });
+    } else {
+      db.clients.forEach(function (c) {
+        if (c.name === L.HOUSE) c.shortName = "Autoconsumo";
+      });
     }
+    var houseAfter = JSON.stringify({
+      clients: (db.clients || []).map(function (c) { return c && c.name; }),
+      sales: (db.sales || []).map(function (s) { return s && s.client; }),
+      payments: (db.payments || []).map(function (p) { return p && p.client; }),
+    });
+    if (houseBefore !== houseAfter) window.__n21HouseRenamePending = true;
     installOfficialCatalog();
     applyUsageDefaults();
     applyMarket();
@@ -2736,10 +2775,10 @@
     render();
   }
   function clientLabel(name) {
-    return name === L.HOUSE ? "Hogar" : name;
+    return L.isHouseName(name) ? L.HOUSE : name;
   }
   function isHomeClient(name) {
-    return name === L.HOUSE || name === "Nosotros (casa)";
+    return L.isHouseName(name);
   }
   function unitCharge(prod, client) {
     if (!prod) return 0;
@@ -4827,7 +4866,7 @@
           venta: draft && draft.editId ? "Ajustar venta" : "Nueva venta",
           pago: draft && draft.editId ? "Ajustar pago" : "Registrar pago",
           compra: draft && draft.editId ? "Ajustar compra" : "Nueva compra",
-          consumo: "Consumo de hogar",
+          consumo: "Consumo de autoconsumo",
           personal: "Dinero personal",
           sacar: draft && draft.editId ? "Ajustar sacada" : "Sacar dinero",
           traslado: "Trasladar en caja",
@@ -5005,7 +5044,7 @@
   }
 
   function viewRegister() {
-    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Hogar</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Fidelización</b><span>Seguimiento y recompra</span></button></div></section>';
+    return '<section class="screen"><article class="hero-card"><p class="kicker">Formularios cortos</p><h2>¿Qué vas a anotar?</h2><p class="help">Elige una sola cosa. Se guarda con tu nombre: ' + esc(person()) + '.</p></article><div class="tiles"><button class="tile main" data-act="form" data-kind="venta"><b>Vendí</b><span>Cliente, producto y valor</span></button><button class="tile" data-act="form" data-kind="pago"><b>Me pagaron</b><span>Abono o pago completo</span></button><button class="tile" data-act="form" data-kind="compra"><b>Compré</b><span>Factura, envío o pedido</span></button><button class="tile" data-act="form" data-kind="consumo"><b>Consumo Autoconsumo</b><span>Sale del inventario</span></button><button class="tile" data-act="form" data-kind="personal"><b>Dinero de la casa</b><span>Gastos e ingresos personales</span></button><button class="tile" data-act="push" data-to="agenda"><b>Fidelización</b><span>Seguimiento y recompra</span></button></div></section>';
   }
 
   function moveTone(kind, bucket, cashKind) {
@@ -5104,7 +5143,7 @@
       });
     });
     db.consumption.forEach(function (c) {
-      rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || "Hogar") + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy, tone: "mute", group: "otros" });
+      rows.push({ date: c.date, kind: "Consumo", title: c.product, detail: (c.who || L.HOUSE) + " · " + c.qty, amount: L.num(c.dealerUnit) * L.num(c.qty), sign: "out", bucket: "consumption", id: c.id, legacy: c.legacy, tone: "mute", group: "otros" });
     });
     (db.cashMoves || []).forEach(function (m) {
       if (m.kind === "traslado") {
@@ -7381,12 +7420,8 @@
       + '<label class="field"><span>Nombre del negocio</span><input class="input" id="businessName" value="' + esc(st.businessName || "") + '"></label>'
       + '<label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc((currentNetPerson() && (currentNetPerson().authPhone || currentNetPerson().phone)) || st.ownerPhone || "") + '" placeholder="300 000 0000"></label>'
       + '<label class="field"><span>Contraseña del celular</span><input class="input" id="ownerPass" type="password" autocomplete="new-password"></label>'
-      + (currentNetPerson() && currentNetPerson().authEmail
-        ? '<div class="field"><span>Gmail</span><div class="settings-country"><b>' + esc(currentNetPerson().authEmail) + "</b></div></div>"
-        : "")
       + '<div class="field"><span>País</span><div class="settings-country">' + flagMark(country.id) + "<b>" + esc(country.name) + "</b></div></div>"
       + '<button class="btn primary" data-act="save-settings">Guardar</button>'
-      + '<button class="btn ghost" data-act="settings-gmail">Añadir otra cuenta de Gmail</button>'
       + '<button class="btn danger" data-act="close-session">Cerrar sesión</button>'
       + "</section>";
   }
@@ -7430,7 +7465,7 @@
       editWallet: "",
       bankId: "",
       ivaPct: "19",
-      who: "Hogar",
+      who: L.HOUSE,
       personalKind: "Gasto",
       payApply: "total",
       paySaleIds: [],
@@ -7661,7 +7696,7 @@
       var stockCasaNote = draft.product
         ? (stockCasa <= 0 ? '<p class="err">Sin stock para consumir.</p>' : '<p class="help">En bodega: ' + trimNum(stockCasa) + ".</p>")
         : "";
-      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">Hogar quedará debiendo</span><b>' + money(owe) + "</b></div>";
+      body = field("Fecha", "date", "text") + pickButton("Producto", "product", "Elegir producto con stock") + field("Cantidad", "qty", "decimal") + field("Nota", "note", "text") + stockCasaNote + '<div class="preview"><span class="help">Autoconsumo quedará debiendo</span><b>' + money(owe) + "</b></div>";
     } else if (kind === "personal") {
       body = field("Fecha", "date", "text") + '<span class="field"><span>Es un</span></span>' + choices("personalKind", ["Gasto", "Ingreso"]) + field("Valor", "amount", "decimal") + '<span class="field"><span>De dónde</span></span>' + choices("method", ["Efectivo", "Cuenta bancaria"], "compact") + '<span class="field"><span>Categoría</span></span>' + choices("category", ["Mercado", "Transporte", "Servicios", "Casa", "Salud", "Ahorro", "Otro"]) + field("Nota", "note", "text");
     } else if (kind === "sacar") {
@@ -8565,7 +8600,8 @@
             + '<button type="button" class="btn primary" data-act="admin-cuenta-save" data-id="' + esc(person.id) + '">Ajustar contraseña</button>'
             + '<button type="button" class="btn primary" data-act="admin-cuenta-restore" data-id="' + esc(person.id) + '">Restaurar acceso</button>'
             + '<p class="help">Si olvidó el usuario o la contraseña, restaura el acceso. El usuario de arriba es el celular con el que entra.</p>')
-          : (gmail ? '<p class="help">Esta cuenta entra con Gmail.</p>' : '<p class="help">Todavía no creó la cuenta.</p>'))
+          : '<p class="help">Todavía no creó la cuenta. Restaura el acceso con el celular.</p>'
+            + '<button type="button" class="btn primary" data-act="admin-cuenta-restore" data-id="' + esc(person.id) + '">Restaurar acceso</button>')
         + (ui.adminCuentaNote ? '<p class="help">' + esc(ui.adminCuentaNote) + "</p>" : "")
         + "</div>";
     }
@@ -8891,7 +8927,7 @@
   }
   function resumeFreshSession() {
     if (!sessionFresh()) return Promise.resolve(false);
-    if (cloudUser && !cloudUser.isAnonymous) {
+    if (cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) {
       portalPassed = true;
       return Promise.resolve(true);
     }
@@ -9338,11 +9374,10 @@
   }
 
   function recoveryChannel(phone) {
-    if (isAdminPhone(phone)) return { channel: "phone" };
-    var person = netPersonByPhone(phone);
-    var email = person && person.authEmail ? String(person.authEmail).trim() : "";
-    if (email && email.indexOf("@phone.latribu365.app") < 0) return { channel: "email", email: email };
     return { channel: "phone" };
+  }
+  function isPhoneAuthUser(user) {
+    return !!(user && user.email && String(user.email).indexOf("@phone.latribu365.app") >= 0);
   }
 
   function netPersonByPhone(phone) {
@@ -9399,14 +9434,14 @@
         ? '<img src="' + esc(ui.accountSavedPhoto) + '" alt="">'
         : genderIcon(ui.accountSavedGender);
       body = '<div class="account-saved-hero"><span class="account-saved-photo big">' + savedFace + "</span><b>" + esc(ui.accountSavedName || "") + "</b></div>"
-        + (ui.accountSavedEmail && !ui.accountPhone
-          ? '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
-          : '<input type="hidden" id="account-phone" value="' + esc(ui.accountPhone) + '"><input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password"><button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>')
+        + (ui.accountPhone
+          ? '<input type="hidden" id="account-phone" value="' + esc(ui.accountPhone) + '"><input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password" value="' + esc(ui.accountPass || "") + '"><button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>'
+          : '<p class="pin-help">Esta cuenta entra con el celular. Pide al administrador que restaure el usuario.</p>')
         + '<button type="button" class="btn enter alt" data-act="account-saved-back">Elegir otra cuenta</button>';
     } else if (ui.accountStep === "login-phone") {
       body = '<p class="pin-help">Escribe tu celular y tu contraseña.</p>'
-        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
-        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password">'
+        + '<input class="account-input" id="account-phone" inputmode="tel" autocomplete="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password" value="' + esc(ui.accountPass || "") + '">'
         + '<button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>'
         + (ui.accountForgot
           ? '<p class="pin-help">¿Olvidaste la contraseña?</p><button type="button" class="btn enter" data-act="account-forgot-yes">Sí, enviar nueva</button><button type="button" class="btn enter alt" data-act="account-forgot-no">No</button>'
@@ -9462,31 +9497,26 @@
           ? '<div class="account-country on">' + flagMark(lockedCountry.id) + "<span>" + esc(lockedCountry.name) + "</span></div>"
           : '<div class="account-countries">' + countryPick + "</div>")
         + '<button type="button" class="btn enter" data-act="account-profile-ok">Continuar</button>';
-    } else if (ui.accountStep === "register-choose") {
-      title = "Crear cuenta";
-      body = '<p class="pin-help">Código ' + esc(ui.accountCode) + '. Escoge Gmail o celular.</p>'
-        + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
-        + '<button type="button" class="btn enter alt" data-act="account-phone">Continuar con celular</button>';
-    } else if (ui.accountStep === "register-phone") {
+    } else if (ui.accountStep === "register-choose" || ui.accountStep === "register-phone") {
       title = "Crear cuenta";
       body = '<p class="pin-help">Escribe tu celular y crea una contraseña.</p>'
-        + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
-        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="new-password">'
+        + '<input class="account-input" id="account-phone" inputmode="tel" autocomplete="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="new-password" value="' + esc(ui.accountPass || "") + '">'
         + '<button type="button" class="btn enter" data-act="account-phone-register">Crear cuenta</button>';
     } else if (ui.accountStep === "register-gmail-phone" || ui.accountStep === "link-phone") {
       title = "Celular";
       body = '<p class="pin-help">Escribe tu celular. Después podrás entrar con ese número y la contraseña será el mismo celular.</p>'
         + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
         + '<button type="button" class="btn enter" data-act="account-link-phone">Guardar celular</button>';
-    } else if (ui.accountStep === "link-gmail") {
-      title = "Gmail";
-      body = '<p class="pin-help">Si tienes Gmail, únelo para entrar también con esa cuenta. Si no tienes, puedes seguir.</p>'
-        + '<button type="button" class="btn enter" data-act="account-link-gmail">Unir Gmail</button>'
-        + '<button type="button" class="btn enter alt" data-act="account-skip-gmail">Ahora no</button>';
     } else {
-      body = '<p class="pin-help">Entra con Gmail o con tu celular. El código de empresario solo se pide al crear la cuenta.</p>'
-        + '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
-        + '<button type="button" class="btn enter alt" data-act="account-phone">Continuar con celular</button>'
+      title = "Ingresar con celular";
+      body = '<p class="pin-help">Escribe tu celular y tu contraseña. El código de empresario solo se pide al crear la cuenta.</p>'
+        + '<input class="account-input" id="account-phone" inputmode="tel" autocomplete="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
+        + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password" value="' + esc(ui.accountPass || "") + '">'
+        + '<button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>'
+        + (ui.accountForgot
+          ? '<p class="pin-help">¿Olvidaste la contraseña?</p><button type="button" class="btn enter" data-act="account-forgot-yes">Sí, enviar nueva</button><button type="button" class="btn enter alt" data-act="account-forgot-no">No</button>'
+          : "")
         + '<button type="button" class="btn enter alt" data-act="account-register">Crear cuenta</button>';
     }
     return '<div class="pin-sheet" id="account-sheet">'
@@ -9599,8 +9629,8 @@
     }
     ensureNetwork();
     var gmailUser = !!(user.email && String(user.email).indexOf("@phone.latribu365.app") < 0);
-    if (gmailUser && !isGmailAddress(user.email)) {
-      return rejectAccount("La cuenta de correo debe ser de Gmail.");
+    if (gmailUser) {
+      return rejectAccount("Entra con tu celular y tu contraseña.");
     }
     var registering = !!normalizeAmwayCode(ui.accountCode || readPendingAmway());
     if (registering) return registerWithAccount(user);
@@ -9666,16 +9696,6 @@
       render();
       return Promise.resolve();
     }
-    if (!gmailUser && !person.authEmail) {
-      ui.accountBusy = false;
-      ui.accountOpen = true;
-      ui.accountStep = "link-gmail";
-      ui.accountNote = "";
-      cloudUser = user;
-      writeNetId(person.id);
-      render();
-      return Promise.resolve();
-    }
     return finishAccountEnter(person, user);
   }
 
@@ -9689,7 +9709,7 @@
   function registerWithAccountReady(user, code) {
     var person = netPersonByCode(code);
     if (!person) return rejectAccount("El administrador todavía no habilitó ese código de empresario.");
-    if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con Gmail o celular.");
+    if (person.authUid && person.authUid !== user.uid) return rejectAccount("Ese código ya tiene una cuenta. Ingresa con tu celular.");
     var linked = netPersonByUid(user.uid);
     if (linked && linked.id !== person.id) return rejectAccount("Esta cuenta ya está unida a otro código de empresario.");
     if (!profileReady({ owner: ui.accountOwner, businessName: ui.accountBusiness, country: ui.accountCountry, gender: ui.accountGender })) {
@@ -9710,15 +9730,6 @@
       ui.accountBusy = false;
       ui.accountOpen = true;
       ui.accountStep = "register-gmail-phone";
-      ui.accountNote = "";
-      cloudUser = user;
-      render();
-      return Promise.resolve();
-    }
-    if (!gmailUser && !person.authEmail) {
-      ui.accountBusy = false;
-      ui.accountOpen = true;
-      ui.accountStep = "link-gmail";
       ui.accountNote = "";
       cloudUser = user;
       render();
@@ -9797,7 +9808,35 @@
     });
   }
 
+  function rememberAccountDraft() {
+    var phoneEl = document.getElementById("account-phone");
+    var passEl = document.getElementById("account-pass");
+    var ownerEl = document.getElementById("account-owner");
+    var bizEl = document.getElementById("account-business");
+    var codeEl = document.getElementById("account-code");
+    if (phoneEl && phoneEl.type !== "hidden") ui.accountPhone = phoneEl.value;
+    if (passEl) ui.accountPass = passEl.value;
+    if (ownerEl) ui.accountOwner = ownerEl.value;
+    if (bizEl) ui.accountBusiness = bizEl.value;
+    if (codeEl) ui.accountCode = codeEl.value;
+  }
+  function restoreAccountFocus() {
+    if (!ui.accountOpen || !ui._accountFocusId) return;
+    var el = document.getElementById(ui._accountFocusId);
+    if (!el) return;
+    el.focus();
+    try { el.setSelectionRange(ui._accountFocusPos || 0, ui._accountFocusPos || 0); } catch (e) {}
+  }
   function render() {
+    var active = document.activeElement;
+    if (ui.accountOpen && active && active.id && String(active.id).indexOf("account-") === 0) {
+      rememberAccountDraft();
+      ui._accountFocusId = active.id;
+      ui._accountFocusPos = active.selectionStart || 0;
+    } else {
+      ui._accountFocusId = "";
+      ui._accountFocusPos = 0;
+    }
     stopPortalFx();
     if (!authReady) {
       app.innerHTML = '<div class="shell"><p style="padding:24px">Cargando tus cuentas…</p></div>';
@@ -9831,10 +9870,11 @@
       closeIdleSession();
       return;
     }
-    if (!sessionEntered() && sessionFresh() && cloudUser && !cloudUser.isAnonymous) portalPassed = true;
+    if (!sessionEntered() && sessionFresh() && cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) portalPassed = true;
     if (!sessionEntered()) {
       app.innerHTML = welcomeScreen();
       startRim();
+      restoreAccountFocus();
       return;
     }
     if (netNeedsInvite()) {
@@ -10104,7 +10144,7 @@
   function ensureClient(name) {
     if (!name) return;
     if (db.clients.some(function (c) { return c.name === name; })) return;
-    var short = name === L.HOUSE ? "Hogar" : name.split(" ")[0];
+    var short = L.isHouseName(name) ? "Autoconsumo" : name.split(" ")[0];
     db.clients.push({ id: L.uid("c"), name: name, shortName: short, promise: "", legacy: false });
   }
   function ensureProduct(name) {
@@ -10471,11 +10511,11 @@
       var prod = findProduct(d.product) || {};
       var dealer = unitCharge(prod, L.HOUSE) || L.dealerUnit({ publicPrice: prod.publicPrice || prod.suggestedPrice, avgCost: rec.unit }, db.settings);
       db.consumption.push({
-        id: L.uid("u"), date: d.date, who: d.who || "Hogar", product: d.product, qty: q3,
+        id: L.uid("u"), date: d.date, who: d.who || L.HOUSE, product: d.product, qty: q3,
         costUnit: rec.unit, dealerUnit: dealer,
         note: d.note || "", by: person(), legacy: false,
       });
-      afterSave("Consumo guardado. Hogar quedó debiendo.");
+      afterSave("Consumo guardado. Autoconsumo quedó debiendo.");
     } else if (d.kind === "personal") {
       var amt = parseMoney(d.amount);
       if (!(amt > 0)) return fail("Escribe el valor.");
@@ -11850,9 +11890,9 @@
       }
       ui.accountOpen = true;
       ui.accountCode = code;
-      ui.accountStep = found.authUid ? "login" : "register-profile";
+      ui.accountStep = found.authUid ? "login-phone" : "register-profile";
       ui.accountNote = found.authUid
-        ? "Entra con Gmail o celular. Cada empresario ve solo sus registros."
+        ? "Entra con tu celular. Cada empresario ve solo sus registros."
         : "Completa tu nombre, el negocio y el país para crear la cuenta.";
       writePendingAmway(found.authUid ? "" : code);
       ui.leadInviteNote = "";
@@ -12484,7 +12524,7 @@
     }
     if (act === "welcome-account") {
       ui.accountOpen = true;
-      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login";
+      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login-phone";
       ui.accountCode = "";
       writePendingAmway("");
       ui.accountNote = "";
@@ -12492,9 +12532,14 @@
       return;
     }
     if (act === "account-other") {
-      ui.accountStep = "login";
+      ui.accountStep = "login-phone";
+      ui.accountPhone = "";
       ui.accountNote = "";
       render();
+      setTimeout(function () {
+        var phoneEl = document.getElementById("account-phone");
+        if (phoneEl) phoneEl.focus();
+      }, 0);
       return;
     }
     if (act === "account-saved-back") {
@@ -12528,7 +12573,7 @@
       return;
     }
     if (act === "account-login") {
-      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login";
+      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login-phone";
       ui.accountCode = "";
       ui.accountForgot = false;
       ui.accountRecoverPass = "";
@@ -12595,7 +12640,7 @@
         cloudLookupPerson({ uid: cloudUser.uid, email: cloudUser.email, phone: ui.accountPhone }).then(finishProfile);
         return;
       }
-      ui.accountStep = "register-choose";
+      ui.accountStep = "register-phone";
       ui.accountNote = "";
       render();
       return;
@@ -12611,7 +12656,7 @@
       cloudLookupPerson({ code: typed }).then(function (foundCode) {
         ui.accountBusy = false;
         if (foundCode && foundCode.authUid) {
-          ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con Gmail o celular.";
+          ui.accountNote = "Ese código ya tiene una cuenta. Ingresa con tu celular.";
           render();
           return;
         }
@@ -12729,8 +12774,9 @@
       return;
     }
     if (act === "account-phone-login" || act === "account-phone-register") {
-      var phoneRaw = ((document.getElementById("account-phone") || {}).value || "").trim();
-      var pass = String(((document.getElementById("account-pass") || {}).value || ""));
+      rememberAccountDraft();
+      var phoneRaw = String(ui.accountPhone || ((document.getElementById("account-phone") || {}).value || "")).trim();
+      var pass = String(ui.accountPass || ((document.getElementById("account-pass") || {}).value || ""));
       ui.accountPhone = phoneRaw;
       var phone = phoneE164(phoneRaw);
       if (!phone) { ui.accountNote = "Escribe un celular de 10 dígitos."; render(); return; }
@@ -13343,6 +13389,26 @@
   }
 
   function onInput(e) {
+    if (e.target && e.target.id === "account-phone") {
+      ui.accountPhone = e.target.value;
+      return;
+    }
+    if (e.target && e.target.id === "account-pass") {
+      ui.accountPass = e.target.value;
+      return;
+    }
+    if (e.target && e.target.id === "account-owner") {
+      ui.accountOwner = e.target.value;
+      return;
+    }
+    if (e.target && e.target.id === "account-business") {
+      ui.accountBusiness = e.target.value;
+      return;
+    }
+    if (e.target && e.target.id === "account-code") {
+      ui.accountCode = e.target.value;
+      return;
+    }
     if (e.target && e.target.id === "admin-cuenta-user") {
       ui.adminCuentaUserDraft = e.target.value;
       return;
