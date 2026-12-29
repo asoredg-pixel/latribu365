@@ -1316,11 +1316,11 @@
     var profile = profileFromPerson(person) || {};
     var next = book || emptyPersonalBook(null, profile);
     next.settings = next.settings || {};
-    if (profile.owner && !next.settings.owner) next.settings.owner = profile.owner;
-    if (profile.businessName && !next.settings.businessName) next.settings.businessName = profile.businessName;
+    if (profile.owner) next.settings.owner = profile.owner;
+    if (profile.businessName) next.settings.businessName = profile.businessName;
     if (profile.amwayCode) next.settings.amwayCode = profile.amwayCode;
     if (profile.gender) next.settings.gender = profile.gender;
-    if (profile.photo && !next.settings.photo) next.settings.photo = profile.photo;
+    next.settings.photo = profile.photo && String(profile.photo).indexOf("data:image") === 0 ? profile.photo : "";
     if (profile.country) {
       next.settings.country = profile.country;
       next.settings.currency = countryCurrency(profile.country);
@@ -1340,18 +1340,71 @@
     if (shared && shared.settings && shared.settings.distributorDiscount != null && next.settings.distributorDiscount == null) {
       next.settings.distributorDiscount = shared.settings.distributorDiscount;
     }
+    var adminPhoto = "";
+    ((shared && shared.network && shared.network.people) || []).forEach(function (row) {
+      if (row && row.id === "admin" && row.photo) adminPhoto = row.photo;
+    });
+    if (adminPhoto && next.settings.photo === adminPhoto) next.settings.photo = "";
     next.edu = shared && shared.edu ? cloneJson(shared.edu) : next.edu;
     next.network = shared && shared.network ? cloneJson(shared.network) : next.network;
     return next;
   }
+  function bookRecordCount(state) {
+    var src = state || {};
+    return (src.sales || []).length + (src.purchases || []).length + (src.clients || []).length
+      + (src.payments || []).length + (src.cashMoves || []).length + (src.consumption || []).length
+      + (src.debts || []).length + Object.keys(src.checkins || {}).length;
+  }
+  function mergeRecordLists(remoteList, localList) {
+    var out = [];
+    var seen = {};
+    function add(row) {
+      if (!row) return;
+      var key = row.id ? String(row.id) : JSON.stringify(row);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(row);
+    }
+    (remoteList || []).forEach(add);
+    (localList || []).forEach(add);
+    return out;
+  }
+  function mergeBookStates(remoteState, localState) {
+    var remote = remoteState ? cloneJson(remoteState) : {};
+    var local = localState || {};
+    ["clients", "sales", "purchases", "consumption", "payments", "debts", "sources", "cashMoves", "cashWallets", "incomeOrigins", "products"].forEach(function (key) {
+      remote[key] = mergeRecordLists(remote[key], local[key]);
+    });
+    remote.checkins = Object.assign({}, remote.checkins || {}, local.checkins || {});
+    remote.leadGoals = remote.leadGoals && Object.keys(remote.leadGoals).length ? remote.leadGoals : (local.leadGoals || remote.leadGoals || {});
+    remote.settings = Object.assign({}, local.settings || {}, remote.settings || {});
+    if (local.personal && (!remote.personal || !((remote.personal.movements || []).length))) remote.personal = cloneJson(local.personal);
+    return remote;
+  }
+  function readLocalBook(personId) {
+    var id = String(personId || "");
+    if (!id || id === "admin") return null;
+    try { return JSON.parse(localStorage.getItem("avanza-state-v1-" + id) || "null"); }
+    catch (e) { return null; }
+  }
+  function recoverMemberBook(personId, cloudState, person) {
+    var localPack = readLocalBook(personId);
+    var localState = localPack && localPack.state && localPack.state.settings && localPack.state.settings.role === "member"
+      ? personalSlice(localPack.state)
+      : null;
+    var cloud = cloudState || null;
+    var chosen = cloud;
+    if (localState && (!cloud || bookRecordCount(localState) > bookRecordCount(cloud) || localPack.dirty)) {
+      chosen = cloud ? mergeBookStates(cloud, localState) : localState;
+      window.__n21BookNeedsUpload = true;
+    }
+    return lockMemberProfile(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
+  }
   function loadMemberBook(personId, shared, person) {
     var profile = profileFromPerson(person) || {};
     var fallbackLocal = function () {
-      var local = readLocal();
-      if (local && local.state && local.state.settings && local.state.settings.role === "member") {
-        return lockMemberProfile(personalSlice(local.state), person);
-      }
-      return lockMemberProfile(emptyPersonalBook(shared, profile), person);
+      window.__n21BookNeedsUpload = true;
+      return recoverMemberBook(personId, null, person);
     };
     if (!window.AvanzaCloud || !window.AvanzaCloud.loadBook) {
       window.__n21BookLoadFailed = false;
@@ -1359,8 +1412,9 @@
     }
     return window.AvanzaCloud.loadBook(personId).then(function (row) {
       window.__n21BookLoadFailed = false;
-      if (row && row.state) return lockMemberProfile(row.state, person);
-      return lockMemberProfile(emptyPersonalBook(shared, profile), person);
+      window.__n21BookNeedsUpload = false;
+      if (row && row.state) return recoverMemberBook(personId, row.state, person);
+      return recoverMemberBook(personId, null, person);
     }).catch(function () {
       window.__n21BookLoadFailed = true;
       return fallbackLocal();
@@ -1380,6 +1434,95 @@
   }
   function profileReady(profile) {
     return !!(profile && profile.owner && profile.businessName && profile.country && profile.gender);
+  }
+  function profileFromBook(book) {
+    var st = book && book.settings ? book.settings : {};
+    return {
+      owner: st.owner || "",
+      businessName: st.businessName || "",
+      country: st.country || "",
+      gender: st.gender || "",
+      photo: "",
+    };
+  }
+  function mergeProfile(primary, secondary) {
+    var a = primary || {};
+    var b = secondary || {};
+    return {
+      owner: a.owner || b.owner || "",
+      businessName: a.businessName || b.businessName || "",
+      country: a.country || b.country || "",
+      amwayCode: a.amwayCode || b.amwayCode || "",
+      ownerPhone: a.ownerPhone || b.ownerPhone || "",
+      gender: a.gender || b.gender || "",
+      photo: a.photo || b.photo || "",
+    };
+  }
+  function applyProfileToPerson(person, profile) {
+    if (!person || !profile) return person;
+    if (profile.owner) {
+      person.profileName = profile.owner;
+      person.name = profile.owner;
+    }
+    if (profile.businessName) person.businessName = profile.businessName;
+    if (profile.country) person.country = profile.country;
+    if (profile.gender) person.gender = profile.gender;
+    if (profile.photo && String(profile.photo).indexOf("data:image") === 0) person.photo = profile.photo;
+    return person;
+  }
+  var DEVICE_ACCOUNTS_KEY = "n21-device-accounts";
+  function readDeviceAccounts() {
+    try {
+      var rows = JSON.parse(localStorage.getItem(DEVICE_ACCOUNTS_KEY) || "[]");
+      return Array.isArray(rows) ? rows.filter(function (row) { return row && row.id; }) : [];
+    } catch (e) { return []; }
+  }
+  function writeDeviceAccounts(rows) {
+    try { localStorage.setItem(DEVICE_ACCOUNTS_KEY, JSON.stringify((rows || []).slice(0, 8))); }
+    catch (e) {}
+  }
+  function rememberDeviceAccount(person, user) {
+    if (!person || !person.id) return;
+    var photo = person.photo || (db && db.settings && db.settings.photo) || "";
+    if (String(photo).indexOf("data:image") !== 0) photo = "";
+    var phone = person.authPhone || person.phone || ui.accountPhone || "";
+    if (person.id === "admin") phone = ADMIN_PHONE;
+    var email = "";
+    if (user && user.email && String(user.email).indexOf("@phone.latribu365.app") < 0) email = user.email;
+    else if (person.authEmail) email = person.authEmail;
+    var next = {
+      id: person.id,
+      name: person.profileName || person.name || (person.id === "admin" ? "Administrador" : "Cuenta"),
+      photo: photo,
+      gender: person.gender || "",
+      phone: phone,
+      email: email,
+      admin: person.id === "admin",
+    };
+    var rows = readDeviceAccounts().filter(function (row) { return row.id !== next.id; });
+    rows.unshift(next);
+    writeDeviceAccounts(rows);
+  }
+  function isolateAccountPhoto() {
+    if (!db || !db.settings) return;
+    var person = currentNetPerson();
+    if (!person) return;
+    var admin = netPerson("admin");
+    var adminPhoto = admin && admin.photo ? String(admin.photo) : "";
+    var own = person.photo && String(person.photo).indexOf("data:image") === 0 ? String(person.photo) : "";
+    var current = db.settings.photo && String(db.settings.photo).indexOf("data:image") === 0 ? String(db.settings.photo) : "";
+    if (person.id === "admin") {
+      if (own) db.settings.photo = own;
+      return;
+    }
+    if (own && own !== adminPhoto) {
+      db.settings.photo = own;
+      return;
+    }
+    if (current && adminPhoto && current === adminPhoto) db.settings.photo = own && own !== adminPhoto ? own : "";
+    else if (!own) db.settings.photo = current && current !== adminPhoto ? current : "";
+    if (db.settings.photo) person.photo = db.settings.photo;
+    else if (person.photo && adminPhoto && person.photo === adminPhoto) person.photo = "";
   }
   function genderIcon(gender) {
     if (gender === "mujer") {
@@ -1739,8 +1882,7 @@
       || (opts.email && netPersonByEmail(opts.email))
       || (opts.phone && netPersonByPhone(opts.phone))
       || null;
-    if (local) return Promise.resolve(local);
-    if (!window.AvanzaCloud) return Promise.resolve(null);
+    if (!window.AvanzaCloud) return Promise.resolve(local);
     var job = Promise.resolve(null);
     if (opts.code && window.AvanzaCloud.findPersonByCode) {
       job = window.AvanzaCloud.findPersonByCode(opts.code);
@@ -1755,9 +1897,29 @@
       if (found || !opts.phone || !window.AvanzaCloud.findPersonByPhone) return found;
       return window.AvanzaCloud.findPersonByPhone(opts.phone);
     }).then(function (found) {
-      if (found) rememberPerson(found);
-      return found || null;
-    }).catch(function () { return null; });
+      var person = found || local;
+      if (found && local) {
+        Object.keys(local).forEach(function (key) {
+          if (person[key] == null || person[key] === "") person[key] = local[key];
+        });
+      }
+      if (person && person.id && window.AvanzaCloud.loadPerson) {
+        return window.AvanzaCloud.loadPerson(person.id).then(function (full) {
+          if (full) {
+            Object.keys(full).forEach(function (key) {
+              if (full[key] != null && full[key] !== "") person[key] = full[key];
+            });
+          }
+          rememberPerson(person);
+          return person;
+        }).catch(function () {
+          rememberPerson(person);
+          return person;
+        });
+      }
+      if (person) rememberPerson(person);
+      return person || null;
+    }).catch(function () { return local; });
   }
   function adminPendingCount() {
     var n = 0;
@@ -1970,6 +2132,7 @@
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
           remote.state = keepLocalNetwork(localPack.state, remote.state);
+          if (!isEntrepreneurView()) remote.state = mergeBookStates(remote.state, localPack.state);
           adoptCloud(remote);
           persist().then(function (ok) {
             if (ok) toast("Los cambios de este equipo quedaron guardados.");
@@ -2072,6 +2235,11 @@
       }
       if (sessionFresh() && cloudUser && !cloudUser.isAnonymous) portalPassed = true;
       return startCloudSession().then(function () {
+        if (portalPassed) {
+          isolateAccountPhoto();
+          rememberDeviceAccount(currentNetPerson() || netPerson(readNetId()) || netPerson("admin"), cloudUser);
+          if (window.__n21BookNeedsUpload) persist();
+        }
         if (portalPassed || !cloudUser || cloudUser.isAnonymous || !readPendingAmway()) return;
         ui.accountCode = readPendingAmway();
         return enterWithAccount(cloudUser);
@@ -2092,16 +2260,23 @@
           toast("Las imágenes ocupan demasiado. No pude guardar el cambio en la nube.");
         }
         if (isEntrepreneurView()) {
-          if (window.__n21BookLoadFailed) {
+          if (window.__n21BookLoadFailed && !window.__n21BookNeedsUpload) {
             toast("No pude leer tus registros. No guardé para no mezclarlos.");
             return Promise.reject(new Error("book-load"));
           }
           var uid = cloudUser && cloudUser.uid;
           var bookPerson = netPerson(viewerPersonId());
-          return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids).then(function () {
-            if (bookPerson && window.AvanzaCloud.savePerson) return window.AvanzaCloud.savePerson(bookPerson);
-            return window.AvanzaCloud.saveNetwork(db.network || {}, viewerPersonId());
-          }).then(function () { return rev; });
+          isolateAccountPhoto();
+          var personJob = bookPerson && window.AvanzaCloud.savePerson
+            ? window.AvanzaCloud.savePerson(bookPerson)
+            : window.AvanzaCloud.saveNetwork(db.network || {}, viewerPersonId());
+          return personJob.then(function () {
+            return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids);
+          }).then(function () {
+            window.__n21BookNeedsUpload = false;
+            window.__n21BookLoadFailed = false;
+            return rev;
+          });
         }
         markPersonDirty(currentNetPerson() || netPerson("admin"));
         return window.AvanzaCloud.save(rev, db).then(function (next) {
@@ -2125,6 +2300,7 @@
               db.network.people = localClubState.network.people || [];
             }
           }
+          if (!isEntrepreneurView()) db = mergeBookStates(db, localClubState);
           if (isEntrepreneurView()) db = applyEntrepreneurState(db, personalSlice(localClubState));
           rev = err.remote.rev || 0;
           ensureShape();
@@ -8072,12 +8248,15 @@
     personRow.leadGoals = clone(db.leadGoals || {});
     personRow.streak = eduStreak(L.todayISO());
     if (db.settings.gender) personRow.gender = db.settings.gender;
+    isolateAccountPhoto();
     if (db.settings.photo) personRow.photo = db.settings.photo;
+    else if (personRow.id !== "admin") personRow.photo = personRow.photo && personRow.photo !== ((netPerson("admin") || {}).photo || "") ? personRow.photo : "";
     if (db.settings.owner) {
       personRow.profileName = db.settings.owner;
       personRow.name = db.settings.owner;
     }
     if (db.settings.businessName) personRow.businessName = db.settings.businessName;
+    if (db.settings.country) personRow.country = db.settings.country;
     if (personRow.checkins) delete personRow.checkins;
     var months = purchaseHistoryMonths();
     months.push(monthKey(L.todayISO()));
@@ -9102,6 +9281,8 @@
     writeSessionMark(true);
     cloudUser = user || cloudUser;
     return hydrateCloudNetwork(db).then(function () {
+      isolateAccountPhoto();
+      rememberDeviceAccount(netPerson("admin") || root, user);
       watchAdminSolicitudes();
       persist();
       render();
@@ -9201,7 +9382,28 @@
     if (!ui.accountOpen) return "";
     var body = "";
     var title = "Ingresar con cuenta";
-    if (ui.accountStep === "login-phone") {
+    if (ui.accountStep === "saved-profiles") {
+      title = "Elige tu cuenta";
+      var saved = readDeviceAccounts();
+      body = '<p class="pin-help">Toca tu foto y escribe solo la contraseña.</p>'
+        + '<div class="account-saved">' + saved.map(function (row) {
+          var face = row.photo && String(row.photo).indexOf("data:image") === 0
+            ? '<img src="' + esc(row.photo) + '" alt="">'
+            : genderIcon(row.gender);
+          return '<button type="button" class="account-saved-row" data-act="account-pick-profile" data-id="' + esc(row.id) + '"><span class="account-saved-photo">' + face + "</span><span><b>" + esc(row.name || "Cuenta") + "</b><small>" + esc(row.admin ? "Administrador" : (row.phone || row.email || "")) + "</small></span></button>";
+        }).join("") + "</div>"
+        + '<button type="button" class="btn enter alt" data-act="account-other">Usar otra cuenta</button>';
+    } else if (ui.accountStep === "saved-pass") {
+      title = ui.accountSavedName || "Entrar";
+      var savedFace = ui.accountSavedPhoto && String(ui.accountSavedPhoto).indexOf("data:image") === 0
+        ? '<img src="' + esc(ui.accountSavedPhoto) + '" alt="">'
+        : genderIcon(ui.accountSavedGender);
+      body = '<div class="account-saved-hero"><span class="account-saved-photo big">' + savedFace + "</span><b>" + esc(ui.accountSavedName || "") + "</b></div>"
+        + (ui.accountSavedEmail && !ui.accountPhone
+          ? '<button type="button" class="btn enter" data-act="account-google">Continuar con Gmail</button>'
+          : '<input type="hidden" id="account-phone" value="' + esc(ui.accountPhone) + '"><input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password"><button type="button" class="btn enter" data-act="account-phone-login">Entrar</button>')
+        + '<button type="button" class="btn enter alt" data-act="account-saved-back">Elegir otra cuenta</button>';
+    } else if (ui.accountStep === "login-phone") {
       body = '<p class="pin-help">Escribe tu celular y tu contraseña.</p>'
         + '<input class="account-input" id="account-phone" inputmode="tel" value="' + esc(ui.accountPhone) + '" placeholder="300 000 0000">'
         + '<input class="account-input" id="account-pass" type="password" placeholder="Contraseña" autocomplete="current-password">'
@@ -9338,8 +9540,13 @@
       if (db && db.settings) {
         db.settings.seenWelcome = true;
         if (person.gender) db.settings.gender = person.gender;
-        if (person.photo) db.settings.photo = person.photo;
+        if (person.profileName || person.name) db.settings.owner = person.profileName || person.name;
+        if (person.businessName) db.settings.businessName = person.businessName;
+        if (person.country) db.settings.country = person.country;
+        db.settings.photo = person.photo && String(person.photo).indexOf("data:image") === 0 ? person.photo : "";
       }
+      isolateAccountPhoto();
+      rememberDeviceAccount(person, user);
       persist();
       render();
     };
@@ -9422,19 +9629,33 @@
     }
     rememberAuth(person, user);
     var profile = profileFromPerson(person);
-    if (!profileReady(profile)) {
-      ui.accountBusy = false;
-      ui.accountOpen = true;
-      ui.accountStep = "profile-complete";
-      ui.accountOwner = profile && profile.owner || "";
-      ui.accountBusiness = profile && profile.businessName || "";
-      ui.accountCountry = profile && profile.country || "";
-      ui.accountGender = profile && profile.gender || "";
-      ui.accountNote = "";
-      cloudUser = user;
-      render();
-      return Promise.resolve();
-    }
+    var localPack = readLocalBook(person.id);
+    if (localPack && localPack.state) profile = mergeProfile(profile, profileFromBook(localPack.state));
+    var bookJob = window.AvanzaCloud && window.AvanzaCloud.loadBook
+      ? window.AvanzaCloud.loadBook(person.id).catch(function () { return null; })
+      : Promise.resolve(null);
+    return bookJob.then(function (row) {
+      if (row && row.state) profile = mergeProfile(profile, profileFromBook(row.state));
+      if (profileReady(profile)) applyProfileToPerson(person, profile);
+      if (!profileReady(profile)) {
+        ui.accountBusy = false;
+        ui.accountOpen = true;
+        ui.accountStep = "profile-complete";
+        ui.accountOwner = profile && profile.owner || "";
+        ui.accountBusiness = profile && profile.businessName || "";
+        ui.accountCountry = profile && profile.country || "";
+        ui.accountGender = profile && profile.gender || "";
+        ui.accountNote = "";
+        cloudUser = user;
+        rememberPerson(person);
+        render();
+        return Promise.resolve();
+      }
+      return continueAccountEnter(person, user, gmailUser);
+    });
+  }
+
+  function continueAccountEnter(person, user, gmailUser) {
     if (gmailUser && !person.authPhone) {
       ui.accountBusy = false;
       ui.accountOpen = true;
@@ -12263,10 +12484,36 @@
     }
     if (act === "welcome-account") {
       ui.accountOpen = true;
-      ui.accountStep = "login";
+      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login";
       ui.accountCode = "";
       writePendingAmway("");
       ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-other") {
+      ui.accountStep = "login";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-saved-back") {
+      ui.accountStep = "saved-profiles";
+      ui.accountNote = "";
+      render();
+      return;
+    }
+    if (act === "account-pick-profile") {
+      var picked = readDeviceAccounts().filter(function (row) { return row && row.id === t.dataset.id; })[0];
+      if (!picked) { ui.accountStep = "login"; render(); return; }
+      ui.accountSavedName = picked.name || "";
+      ui.accountSavedPhoto = picked.photo || "";
+      ui.accountSavedGender = picked.gender || "";
+      ui.accountSavedEmail = picked.email || "";
+      ui.accountPhone = picked.phone || "";
+      ui.accountStep = "saved-pass";
+      ui.accountNote = "";
+      ui.accountForgot = false;
       render();
       return;
     }
@@ -12281,7 +12528,7 @@
       return;
     }
     if (act === "account-login") {
-      ui.accountStep = "login";
+      ui.accountStep = readDeviceAccounts().length ? "saved-profiles" : "login";
       ui.accountCode = "";
       ui.accountForgot = false;
       ui.accountRecoverPass = "";
@@ -12325,14 +12572,27 @@
       if (!ui.accountGender) { ui.accountNote = "Elige hombre, mujer o prefiero no decir."; render(); return; }
       if (ui.accountStep === "profile-complete") {
         ensureNetwork();
-        var meProfile = netPerson(readNetId()) || netPersonByUid(cloudUser && cloudUser.uid);
-        if (!meProfile || !cloudUser) { ui.accountNote = "No pude guardar tus datos."; render(); return; }
-        meProfile.profileName = ui.accountOwner;
-        meProfile.name = ui.accountOwner;
-        meProfile.businessName = ui.accountBusiness;
-        meProfile.country = ui.accountCountry;
-        meProfile.gender = ui.accountGender;
-        enterWithAccount(cloudUser);
+        var meProfile = netPersonByUid(cloudUser && cloudUser.uid) || netPerson(readNetId());
+        if (!cloudUser) { ui.accountNote = "No pude guardar tus datos."; render(); return; }
+        var finishProfile = function (person) {
+          if (!person) { ui.accountNote = "No pude guardar tus datos."; render(); return; }
+          person.profileName = ui.accountOwner;
+          person.name = ui.accountOwner;
+          person.businessName = ui.accountBusiness;
+          person.country = ui.accountCountry;
+          person.gender = ui.accountGender;
+          rememberPerson(person);
+          var saveJob = window.AvanzaCloud && window.AvanzaCloud.savePerson
+            ? window.AvanzaCloud.savePerson(person).catch(function () { return null; })
+            : Promise.resolve();
+          ui.accountBusy = true;
+          return saveJob.then(function () {
+            ui.accountBusy = false;
+            return enterWithAccount(cloudUser);
+          });
+        };
+        if (meProfile) { finishProfile(meProfile); return; }
+        cloudLookupPerson({ uid: cloudUser.uid, email: cloudUser.email, phone: ui.accountPhone }).then(finishProfile);
         return;
       }
       ui.accountStep = "register-choose";

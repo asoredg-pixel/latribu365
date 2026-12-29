@@ -137,6 +137,14 @@ function attachPhotos(people) {
   });
   return Promise.all(jobs).then(function () { return list; });
 }
+function withPersonPhoto(person) {
+  if (!person || !person.id) return Promise.resolve(person || null);
+  if (person.photo && String(person.photo).indexOf("data:image") === 0) return Promise.resolve(person);
+  return getDoc(photoRef(person.id)).then(function (snap) {
+    if (snap.exists() && snap.data() && snap.data().photo) person.photo = snap.data().photo;
+    return person;
+  }).catch(function () { return person; });
+}
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 let recoverVerifier = null;
@@ -499,14 +507,21 @@ const cloud = {
     });
   },
   saveBook: function (personId, authUid, state, authUids) {
-    var uids = Array.isArray(authUids) ? authUids.map(function (id) { return String(id || ""); }).filter(Boolean) : [];
-    if (authUid && uids.indexOf(String(authUid)) < 0) uids.unshift(String(authUid));
-    return runTransaction(fs, function (tx) {
-      return tx.set(bookRef(personId), {
-        authUid: String(authUid || ""),
+    var id = String(personId || "");
+    var uid = String(authUid || "");
+    var uids = Array.isArray(authUids) ? authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
+    if (uid && uids.indexOf(uid) < 0) uids.unshift(uid);
+    var payloadState = JSON.parse(JSON.stringify(state || {}));
+    return getDoc(bookRef(id)).then(function (snap) {
+      var prev = snap.exists() ? (snap.data() || {}) : {};
+      var prevUids = Array.isArray(prev.authUids) ? prev.authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
+      prevUids.forEach(function (item) { if (uids.indexOf(item) < 0) uids.push(item); });
+      if (prev.authUid && uids.indexOf(String(prev.authUid)) < 0) uids.unshift(String(prev.authUid));
+      return setDoc(bookRef(id), {
+        authUid: String(prev.authUid || uid),
         authUids: uids,
-        personId: String(personId || ""),
-        state: JSON.parse(JSON.stringify(state)),
+        personId: id,
+        state: payloadState,
         updatedAt: serverTimestamp(),
       });
     });
@@ -582,24 +597,24 @@ const cloud = {
     var want = String(code || "").replace(/\s+/g, "").toUpperCase();
     if (!want) return Promise.resolve(null);
     return firstPerson(query(collection(fs, "red"), where("amwayCode", "==", want), limit(1))).then(function (found) {
-      if (found) return found;
-      return firstPerson(query(collection(fs, "red"), where("invite", "==", want), limit(1)));
+      if (found) return withPersonPhoto(found);
+      return firstPerson(query(collection(fs, "red"), where("invite", "==", want), limit(1))).then(withPersonPhoto);
     });
   },
   findPersonByUid: function (uid) {
     var want = String(uid || "");
     if (!want) return Promise.resolve(null);
     return firstPerson(query(collection(fs, "red"), where("authUids", "array-contains", want), limit(1))).then(function (found) {
-      if (found) return found;
-      return firstPerson(query(collection(fs, "red"), where("authUid", "==", want), limit(1)));
+      if (found) return withPersonPhoto(found);
+      return firstPerson(query(collection(fs, "red"), where("authUid", "==", want), limit(1))).then(withPersonPhoto);
     });
   },
   findPersonByEmail: function (email) {
     var want = String(email || "").trim().toLowerCase();
     if (!want) return Promise.resolve(null);
     return firstPerson(query(collection(fs, "red"), where("authEmails", "array-contains", want), limit(1))).then(function (found) {
-      if (found) return found;
-      return firstPerson(query(collection(fs, "red"), where("authEmail", "==", want), limit(1)));
+      if (found) return withPersonPhoto(found);
+      return firstPerson(query(collection(fs, "red"), where("authEmail", "==", want), limit(1))).then(withPersonPhoto);
     });
   },
   findPersonByPhone: function (phone) {
@@ -620,7 +635,7 @@ const cloud = {
         return Promise.resolve(null);
       }
       return firstPerson(query(collection(fs, "red"), where(field, "==", wants[index]), limit(1))).then(function (found) {
-        return found || next(index + 1, field);
+        return found ? withPersonPhoto(found) : next(index + 1, field);
       });
     }
     if (!wants.length) return Promise.resolve(null);
