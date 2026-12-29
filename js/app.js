@@ -1074,9 +1074,13 @@
     }
     return slides.length ? slides : [raw];
   }
+  function authUserIsAdmin(user) {
+    var email = String((user && user.email) || "").toLowerCase();
+    return email.indexOf("573212007484@phone.") === 0 || email.indexOf("3212007484@phone.") === 0;
+  }
   function isAdmin() {
     if (cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) {
-      return isAdminPhone(cloudUser.email || "");
+      return authUserIsAdmin(cloudUser);
     }
     var netId = "";
     try { netId = localStorage.getItem("n21-net-id") || ""; } catch (e) {}
@@ -1247,7 +1251,7 @@
   }
   function authBoundPersonId() {
     if (!cloudUser || cloudUser.isAnonymous || !isPhoneAuthUser(cloudUser)) return "";
-    if (isAdminPhone(cloudUser.email || "")) return "admin";
+    if (authUserIsAdmin(cloudUser)) return "admin";
     var byUid = netPersonByUid(cloudUser.uid);
     if (byUid && byUid.id) return byUid.id;
     var byEmail = netPersonByEmail(cloudUser.email);
@@ -1400,7 +1404,7 @@
     if (!repairKnownMemberIdentity(person)) return Promise.resolve(false);
     var email = cloudUser && cloudUser.email;
     var canSave = !!(cloudUser && !cloudUser.isAnonymous && window.AvanzaCloud && window.AvanzaCloud.savePerson
-      && (isAdminPhone(email || "") || personHasUid(person, cloudUser.uid)));
+      && (authUserIsAdmin(cloudUser) || personHasUid(person, cloudUser.uid)));
     if (!canSave) return Promise.resolve(true);
     return window.AvanzaCloud.savePerson(person).then(function () { return true; }).catch(function () { return true; });
   }
@@ -12071,7 +12075,7 @@
       return;
     }
     if (act === "net-admin-enter") {
-      if (cloudUser && !cloudUser.isAnonymous && isAdminPhone(cloudUser.email || "")) {
+      if (cloudUser && !cloudUser.isAnonymous && authUserIsAdmin(cloudUser)) {
         enterAdminSession(cloudUser);
         return;
       }
