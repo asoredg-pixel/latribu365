@@ -3075,10 +3075,22 @@
   function buyTotals() {
     var lines = buyLines();
     var products = 0;
-    for (var i = 0; i < lines.length; i++) products += parseMoney(lines[i].amount);
+    var net = 0;
+    var iva = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var paid = parseMoney(lines[i].amount);
+      var rate = Number(lines[i].iva) || 0;
+      var lineNet = parseMoney(lines[i].lineNet);
+      if (!(lineNet > 0) && paid > 0) lineNet = rate > 0 ? Math.round(paid / (1 + rate / 100)) : paid;
+      var lineIva = parseMoney(lines[i].ivaAmount);
+      if (!(lineIva > 0) && rate > 0) lineIva = Math.max(0, paid - lineNet);
+      products += paid;
+      net += lineNet;
+      iva += lineIva;
+    }
     var shipOn = draft.shipApply === "Sí" || draft.shipApply === "si";
     var ship = shipOn ? parseMoney(draft.shipAmount) : 0;
-    return { products: products, ship: ship, total: products + ship, shipOn: shipOn };
+    return { products: products, net: net, iva: iva, ship: ship, total: products + ship, shipOn: shipOn };
   }
   function loadScriptOnce(src, check) {
     return new Promise(function (resolve, reject) {
@@ -3186,39 +3198,127 @@
   function parseInvoiceMoneyCO(raw) {
     return Math.round(parseInvoiceMoneyCORaw(raw) || 0);
   }
-  function invoiceLineHasIva19(rest) {
+  function invoiceTaxRate(rest) {
     var t = String(rest || "");
-    return /IVA\s*19(?:[.,]\d{2})?/i.test(t) || /\b19(?:[.,]00)?\s*%/.test(t);
+    var iva = t.match(/\bIVA\s*(\d{1,2}(?:[.,]\d{1,2})?)/i);
+    if (iva) return Number(String(iva[1]).replace(",", ".")) || 0;
+    if (/\b0,00\s*$/.test(t.trim()) && !/\bIVA\b/i.test(t)) return 0;
+    return 0;
+  }
+  function invoiceLineHasIva19(rest) {
+    return invoiceTaxRate(rest) === 19;
   }
   function invoicePaidAmount(baseRaw, rest) {
     var base = parseInvoiceMoneyCORaw(baseRaw);
     if (!(base > 0)) return 0;
-    if (invoiceLineHasIva19(rest)) return Math.round(base * 1.19);
+    var rate = invoiceTaxRate(rest);
+    if (rate > 0) return Math.round(base * (1 + rate / 100));
     return Math.round(base);
   }
-  function normalizeAmwayCode(code) {
-    return String(code || "").trim().toUpperCase().replace(/(CO|SP|SV|S|V)$/i, "");
+  function normalizeProductCode(code) {
+    var raw = String(code || "").trim().toUpperCase();
+    if (!raw) return "";
+    var stripped = raw.replace(/(CO|SP|SV|S|V)$/i, "");
+    return stripped.length >= 4 ? stripped : raw;
   }
-  function matchProductFromInvoice(code, desc) {
-    var list = db.products || [];
-    var codeNorm = normalizeAmwayCode(code);
-    var i;
-    if (codeNorm) {
-      for (i = 0; i < list.length; i++) {
-        var pc = String(list[i].code || "").trim().toUpperCase();
-        if (!pc) continue;
-        if (pc === String(code || "").trim().toUpperCase() || normalizeAmwayCode(pc) === codeNorm) return list[i];
-      }
+  function searchTokens(text) {
+    var t = String(text || "").toLowerCase();
+    try { t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
+    return t.replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(function (word) {
+      return word && word.length >= 2 && !/^(de|del|la|el|los|las|con|para|por|una|uno|the)$/.test(word);
+    });
+  }
+  var INVOICE_CODE_ALIAS = {
+    "328677": "127005",
+  };
+  function catalogProductRows() {
+    var rows = [];
+    var seen = {};
+    function add(row) {
+      if (!row || !row.name) return;
+      var key = String(row.code || "") + "|" + row.name;
+      if (seen[key]) return;
+      seen[key] = true;
+      rows.push(row);
     }
-    var descKey = String(desc || "").trim().toLowerCase();
-    if (descKey.length >= 6) {
-      for (i = 0; i < list.length; i++) {
-        var nm = String(list[i].name || "").trim().toLowerCase();
-        if (!nm) continue;
-        if (nm === descKey || nm.indexOf(descKey.slice(0, 18)) >= 0 || descKey.indexOf(nm.slice(0, 18)) >= 0) return list[i];
-      }
+    (window.TRIBU_CATALOG || []).forEach(add);
+    (db && db.products || []).forEach(add);
+    return rows;
+  }
+  function findProductByCode(code) {
+    var raw = String(code || "").trim().toUpperCase();
+    var aliased = INVOICE_CODE_ALIAS[raw] || INVOICE_CODE_ALIAS[normalizeProductCode(raw)] || "";
+    var norm = normalizeProductCode(aliased || raw);
+    if (!raw && !aliased) return null;
+    var list = catalogProductRows();
+    for (var i = 0; i < list.length; i++) {
+      var pc = String(list[i].code || "").trim().toUpperCase();
+      if (!pc) continue;
+      if (pc === raw || pc === aliased || normalizeProductCode(pc) === norm) return list[i];
     }
     return null;
+  }
+  function matchProductByName(desc) {
+    var tokens = searchTokens(desc).filter(function (word) { return !/^\d+$/.test(word) && word !== "piezas" && word !== "pieza"; });
+    if (tokens.length < 2) return null;
+    var best = null;
+    var bestScore = 0;
+    var tie = false;
+    var catalogOnly = window.TRIBU_CATALOG || [];
+    (catalogOnly.length ? catalogOnly : catalogProductRows()).forEach(function (row) {
+      var nameTokens = searchTokens(row.name);
+      if (!nameTokens.length) return;
+      var hit = 0;
+      tokens.forEach(function (token) {
+        if (nameTokens.indexOf(token) >= 0) hit += 1;
+      });
+      var distinctive = tokens.filter(function (token) { return token.length >= 5; });
+      var distinctiveHit = distinctive.filter(function (token) { return nameTokens.indexOf(token) >= 0; }).length;
+      if (distinctive.length && distinctiveHit < distinctive.length) return;
+      if (hit < 2) return;
+      if (hit > bestScore) {
+        best = row;
+        bestScore = hit;
+        tie = false;
+      } else if (hit === bestScore && best && best.name !== row.name) {
+        tie = true;
+      }
+    });
+    return tie ? null : best;
+  }
+  function matchProductFromInvoice(code, desc) {
+    return findProductByCode(code) || matchProductByName(desc);
+  }
+  function packUnitCount(desc, product) {
+    var t = String(desc || "") + " " + String((product && product.name) || "");
+    var m = t.match(/(\d+)\s*piezas?/i) || t.match(/\bx\s*(\d+)\b/i) || t.match(/\b(\d+)\s*(?:und|unid(?:ades)?|latas?|piezas?)\b/i);
+    var n = m ? Number(m[1]) : 1;
+    if (!(n >= 2 && n <= 48)) n = 1;
+    if (n === 1 && product && /bebida|energizante|\bxs\b/i.test(String(product.name || "") + " " + String(desc || ""))) {
+      var xsPack = String(desc || "").match(/\b(6|12|24)\b/);
+      if (xsPack) n = Number(xsPack[1]);
+    }
+    if (n >= 2 && n <= 48) return n;
+    return 1;
+  }
+  function invoiceCodeFromHead(head) {
+    var tokens = String(head || "").trim().split(/\s+/);
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      var tok = String(tokens[i] || "").replace(/[™®]/g, "");
+      if (/^(?:[A-Z]{1,3}\d{3,6}[A-Z]{0,3}|\d{5,7}[A-Z]{0,3})$/i.test(tok)) return tok.toUpperCase();
+    }
+    return "";
+  }
+  function refreshBuyLineTax(line) {
+    if (!line) return;
+    var paid = parseMoney(line.amount);
+    var rate = Number(line.iva) || 0;
+    if (!(paid >= 0) || line.amount === "" || line.amount == null) return;
+    var net = rate > 0 ? Math.round(paid / (1 + rate / 100)) : paid;
+    line.lineNet = String(net);
+    line.ivaAmount = String(Math.max(0, paid - net));
+    var units = parseMoney(line.qty) || 1;
+    line.unitNet = String(units ? Math.round(net / units) : net);
   }
   function parseInvoiceEmissionDate(full) {
     var text = String(full || "");
@@ -3331,26 +3431,43 @@
       var head = rest
         .replace(/\d{1,3}(?:\.\d{3})*,\d{2}/g, " ")
         .replace(/\bIVA\b/gi, " ")
-        .replace(/\b19,00\b/g, " ")
-        .replace(/\b19\.00\b/g, " ")
-        .replace(/\b0,00\b/g, " ")
+        .replace(/\b\d{1,2}[.,]\d{2}\b/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      var codeMatch = head.match(/\b([A-Z]?\d{4,7}[A-Z]{0,3})\s*$/i);
-      var code = codeMatch ? codeMatch[1] : "";
-      var desc = (codeMatch ? head.slice(0, codeMatch.index) : head).replace(/\s+/g, " ").trim();
+      var code = invoiceCodeFromHead(head);
+      var desc = code ? head.replace(new RegExp("\\b" + code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i"), " ").replace(/\s+/g, " ").trim() : head;
       if (!desc && !code) return;
 
       var prod = matchProductFromInvoice(code, desc);
       var name = prod ? prod.name : (desc || code);
-      if (used[name]) return;
-      used[name] = 1;
+      var rate = invoiceTaxRate(rest);
+      var lineNetRaw = parseInvoiceMoneyCORaw(baseTok);
+      var lineNet = Math.round(lineNetRaw);
+      var ivaAmount = Math.max(0, total - lineNet);
+      var unitNet = moneyToks.length >= 2 ? Math.round(parseInvoiceMoneyCORaw(moneyToks[moneyToks.length - 2])) : (qty ? Math.round(lineNetRaw / qty) : lineNet);
+      var pack = packUnitCount(desc, prod);
+      var units = qty * pack;
+      if (used[name] != null) {
+        var prev = out.lines[used[name]];
+        prev.qty = String((Number(prev.qty) || 0) + units);
+        prev.amount = String((Number(prev.amount) || 0) + total);
+        prev.lineNet = String((Number(prev.lineNet) || 0) + Math.round(lineNet));
+        prev.ivaAmount = String((Number(prev.ivaAmount) || 0) + ivaAmount);
+        return;
+      }
+      used[name] = out.lines.length;
       out.lines.push({
         product: name,
-        qty: String(qty),
+        qty: String(units),
         amount: String(total),
-        code: code,
-        iva: invoiceLineHasIva19(rest) ? 19 : 0,
+        code: (prod && prod.code) || normalizeProductCode(code) || code,
+        invoiceCode: code,
+        iva: rate,
+        ivaAmount: String(ivaAmount),
+        unitNet: String(Math.round(unitNet)),
+        lineNet: String(Math.round(lineNet)),
+        pack: pack,
+        invoiceQty: String(qty),
       });
     });
 
@@ -3434,7 +3551,7 @@
     return n;
   }
   function applyInvoiceScan(parsed, fileName) {
-    if (!draft || draft.kind !== "compra" || draft.editId) return;
+    if (!draft || draft.kind !== "compra" || (draft.editId && !compraUsesBuyLines())) return;
     var filled = 0;
     if (parsed.document) {
       draft.document = parsed.document;
@@ -3446,7 +3563,19 @@
     if (parsed.lines && parsed.lines.length) {
       var expanded = expandFreeKitLines(parsed.lines);
       draft.buyLines = expanded.map(function (row) {
-        return createBuyLine({ product: row.product, qty: row.qty || "1", amount: row.amount || "" });
+        return createBuyLine({
+          product: row.product,
+          qty: row.qty || "1",
+          amount: row.amount || "",
+          code: row.code || "",
+          invoiceCode: row.invoiceCode || row.code || "",
+          iva: row.iva || 0,
+          ivaAmount: row.ivaAmount || "0",
+          unitNet: row.unitNet || "",
+          lineNet: row.lineNet || "",
+          pack: row.pack || 1,
+          invoiceQty: row.invoiceQty || row.qty || "1",
+        });
       });
       filled += expanded.length;
     }
@@ -3469,7 +3598,7 @@
     toast("Factura leída: " + filled + " dato(s). Revisa cantidades, valores y puntos.");
   }
   function scanInvoiceFile(file) {
-    if (!file || !draft || draft.kind !== "compra" || draft.editId) return;
+    if (!file || !draft || draft.kind !== "compra" || (draft.editId && !compraUsesBuyLines())) return;
     var name = file.name || "factura";
     var type = String(file.type || "").toLowerCase();
     var isPdf = type.indexOf("pdf") >= 0 || /\.pdf$/i.test(name);
@@ -3518,9 +3647,32 @@
       ? '<button type="button" class="buy-trash" data-act="buy-line-remove" data-line="' + idx + '" aria-label="Quitar producto">' + icon("trash") + "</button>"
       : "";
     var qty = '<div class="qty-stepper buy-qty" aria-label="Cantidad"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="-1" aria-label="Menos">−</button><input class="input" data-buy-line="' + idx + '" data-line-field="qty" inputmode="numeric" value="' + esc(line.qty || "1") + '" aria-label="Cantidad"><button type="button" class="qty-btn" data-act="buy-qty" data-line="' + idx + '" data-dir="1" aria-label="Más">+</button></div>';
-    var price = '<span class="money-field buy-amount"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0" aria-label="Valor de compra"></span>';
+    var price = '<span class="money-field buy-amount"><span class="money-prefix">' + esc(currencyPrefix()) + '</span><input class="input" data-buy-line="' + idx + '" data-line-field="amount" inputmode="numeric" value="' + esc(amountShown) + '" placeholder="0" aria-label="Total de la línea"></span>';
+    var rate = Number(line.iva) || 0;
+    var totalPaid = parseMoney(line.amount);
+    var net = parseMoney(line.lineNet);
+    if (!(net > 0) && totalPaid > 0) net = rate > 0 ? Math.round(totalPaid / (1 + rate / 100)) : totalPaid;
+    var ivaAmount = parseMoney(line.ivaAmount);
+    if (!(ivaAmount > 0) && rate > 0 && totalPaid > 0) ivaAmount = Math.max(0, totalPaid - net);
+    var unitNet = parseMoney(line.unitNet);
+    var units = parseMoney(line.qty) || 1;
+    if (!(unitNet > 0) && net > 0 && Number(line.pack) > 1) unitNet = Math.round(net / (parseMoney(line.invoiceQty) || 1));
+    if (!(unitNet > 0) && net > 0) unitNet = Math.round(net / units);
+    var packNote = Number(line.pack) > 1
+      ? ((line.invoiceQty || "1") + " paq. × " + line.pack + " und.")
+      : "";
+    var saleUnit = units > 0 ? Math.round(net / units) : net;
+    var meta = '<div class="buy-line-meta">'
+      + (line.code ? "<span>Código " + esc(line.code) + "</span>" : "")
+      + (packNote ? "<span>" + esc(packNote) + "</span>" : "")
+      + "<span>Unitario " + money(unitNet) + "</span>"
+      + (Number(line.pack) > 1 ? "<span>Por und. " + money(saleUnit) + "</span>" : "")
+      + "<span>IVA " + (rate ? (String(rate).replace(".", ",") + "% ") : "0% ") + money(ivaAmount) + "</span>"
+      + "<span>Total " + money(totalPaid) + "</span>"
+      + "</div>";
     return '<article class="card sale-line buy-line" data-buy-card="' + idx + '">'
       + '<div class="buy-line-row">' + linePhoto(line.product) + pick + qty + price + trash + "</div>"
+      + meta
       + "</article>";
   }
   function saleGroupKey(s) {
@@ -5767,10 +5919,19 @@
         shipAmount: shipLine ? String(Math.round(L.costOfPurchase(shipLine))) : defaultShipAmount(),
         buyLines: expandFreeKitLines(
           (prodLines.length ? prodLines : buyGroup.filter(function (g) { return g.type !== "Envío"; })).map(function (g) {
+            var paid = Math.round(L.costOfPurchase(g));
+            var rate = L.num(g.iva);
+            var net = L.num(g.lineNoTax);
+            if (!(net > 0)) net = rate > 0 ? Math.round(paid / (1 + rate)) : paid;
             return {
               product: g.product,
               qty: String(g.qty),
-              amount: String(Math.round(L.costOfPurchase(g))),
+              amount: String(paid),
+              code: g.code || ((findProduct(g.product) || {}).code || ""),
+              iva: rate > 0 && rate < 1 ? Math.round(rate * 100) : rate,
+              lineNet: String(Math.round(net)),
+              ivaAmount: String(Math.max(0, paid - Math.round(net))),
+              unitNet: String(g.qty ? Math.round(net / L.num(g.qty)) : Math.round(net)),
             };
           })
         ).map(function (row) {
@@ -5778,6 +5939,11 @@
             product: row.product,
             qty: row.qty || "1",
             amount: row.amount || "0",
+            code: row.code || "",
+            iva: row.iva || 0,
+            ivaAmount: row.ivaAmount || "0",
+            unitNet: row.unitNet || "",
+            lineNet: row.lineNet || "",
           });
         }),
       });
@@ -7897,6 +8063,8 @@
           + '<span class="field"><span>Pagado con</span></span>' + cashSourceChoices("paidWith")
           + field("Nota", "note", "text", "Ej. pedido web o ajuste")
           + '<div class="preview">'
+          + '<div class="kv"><span>Productos sin IVA</span><strong>' + money(buySum.net) + "</strong></div>"
+          + '<div class="kv"><span>IVA</span><strong>' + money(buySum.iva) + "</strong></div>"
           + '<div class="kv"><span>Productos</span><strong>' + money(buySum.products) + "</strong></div>"
           + (buySum.shipOn ? '<div class="kv"><span>Envío</span><strong>' + money(buySum.ship) + "</strong></div>" : "")
           + '<div class="kv"><span>Total factura</span><strong>' + money(buySum.total) + "</strong></div>"
@@ -10387,8 +10555,13 @@
   }
   function ensureProduct(name) {
     if (!name) return;
-    if (db.products.some(function (p) { return p.name === name; })) return;
-    db.products.push({ id: L.uid("p"), name: name, code: "", line: "", item: "", category: "Sin ubicar", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false, filed: true });
+    var existing = db.products.filter(function (p) { return p.name === name; })[0];
+    var catalog = (window.TRIBU_CATALOG || []).filter(function (p) { return p && p.name === name; })[0];
+    if (existing) {
+      if (!existing.code && catalog && catalog.code) existing.code = catalog.code;
+      return;
+    }
+    db.products.push({ id: L.uid("p"), name: name, code: (catalog && catalog.code) || "", line: (catalog && catalog.line) || "", item: (catalog && catalog.item) || "", category: (catalog && catalog.item) || "Sin ubicar", publicPrice: null, salePrice: null, minStock: 1, durationDays: null, legacy: false, filed: true });
   }
 
   function optionalMoney(s) {
@@ -10668,7 +10841,10 @@
           if (!(qBuy > 0) || !Number.isFinite(aBuy) || aBuy < 0) {
             return fail("Revisa cantidad y valor de compra de " + bl.product + ".");
           }
-          ready.push({ product: bl.product, qty: qBuy, amount: aBuy });
+          var rateBuy = Number(bl.iva) || 0;
+          var netBuy = parseMoney(bl.lineNet);
+          if (!(netBuy > 0) && aBuy > 0) netBuy = rateBuy > 0 ? Math.round(aBuy / (1 + rateBuy / 100)) : aBuy;
+          ready.push({ product: bl.product, qty: qBuy, amount: aBuy, lineNet: netBuy, iva: rateBuy > 0 ? rateBuy / 100 : 0, code: bl.code || "" });
         }
         if (!ready.length) return fail("Agrega al menos un producto de la factura.");
         if (!String(d.document || "").trim()) return fail("Escribe el No. de factura.");
@@ -10698,9 +10874,10 @@
             product: row.product,
             type: "Producto",
             qty: row.qty,
-            lineNoTax: row.amount,
-            iva: 0,
+            lineNoTax: row.lineNet,
+            iva: row.iva || 0,
             cost: row.amount,
+            code: row.code || "",
             note: d.note || "",
             paidWith: paidWith,
             arrival: "Recibida",
@@ -12308,13 +12485,13 @@
       return;
     }
     if (act === "buy-line-add") {
-      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      if (!compraUsesBuyLines()) return;
       buyLines().push(createBuyLine());
       render();
       return;
     }
     if (act === "buy-qty") {
-      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      if (!compraUsesBuyLines()) return;
       var idxBuyQty = Number(t.dataset.line);
       var dirBuy = Number(t.dataset.dir) || 0;
       var linesBuyQty = buyLines();
@@ -12326,7 +12503,7 @@
       return;
     }
     if (act === "buy-line-remove") {
-      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      if (!compraUsesBuyLines()) return;
       var idxBuyDrop = Number(t.dataset.line);
       var linesBuyDrop = buyLines();
       if (linesBuyDrop.length <= 1) {
@@ -13597,6 +13774,10 @@
       var buyLine = buyLs[idxBuy];
       if (!buyLine) return;
       buyLine.product = value;
+      var picked = findProduct(value) || findProductByCode((findProduct(value) || {}).code);
+      var catalogPick = (window.TRIBU_CATALOG || []).filter(function (p) { return p && p.name === value; })[0];
+      if (catalogPick && catalogPick.code) buyLine.code = catalogPick.code;
+      else if (picked && picked.code) buyLine.code = picked.code;
       if (!buyLine.amount) buyLine.amount = "";
       syncBuyLine(buyLine);
       ui.q = "";
@@ -13751,6 +13932,7 @@
           buyLsIn[idxB][buyField] = e.target.value;
         }
         syncBuyLine(buyLsIn[idxB]);
+        if (buyField === "amount" || buyField === "qty") refreshBuyLineTax(buyLsIn[idxB]);
         var previewBuy = document.querySelector(".preview");
         if (previewBuy) {
           var buyHold = draft;
@@ -13805,7 +13987,7 @@
       return;
     }
     if (e.target.dataset.invoice === "pick" && e.target.files && e.target.files[0]) {
-      if (!draft || draft.kind !== "compra" || draft.editId) return;
+      if (!draft || draft.kind !== "compra" || (draft.editId && !compraUsesBuyLines())) return;
       pullDraft();
       var invoiceFile = e.target.files[0];
       e.target.value = "";
