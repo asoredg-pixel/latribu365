@@ -2027,8 +2027,9 @@
       }
       hydrateCloudNetwork(db).then(function () {
         ensureShape();
-        writeLocal({ baseRev: rev, state: db, dirty: dirty });
-        if (dirty) persist();
+        var houseFix = !!window.__n21HouseRenamePending;
+        writeLocal({ baseRev: rev, state: db, dirty: dirty || houseFix });
+        if (dirty || houseFix) persist();
         else toast("Llegó un cambio desde otro celular.");
         if (ui.accountOpen) return;
         render();
@@ -2104,10 +2105,11 @@
     }
     ensureShape();
     var saveCatalog = catalogPending;
+    var houseFix = !!window.__n21HouseRenamePending;
     catalogPending = false;
-    writeLocal({ baseRev: rev, state: db, dirty: false });
+    writeLocal({ baseRev: rev, state: db, dirty: houseFix });
     watchCloud();
-    if (saveCatalog) persist();
+    if (saveCatalog || houseFix) persist();
     render();
   }
 
