@@ -1477,6 +1477,16 @@
       + (src.payments || []).length + (src.cashMoves || []).length + (src.consumption || []).length
       + (src.debts || []).length + Object.keys(src.checkins || {}).length;
   }
+  function checkinCount(state) {
+    return Object.keys((state && state.checkins) || {}).length;
+  }
+  function leadGoalCount(state) {
+    var goals = (state && state.leadGoals) || {};
+    return Object.keys(goals).filter(function (planId) {
+      var row = goals[planId];
+      return row && typeof row === "object" && Object.keys(row).some(function (key) { return row[key] != null && row[key] !== ""; });
+    }).length;
+  }
   function mergeRecordLists(remoteList, localList) {
     var out = [];
     var seen = {};
@@ -1497,8 +1507,21 @@
     ["clients", "sales", "purchases", "consumption", "payments", "debts", "sources", "cashMoves", "cashWallets", "incomeOrigins", "products"].forEach(function (key) {
       remote[key] = mergeRecordLists(remote[key], local[key]);
     });
-    remote.checkins = Object.assign({}, remote.checkins || {}, local.checkins || {});
-    remote.leadGoals = remote.leadGoals && Object.keys(remote.leadGoals).length ? remote.leadGoals : (local.leadGoals || remote.leadGoals || {});
+    remote.checkins = Object.assign({}, remote.checkins || {});
+    Object.keys(local.checkins || {}).forEach(function (iso) {
+      remote.checkins[iso] = Object.assign({}, remote.checkins[iso] || {}, local.checkins[iso] || {});
+    });
+    remote.leadGoals = remote.leadGoals && typeof remote.leadGoals === "object" ? remote.leadGoals : {};
+    Object.keys(local.leadGoals || {}).forEach(function (planId) {
+      var src = local.leadGoals[planId] && typeof local.leadGoals[planId] === "object" ? local.leadGoals[planId] : {};
+      var dest = remote.leadGoals[planId] && typeof remote.leadGoals[planId] === "object" ? remote.leadGoals[planId] : {};
+      Object.keys(src).forEach(function (key) {
+        if (src[key] == null || src[key] === "") return;
+        if (src[key] && typeof src[key] === "object" && !Array.isArray(src[key])) dest[key] = Object.assign({}, dest[key] && typeof dest[key] === "object" ? dest[key] : {}, src[key]);
+        else dest[key] = src[key];
+      });
+      remote.leadGoals[planId] = dest;
+    });
     remote.settings = Object.assign({}, local.settings || {}, remote.settings || {});
     if (local.personal && (!remote.personal || !((remote.personal.movements || []).length))) remote.personal = cloneJson(local.personal);
     return remote;
@@ -1516,9 +1539,11 @@
       : null;
     var cloud = cloudState || null;
     var chosen = cloud;
-    if (localState && (!cloud || bookRecordCount(localState) > bookRecordCount(cloud) || localPack.dirty)) {
+    if (localState) {
       chosen = cloud ? mergeBookStates(cloud, localState) : localState;
-      window.__n21BookNeedsUpload = true;
+      if (!cloud || localPack.dirty || bookRecordCount(chosen) > bookRecordCount(cloud) || leadGoalCount(chosen) > leadGoalCount(cloud) || checkinCount(chosen) > checkinCount(cloud)) {
+        window.__n21BookNeedsUpload = true;
+      }
     }
     return lockMemberProfile(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
   }
@@ -1766,9 +1791,26 @@
     });
   }
   function cloudSaved() {
-    if (mode !== "cloud") return true;
     var pack = readLocal();
-    return !(pack && pack.dirty);
+    if (pack && pack.dirty) return false;
+    return mode === "cloud" || mode === "server";
+  }
+  function retryPendingCloudSave() {
+    if (!portalPassed || saving || !db) return;
+    var pack = readLocal();
+    if (!pack || !pack.dirty) return;
+    if (!window.AvanzaCloud || !cloudUser || cloudUser.isAnonymous || !isPhoneAuthUser(cloudUser)) return;
+    mode = "cloud";
+    persist();
+  }
+  function startCloudSaveWatch() {
+    if (startCloudSaveWatch.started) return;
+    startCloudSaveWatch.started = true;
+    window.addEventListener("online", retryPendingCloudSave);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") retryPendingCloudSave();
+    });
+    setInterval(retryPendingCloudSave, 15000);
   }
   function keepLocalClubProgress(localState, remoteState) {
     if (!localState || !remoteState) return remoteState;
@@ -2275,7 +2317,11 @@
       if (remote && booksIn(remote.state)) {
         var localPack = readLocal();
         if (localPack && localPack.dirty && localPack.state) {
-          if (isEntrepreneurView()) window.__n21PersonalBook = personalSlice(localPack.state);
+          if (isEntrepreneurView()) {
+            var localBook = personalSlice(localPack.state);
+            window.__n21PersonalBook = window.__n21PersonalBook ? mergeBookStates(window.__n21PersonalBook, localBook) : localBook;
+            window.__n21BookNeedsUpload = true;
+          }
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
           remote.state = keepLocalNetwork(localPack.state, remote.state);
@@ -2355,6 +2401,7 @@
   function bootCloud(cloud) {
       cloudUser = cloud.user;
       startSessionWatch();
+      startCloudSaveWatch();
       if (sessionExpired()) {
         clearSessionMark();
         portalPassed = false;
@@ -2409,6 +2456,7 @@
       ensureNetwork();
     }
     writeLocal({ baseRev: rev, state: db, dirty: true });
+    if (window.AvanzaCloud && cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser)) mode = "cloud";
     if (mode === "cloud" && window.AvanzaCloud) {
       var localClubState = db;
       return fitCloudState(db).then(function () {
@@ -2422,16 +2470,25 @@
             return Promise.reject(new Error("book-load"));
           }
           var uid = cloudUser && cloudUser.uid;
-          var bookPerson = netPerson(viewerPersonId());
+          var personId = viewerPersonId();
+          if (!uid || !personId || personId === "admin") {
+            toast("No pude confirmar tu cuenta. El registro quedó pendiente.");
+            return Promise.reject(new Error("book-auth"));
+          }
+          var bookPerson = netPerson(personId);
           repairKnownMemberIdentity(bookPerson);
           guardMemberIdentity();
           if (bookPerson) lockMemberProfile(db, bookPerson);
           isolateAccountPhoto();
-          var personJob = bookPerson && window.AvanzaCloud.savePerson
-            ? window.AvanzaCloud.savePerson(bookPerson)
-            : window.AvanzaCloud.saveNetwork(db.network || {}, viewerPersonId());
-          return personJob.then(function () {
-            return window.AvanzaCloud.saveBook(viewerPersonId(), uid, personalSlice(db), bookPerson && bookPerson.authUids);
+          var outgoing = personalSlice(db);
+          return window.AvanzaCloud.saveBook(personId, uid, outgoing, bookPerson && bookPerson.authUids).then(function (saved) {
+            if (saved && saved.state) {
+              window.__n21PersonalBook = lockMemberProfile(saved.state, bookPerson);
+              db = applyEntrepreneurState(db, window.__n21PersonalBook);
+              ensureShape();
+            }
+            if (bookPerson && window.AvanzaCloud.savePerson) return window.AvanzaCloud.savePerson(bookPerson);
+            return window.AvanzaCloud.saveNetwork(db.network || {}, personId);
           }).then(function () {
             window.__n21BookNeedsUpload = false;
             window.__n21BookLoadFailed = false;
@@ -2477,10 +2534,14 @@
         }
         persistOnce.tries = 0;
         writeLocal({ baseRev: rev, state: db, dirty: true });
-        toast("No pude guardar en Firebase. Quedó en este celular.");
+        toast("No pude guardar en Firebase. Quedó pendiente en este celular y se reintentará.");
       });
     }
-    if (mode !== "server") return Promise.resolve();
+    if (mode !== "server") {
+      writeLocal({ baseRev: rev, state: db, dirty: true });
+      toast("Sin conexión con Firebase. El registro quedó pendiente.");
+      return Promise.resolve();
+    }
     return fetch("/api/state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -8439,8 +8500,12 @@
     var personRow = targetId ? netPerson(targetId) : null;
     if (!personRow) return;
     repairKnownMemberIdentity(personRow);
-    personRow.leadGoals = clone(db.leadGoals || {});
-    personRow.streak = eduStreak(L.todayISO());
+    var nextGoals = clone(db.leadGoals || {});
+    if (leadGoalCount({ leadGoals: nextGoals }) || !leadGoalCount({ leadGoals: personRow.leadGoals || {} })) {
+      personRow.leadGoals = nextGoals;
+    }
+    var nextStreak = eduStreak(L.todayISO());
+    if (Object.keys(db.checkins || {}).length || !(Number(personRow.streak) > 0)) personRow.streak = nextStreak;
     if (db.settings.gender) personRow.gender = db.settings.gender;
     isolateAccountPhoto();
     if (db.settings.photo) personRow.photo = db.settings.photo;
@@ -9105,6 +9170,7 @@
     });
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") checkIdleSession();
+      if (document.visibilityState === "visible") retryPendingCloudSave();
     });
     setInterval(checkIdleSession, 30000);
   }

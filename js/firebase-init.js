@@ -57,6 +57,96 @@ const ref = doc(fs, "negocio", "latribu365");
 function bookRef(personId) {
   return doc(fs, "empresarios", String(personId || ""));
 }
+function recordKey(row) {
+  if (!row) return "";
+  if (row.id) return "id:" + String(row.id);
+  try { return "json:" + JSON.stringify(row); } catch (e) { return ""; }
+}
+function mergeRecordLists(prevList, nextList) {
+  var out = [];
+  var seen = {};
+  function add(row) {
+    var key = recordKey(row);
+    if (!row || !key || seen[key]) return;
+    seen[key] = true;
+    out.push(row);
+  }
+  (Array.isArray(nextList) ? nextList : []).forEach(add);
+  (Array.isArray(prevList) ? prevList : []).forEach(add);
+  return out;
+}
+function mergeCheckins(prev, next) {
+  var out = Object.assign({}, prev && typeof prev === "object" ? prev : {});
+  Object.keys(next && typeof next === "object" ? next : {}).forEach(function (iso) {
+    out[iso] = Object.assign({}, out[iso] || {}, next[iso] || {});
+  });
+  return out;
+}
+function mergeLeadGoals(prev, next) {
+  var out = {};
+  try { out = JSON.parse(JSON.stringify(prev && typeof prev === "object" ? prev : {})); } catch (e) { out = {}; }
+  Object.keys(next && typeof next === "object" ? next : {}).forEach(function (planId) {
+    var src = next[planId] && typeof next[planId] === "object" ? next[planId] : {};
+    var dest = out[planId] && typeof out[planId] === "object" ? out[planId] : {};
+    Object.keys(src).forEach(function (key) {
+      var value = src[key];
+      if (value == null || value === "") return;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        dest[key] = Object.assign({}, dest[key] && typeof dest[key] === "object" ? dest[key] : {}, value);
+      } else {
+        dest[key] = value;
+      }
+    });
+    out[planId] = dest;
+  });
+  return out;
+}
+function mergeBookState(prevState, nextState) {
+  var prev = prevState && typeof prevState === "object" ? prevState : {};
+  var next = {};
+  try { next = JSON.parse(JSON.stringify(nextState && typeof nextState === "object" ? nextState : {})); } catch (e) { next = {}; }
+  ["clients", "sales", "purchases", "consumption", "payments", "debts", "sources", "cashMoves", "cashWallets", "incomeOrigins", "products"].forEach(function (key) {
+    next[key] = mergeRecordLists(prev[key], next[key]);
+  });
+  next.checkins = mergeCheckins(prev.checkins, next.checkins);
+  next.leadGoals = mergeLeadGoals(prev.leadGoals, next.leadGoals);
+  var prevMoves = prev.personal && Array.isArray(prev.personal.movements) ? prev.personal.movements : [];
+  var nextMoves = next.personal && Array.isArray(next.personal.movements) ? next.personal.movements : [];
+  if (prevMoves.length && !nextMoves.length) next.personal = JSON.parse(JSON.stringify(prev.personal));
+  else if (prev.personal || next.personal) {
+    next.personal = Object.assign({}, prev.personal || {}, next.personal || {});
+    next.personal.movements = mergeRecordLists(prevMoves, nextMoves);
+  }
+  if (!next.settings || typeof next.settings !== "object") next.settings = prev.settings || {};
+  return next;
+}
+function bookStateContains(expected, saved) {
+  var want = expected && typeof expected === "object" ? expected : {};
+  var have = saved && typeof saved === "object" ? saved : {};
+  var keys = ["sales", "purchases", "payments", "clients", "consumption", "debts"];
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    var savedKeys = {};
+    (Array.isArray(have[key]) ? have[key] : []).forEach(function (row) {
+      var id = recordKey(row);
+      if (id) savedKeys[id] = true;
+    });
+    var missing = (Array.isArray(want[key]) ? want[key] : []).some(function (row) {
+      var id = recordKey(row);
+      return id && !savedKeys[id];
+    });
+    if (missing) return false;
+  }
+  var wantDays = Object.keys(want.checkins || {});
+  for (var d = 0; d < wantDays.length; d++) {
+    if (!have.checkins || !have.checkins[wantDays[d]]) return false;
+  }
+  var wantPlans = Object.keys(want.leadGoals || {});
+  for (var p = 0; p < wantPlans.length; p++) {
+    if (!have.leadGoals || !have.leadGoals[wantPlans[p]]) return false;
+  }
+  return true;
+}
 function personRef(personId) {
   return doc(fs, "red", String(personId || ""));
 }
@@ -509,20 +599,28 @@ const cloud = {
   saveBook: function (personId, authUid, state, authUids) {
     var id = String(personId || "");
     var uid = String(authUid || "");
+    if (!id || !uid) return Promise.reject(new Error("book-auth"));
     var uids = Array.isArray(authUids) ? authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
-    if (uid && uids.indexOf(uid) < 0) uids.unshift(uid);
-    var payloadState = JSON.parse(JSON.stringify(state || {}));
+    if (uids.indexOf(uid) < 0) uids.unshift(uid);
+    var incoming = JSON.parse(JSON.stringify(state || {}));
     return getDoc(bookRef(id)).then(function (snap) {
       var prev = snap.exists() ? (snap.data() || {}) : {};
       var prevUids = Array.isArray(prev.authUids) ? prev.authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
       prevUids.forEach(function (item) { if (uids.indexOf(item) < 0) uids.push(item); });
       if (prev.authUid && uids.indexOf(String(prev.authUid)) < 0) uids.unshift(String(prev.authUid));
+      var payloadState = mergeBookState(prev.state, incoming);
       return setDoc(bookRef(id), {
         authUid: String(prev.authUid || uid),
         authUids: uids,
         personId: id,
         state: payloadState,
         updatedAt: serverTimestamp(),
+      }).then(function () {
+        return getDoc(bookRef(id));
+      }).then(function (saved) {
+        var row = saved.exists() ? (saved.data() || {}) : {};
+        if (!bookStateContains(payloadState, row.state)) throw new Error("book-verify");
+        return row;
       });
     });
   },
