@@ -2450,6 +2450,13 @@
         if (c.name === L.HOUSE) c.shortName = "Autoconsumo";
       });
     }
+    var houseKept = false;
+    db.clients = (db.clients || []).filter(function (c) {
+      if (!c || c.name !== L.HOUSE) return true;
+      if (houseKept) return false;
+      houseKept = true;
+      return true;
+    });
     var houseAfter = JSON.stringify({
       clients: (db.clients || []).map(function (c) { return c && c.name; }),
       sales: (db.sales || []).map(function (s) { return s && s.client; }),
