@@ -1,0 +1,1 @@
+Al limpiar el libro de un empresario se conserva el cliente de una venta propia, aunque el mismo cliente exista en el negocio del administrador.
