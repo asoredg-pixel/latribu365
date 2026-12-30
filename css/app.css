@@ -2249,6 +2249,8 @@ button.loyalty-pal-card.crono.on {
 }
 .bank-list button:last-child { border-bottom: 0; }
 .bank-list button.on { background: #f2f3f5; }
+.payout-box { margin: 8px 0 14px; }
+.payout-kinds { margin: 6px 0 12px; }
 .cash-chip {
   display: inline-flex !important;
   flex-direction: row !important;

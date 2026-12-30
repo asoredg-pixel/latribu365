@@ -106,6 +106,7 @@
     { id: "lulo", name: "Lulo Bank", color: "#1d1d1b", color2: "#7cfc00", letter: "L" },
     { id: "nu", name: "Nu", color: "#820ad1", color2: "#9b30ef", letter: "Nu" },
     { id: "rappipay", name: "RappiPay", color: "#ff441f", color2: "#ff7744", letter: "R" },
+    { id: "breb", name: "Llave Bre-B", color: "#1aa7c9", color2: "#7ed321", letter: "B" },
     { id: "otro", name: "Otro banco / billetera", color: "#3d5a6c", color2: "#5d7a8c", letter: "?" },
   ];
   var CATALOG = [
@@ -2734,6 +2735,9 @@
     if (!solo) catalogPending = true;
     db.settings.amwayCode = db.settings.amwayCode || "";
     db.settings.ownerPhone = db.settings.ownerPhone || "";
+    db.settings.payoutBankId = db.settings.payoutBankId || "";
+    db.settings.payoutAccount = db.settings.payoutAccount || "";
+    db.settings.payoutKind = db.settings.payoutKind || "";
     db.settings.ownerPlace = db.settings.ownerPlace || "";
     db.settings.ownerCity = db.settings.ownerCity || "";
     db.settings.ownerRegion = db.settings.ownerRegion || "";
@@ -4305,8 +4309,9 @@
         img.src = src;
       });
     }
-    return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); }).concat([loadImg("img/banks/nequi.png?v=95")])).then(function (imgs) {
-      var nequiImg = imgs.pop();
+    var payInfo = payoutDisplay();
+    return Promise.all(rows.map(function (r) { return loadImg(r.imgSrc); }).concat([loadImg(bankLogoSrc(payInfo.bankId))])).then(function (imgs) {
+      var payImg = imgs.pop();
       var y = tableY + headH + 18;
       if (!rows.length) {
         g.fillStyle = mute;
@@ -4437,34 +4442,43 @@
         g.fillText("Nos alegra un montón ser parte de tu día.", W / 2, footY + 36);
       }
 
-      // Pie de página: Nequi + nombre (cobro y cotización)
-      var payY = y0 + h - 108;
-      var nequiSize = 42;
-      var phone = "3133566915";
+      // Pie de página: cuenta de cobro de esta persona (cobro y cotización)
+      var payY = y0 + h - 118;
+      var logoSize = 46;
+      var account = payInfo.account || "";
+      var kindLabel = payInfo.kindLabel || "";
       g.font = "700 28px Segoe UI, system-ui, sans-serif";
-      var phoneW = g.measureText(phone).width;
-      var payW = nequiSize + 14 + phoneW;
-      var payX = (W - payW) / 2;
-      if (nequiImg) {
-        g.drawImage(nequiImg, payX, payY - 8, nequiSize, nequiSize);
-      } else {
-        g.fillStyle = "#200020";
-        roundRect(payX, payY - 8, nequiSize, nequiSize, 10);
-        g.fill();
-        g.fillStyle = "#da0081";
-        g.font = "700 22px Segoe UI, system-ui, sans-serif";
-        g.textAlign = "left";
-        g.fillText("N", payX + 12, payY + 22);
-        g.textAlign = "center";
+      var accountW = account ? g.measureText(account).width : 0;
+      var payW = (payInfo.bankId ? logoSize + 14 : 0) + accountW;
+      var payX = (W - Math.max(payW, 80)) / 2;
+      if (payInfo.bankId) {
+        if (payImg) {
+          g.drawImage(payImg, payX, payY - 10, logoSize, logoSize);
+        } else {
+          g.fillStyle = (payInfo.bank && payInfo.bank.color) || "#1a6a78";
+          roundRect(payX, payY - 10, logoSize, logoSize, 10);
+          g.fill();
+          g.fillStyle = "#fff";
+          g.font = "700 20px Segoe UI, system-ui, sans-serif";
+          g.textAlign = "left";
+          g.fillText(String((payInfo.bank && payInfo.bank.letter) || "?").slice(0, 2), payX + 12, payY + 22);
+        }
       }
-      g.fillStyle = ink;
-      g.font = "700 28px Segoe UI, system-ui, sans-serif";
-      g.textAlign = "left";
-      g.fillText(phone, payX + nequiSize + 14, payY + 22);
+      if (account) {
+        g.fillStyle = ink;
+        g.font = "700 28px Segoe UI, system-ui, sans-serif";
+        g.textAlign = "left";
+        g.fillText(account, payX + (payInfo.bankId ? logoSize + 14 : 0), payY + 22);
+      }
       g.textAlign = "center";
+      if (kindLabel) {
+        g.fillStyle = mute;
+        g.font = "600 20px Segoe UI, system-ui, sans-serif";
+        g.fillText(kindLabel, W / 2, payY + 46);
+      }
       g.fillStyle = mute;
       g.font = "500 20px Segoe UI, system-ui, sans-serif";
-      g.fillText("Jessica Duarte", W / 2, payY + 48);
+      g.fillText(payInfo.owner || "", W / 2, kindLabel ? payY + 70 : payY + 50);
       g.textAlign = "left";
 
       return new Promise(function (resolve) {
@@ -4615,10 +4629,62 @@
     var raster = {
       nequi: 1, bancolombia: 1, daviplata: 1, bogota: 1, bbva: 1, davivienda: 1, popular: 1,
       occidente: 1, avvillas: 1, "caja-social": 1, agrario: 1, scotiabank: 1, falabella: 1,
-      itau: 1, lulo: 1, nu: 1, rappipay: 1, otro: 1, efectivo: 1
+      itau: 1, lulo: 1, nu: 1, rappipay: 1, otro: 1, efectivo: 1, breb: 1
     };
     var ext = raster[b.id] ? ".png" : ".svg";
-    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=94" width="32" height="32" alt="" decoding="async">';
+    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=235" width="32" height="32" alt="" decoding="async">';
+  }
+  function bankLogoSrc(id) {
+    var b = bankById(id) || bankById("otro");
+    var raster = {
+      nequi: 1, bancolombia: 1, daviplata: 1, bogota: 1, bbva: 1, davivienda: 1, popular: 1,
+      occidente: 1, avvillas: 1, "caja-social": 1, agrario: 1, scotiabank: 1, falabella: 1,
+      itau: 1, lulo: 1, nu: 1, rappipay: 1, otro: 1, efectivo: 1, breb: 1
+    };
+    var ext = raster[b.id] ? ".png" : ".svg";
+    return "img/banks/" + b.id + ext + "?v=235";
+  }
+  function cashWalletName(bank) {
+    if (!bank) return "";
+    if (bank.id === "breb") return "Llave Bre-B";
+    return bank.name;
+  }
+  function payoutKindLabel(kind) {
+    if (kind === "ahorros") return "Ahorros";
+    if (kind === "corriente") return "Corriente";
+    return "";
+  }
+  function resetPayoutUi() {
+    ui.payoutBankId = "";
+    ui.payoutKind = "";
+    ui.payoutAccount = null;
+    ui.payoutBankOpen = false;
+  }
+  function payoutDisplay() {
+    var st = (db && db.settings) || {};
+    var bank = bankById(st.payoutBankId);
+    var account = String(st.payoutAccount || "").trim();
+    if (!account) {
+      var mePay = typeof currentNetPerson === "function" ? currentNetPerson() : null;
+      var phone = String((mePay && (mePay.authPhone || mePay.phone)) || st.ownerPhone || "").replace(/\D+/g, "");
+      if (phone.indexOf("57") === 0 && phone.length >= 12) phone = phone.slice(2);
+      account = phone;
+    }
+    return {
+      bankId: bank ? bank.id : "",
+      bank: bank,
+      account: account,
+      kind: st.payoutKind || "",
+      kindLabel: payoutKindLabel(st.payoutKind),
+      owner: st.owner || "",
+    };
+  }
+  function payoutBanks() {
+    return BANKS.filter(function (b) { return b.id !== "efectivo"; });
+  }
+  function cashSourceBanks() {
+    var editingCash = !!(draft && draft.kind === "caja-fuente" && draft.editWallet && isEfectivoWallet(draft.editWallet));
+    return BANKS.filter(function (b) { return editingCash || b.id !== "efectivo"; });
   }
   function walletRecord(name) {
     return (db.cashWallets || []).filter(function (w) { return String(w.name || "") === name; })[0] || null;
@@ -4695,19 +4761,55 @@
     var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var list = "";
     if (ui.bankOpen) {
-      list = '<div class="bank-list">' + BANKS.map(function (b) {
-        return '<button type="button" data-act="bank-pick" data-id="' + esc(b.id) + '"' + (b.id === selected ? ' class="on"' : "") + ">" + bankMark(b.id) + "<span>" + esc(b.name) + "</span></button>";
+      list = '<div class="bank-list">' + cashSourceBanks().map(function (b) {
+        return '<button type="button" data-act="bank-pick" data-id="' + esc(b.id) + '"' + (b.id === selected ? ' class="on"' : "") + ">" + bankMark(b.id) + "<span>" + esc(cashWalletName(b)) + "</span></button>";
       }).join("") + "</div>";
     }
     return '<div class="bank-picker">'
       + '<span class="field"><span>Banco o billetera</span></span>'
       + '<button type="button" class="bank-chip' + (ui.bankOpen ? " open" : "") + '" data-act="bank-menu">'
       + (bank ? bankMark(bank.id) : bankMark("otro"))
-      + "<span>" + esc(bank ? bank.name : "Elegir banco") + "</span>"
+      + "<span>" + esc(bank ? cashWalletName(bank) : "Elegir banco") + "</span>"
       + chev
       + "</button>"
       + list
-      + '<p class="help">En Caja se verá el logo del banco en el recuadro de la fuente.</p>'
+      + '<p class="help">La fuente queda con el nombre del banco o billetera. En Caja se verá su logo.</p>'
+      + "</div>";
+  }
+  function payoutPickerHtml() {
+    var st = db.settings || {};
+    var selected = ui.payoutBankId || st.payoutBankId || "";
+    var bank = bankById(selected);
+    var kind = ui.payoutKind || st.payoutKind || "";
+    var account = ui.payoutAccount != null ? ui.payoutAccount : (st.payoutAccount || "");
+    var chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var list = "";
+    if (ui.payoutBankOpen) {
+      list = '<div class="bank-list">' + payoutBanks().map(function (b) {
+        return '<button type="button" data-act="payout-bank-pick" data-id="' + esc(b.id) + '"' + (b.id === selected ? ' class="on"' : "") + ">" + bankMark(b.id) + "<span>" + esc(cashWalletName(b)) + "</span></button>";
+      }).join("") + "</div>";
+    }
+    var kinds = [
+      { id: "ahorros", label: "Ahorros" },
+      { id: "corriente", label: "Corriente" },
+      { id: "na", label: "No aplica" },
+    ].map(function (row) {
+      return '<button type="button" class="chip' + (kind === row.id ? " on" : "") + '" data-act="payout-kind" data-id="' + row.id + '">' + row.label + "</button>";
+    }).join("");
+    return '<div class="payout-box">'
+      + '<p class="help">Elige dónde quieres que te consignen. Eso sale en las imágenes de cobro y cotización.</p>'
+      + '<div class="bank-picker">'
+      + '<span class="field"><span>Dónde te consignan</span></span>'
+      + '<button type="button" class="bank-chip' + (ui.payoutBankOpen ? " open" : "") + '" data-act="payout-bank-menu">'
+      + (bank ? bankMark(bank.id) : bankMark("otro"))
+      + "<span>" + esc(bank ? cashWalletName(bank) : "Elegir banco o billetera") + "</span>"
+      + chev
+      + "</button>"
+      + list
+      + "</div>"
+      + '<span class="field"><span>Tipo de cuenta</span></span>'
+      + '<div class="chips payout-kinds">' + kinds + "</div>"
+      + '<label class="field"><span>Número de cuenta o celular</span><input class="input" id="payoutAccount" inputmode="text" value="' + esc(account) + '" placeholder="Ej. 3001234567"></label>'
       + "</div>";
   }
   function walletCardHtml(name) {
@@ -7942,6 +8044,7 @@
       + '<label class="field"><span>Nombre del negocio</span><input class="input" id="businessName" value="' + esc(st.businessName || "") + '"></label>'
       + '<label class="field"><span>Celular</span><input class="input" id="ownerPhone" inputmode="tel" value="' + esc((currentNetPerson() && (currentNetPerson().authPhone || currentNetPerson().phone)) || st.ownerPhone || "") + '" placeholder="300 000 0000"></label>'
       + '<label class="field"><span>Contraseña del celular</span><input class="input" id="ownerPass" type="password" autocomplete="new-password"></label>'
+      + payoutPickerHtml()
       + '<div class="field"><span>País</span><div class="settings-country">' + flagMark(country.id) + "<b>" + esc(country.name) + "</b></div></div>"
       + '<button class="btn primary" data-act="save-settings">Guardar</button>'
       + '<button class="btn danger" data-act="close-session">Cerrar sesión</button>'
@@ -8268,12 +8371,10 @@
         + (originIsLoan(draft.origin) ? field("¿A quién le pediste prestado?", "originDetail", "text", "Ej. banco, familiar o socio") : "")
         + field("Nota", "note", "text", "Ej. para reponer stock o capital de trabajo");
     } else if (kind === "caja-fuente") {
-      body = field("Nombre de la fuente", "name", "text", "Ej. Bancolombia, Daviplata")
-        + moneyField("Saldo inicial", "amount")
-        + bankPickerHtml()
+      body = bankPickerHtml()
         + (draft.editWallet
-          ? '<p class="help">Saldo actual en caja: ' + money(walletBalance(draft.editWallet)) + ". Puedes cambiar el nombre y el logo del banco.</p>"
-          : '<p class="help">Se suma a la caja del negocio. Elige el banco para ver su logo en Caja.</p>');
+          ? '<p class="help">Saldo actual en caja: ' + money(walletBalance(draft.editWallet)) + ". El nombre queda igual al banco o billetera que elijas.</p>"
+          : '<p class="help">Se suma a la caja del negocio con saldo en cero. Elige el banco o billetera.</p>');
     } else if (kind === "origen-ingreso") {
       var editing = draft.editOriginId
         ? (db.incomeOrigins || []).filter(function (o) { return o.id === draft.editOriginId; })[0]
@@ -9435,6 +9536,7 @@
     ui.accountOpen = false;
     ui.accountBusy = false;
     ui.accountNote = "";
+    resetPayoutUi();
     loginError = "";
     stack = [{ name: "day" }];
     var finish = function () {
@@ -9455,6 +9557,7 @@
     window.__n21PersonalBook = null;
     window.__n21BookLoadFailed = false;
     window.__n21BookNeedsReplace = false;
+    resetPayoutUi();
     cloudUser = null;
     loginError = "La sesión se cerró por inactividad.";
     if (window.AvanzaCloud && window.AvanzaCloud.signOut) {
@@ -11154,16 +11257,17 @@
         afterSave("Ingreso a caja guardado.");
       }
     } else if (d.kind === "caja-fuente") {
-      var walletName = String(d.name || "").trim();
       var bankId = String(d.bankId || "").trim();
-      if (bankId && !bankById(bankId)) return fail("Elige un banco o billetera de la lista.");
-      if (!walletName) return fail("Escribe el nombre de la fuente.");
+      var pickedBank = bankById(bankId);
+      var walletName = cashWalletName(pickedBank);
+      if (!pickedBank) return fail("Elige un banco o billetera de la lista.");
+      if (!walletName) return fail("Elige un banco o billetera de la lista.");
+      d.name = walletName;
+      d.amount = d.editWallet ? String(Math.round(walletOpeningValue(d.editWallet)) || 0) : "0";
       if (d.editWallet) {
         var prevName = d.editWallet;
         var wasEfectivo = isEfectivoWallet(prevName);
         var wasBanco = isBancoWallet(prevName);
-        var reserved = walletName === "Nequi" || walletName === "Banco";
-        if (reserved) return fail("Ese nombre ya está reservado. Usa otro.");
         var clashCore = (!wasEfectivo && walletName === L.efectivoName(db)) || (!wasBanco && walletName === L.bancoName(db));
         if (clashCore) return fail("Ya tienes una fuente con ese nombre.");
         var clash = (db.cashWallets || []).some(function (w) {
@@ -11191,14 +11295,13 @@
         draft._savedName = walletName;
         afterSave("Fuente de caja actualizada.");
       } else {
-        if (walletName === L.efectivoName(db) || walletName === L.bancoName(db) || walletName === "Efectivo" || walletName === "Cuenta bancaria" || walletName === "Nequi" || walletName === "Banco") {
-          return fail("Esa fuente ya existe. Usa otro nombre.");
+        if (walletName === L.efectivoName(db) || walletName === L.bancoName(db) || walletName === "Efectivo" || walletName === "Cuenta bancaria") {
+          return fail("Esa fuente ya existe. Elige otro banco o billetera.");
         }
         if ((db.cashWallets || []).some(function (w) { return String(w.name || "").toLowerCase() === walletName.toLowerCase(); })) {
           return fail("Ya tienes una fuente con ese nombre.");
         }
-        if (!bankId) return fail("Elige el banco o billetera para reconocer la fuente en Caja.");
-        db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: parseMoney(d.amount) || 0, bankId: bankId });
+        db.cashWallets.push({ id: L.uid("w"), name: walletName, opening: 0, bankId: bankId });
         draft._savedName = walletName;
         afterSave("Fuente de caja creada.");
       }
@@ -13531,13 +13634,30 @@
       var picked = t.dataset.id || "";
       draft.bankId = picked;
       var bank = bankById(picked);
-      if (bank && !draft.editWallet && !String(draft.name || "").trim()) draft.name = bank.name;
-      if (bank && draft.editWallet && draft.editWallet !== "Efectivo" && draft.editWallet !== "Cuenta bancaria") {
-        var curName = String(draft.name || "").trim();
-        var wasBankName = BANKS.some(function (b) { return b.name === curName; });
-        if (!curName || wasBankName) draft.name = bank.name;
-      }
+      if (bank) draft.name = cashWalletName(bank);
       ui.bankOpen = false;
+      render();
+      return;
+    }
+    if (act === "payout-bank-menu") {
+      var accOpen = document.getElementById("payoutAccount");
+      if (accOpen) ui.payoutAccount = accOpen.value;
+      ui.payoutBankOpen = !ui.payoutBankOpen;
+      render();
+      return;
+    }
+    if (act === "payout-bank-pick") {
+      var accPick = document.getElementById("payoutAccount");
+      if (accPick) ui.payoutAccount = accPick.value;
+      ui.payoutBankId = t.dataset.id || "";
+      ui.payoutBankOpen = false;
+      render();
+      return;
+    }
+    if (act === "payout-kind") {
+      var accKind = document.getElementById("payoutAccount");
+      if (accKind) ui.payoutAccount = accKind.value;
+      ui.payoutKind = t.dataset.id || "";
       render();
       return;
     }
@@ -13738,6 +13858,17 @@
         stampAuthPhone(meSet);
         st.ownerPhone = nextPhone;
       }
+      var payoutAccEl = document.getElementById("payoutAccount");
+      var payoutBank = ui.payoutBankId || st.payoutBankId || "";
+      var payoutKind = ui.payoutKind || st.payoutKind || "";
+      var payoutAccount = payoutAccEl ? String(payoutAccEl.value || "").trim() : String(ui.payoutAccount || st.payoutAccount || "");
+      if (payoutBank && !bankById(payoutBank)) { toast("Elige un banco o billetera de la lista."); return; }
+      if (payoutBank && !payoutKind) { toast("Indica si la cuenta es de ahorros, corriente o no aplica."); return; }
+      if (payoutBank && !payoutAccount) { toast("Escribe el número de cuenta o el celular."); return; }
+      st.payoutBankId = payoutBank;
+      st.payoutKind = payoutKind;
+      st.payoutAccount = payoutAccount;
+      resetPayoutUi();
       persist();
       var passEl = document.getElementById("ownerPass");
       var nextPass = passEl ? String(passEl.value || "") : "";

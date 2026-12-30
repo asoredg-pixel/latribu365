@@ -87,7 +87,11 @@
     if (n === "Dinero de la casa" || n === "Ajuste") return "";
     var banco = bancoName(db);
     var efectivo = efectivoName(db);
-    if (n === "Nequi" || n === "Banco" || n === "Cuenta bancaria" || n === banco) return banco;
+    var namedWallet = ((db && db.cashWallets) || []).some(function (w) {
+      return String(w && w.name || "").trim() === n;
+    });
+    if (n === "Cuenta bancaria" || n === banco) return banco;
+    if (n === "Nequi" || n === "Banco") return namedWallet && n !== banco ? n : banco;
     if (n === "Efectivo" || n === efectivo) return efectivo;
     return n;
   }
