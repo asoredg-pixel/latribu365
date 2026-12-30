@@ -1585,8 +1585,18 @@
     }
     next.sales = dropCopied(next.sales, recordIdSet(admin.sales));
     next.purchases = dropCopied(next.purchases, recordIdSet(admin.purchases));
-    next.clients = dropCopied(next.clients, recordIdSet(admin.clients));
     next.payments = dropCopied(next.payments, recordIdSet(admin.payments));
+    var keepClientNames = {};
+    (next.sales || []).forEach(function (row) { if (row && row.client) keepClientNames[String(row.client)] = true; });
+    (next.payments || []).forEach(function (row) { if (row && row.client) keepClientNames[String(row.client)] = true; });
+    next.clients = (next.clients || []).filter(function (row) {
+      if (row && row.name && keepClientNames[String(row.name)]) return true;
+      if (row && row.id && recordIdSet(admin.clients)[String(row.id)]) {
+        stripped = true;
+        return false;
+      }
+      return true;
+    });
     next.debts = dropCopied(next.debts, recordIdSet(admin.debts));
     next.cashMoves = dropCopied(next.cashMoves, recordIdSet(admin.cashMoves));
     next.consumption = dropCopied(next.consumption, recordIdSet(admin.consumption));
