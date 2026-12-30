@@ -66,6 +66,10 @@ service cloud.firestore {
         && request.resource.data.state == resource.data.state
         && request.resource.data.authUid == resource.data.authUid
         && request.resource.data.authUids is list;
+      allow update: if isAdminAuth()
+        && request.resource.data.personId == personId
+        && request.resource.data.state is map
+        && request.resource.data.authUid == resource.data.authUid;
       allow delete: if false;
     }
 

@@ -1229,7 +1229,18 @@
     return "";
   }
 
+  function isMemberPhoneUser() {
+    return !!(cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser) && !authUserIsAdmin(cloudUser));
+  }
   function localStateKey() {
+    if (isMemberPhoneUser()) {
+      var memberId = window.__n21BoundPersonId || "";
+      if (!memberId || memberId === "admin") {
+        try { memberId = localStorage.getItem(NET_KEY) || ""; } catch (e) { memberId = ""; }
+      }
+      if (memberId && memberId !== "admin") return "avanza-state-v1-" + memberId;
+      return "avanza-state-v1-member-pending";
+    }
     if (!portalPassed) return "avanza-state-v1";
     var id = viewerPersonId();
     if (id && id !== "admin") return "avanza-state-v1-" + id;
@@ -1262,6 +1273,23 @@
     return "";
   }
   function viewerPersonId() {
+    if (cloudUser && !cloudUser.isAnonymous && isPhoneAuthUser(cloudUser) && authUserIsAdmin(cloudUser)) {
+      if (portalPassed && readNetId() !== "admin") writeNetId("admin");
+      window.__n21BoundPersonId = "admin";
+      return "admin";
+    }
+    if (isMemberPhoneUser()) {
+      var bound = authBoundPersonId();
+      if (bound && bound !== "admin") {
+        window.__n21BoundPersonId = bound;
+        if (readNetId() !== bound) writeNetId(bound);
+        return bound;
+      }
+      if (window.__n21BoundPersonId && window.__n21BoundPersonId !== "admin") return window.__n21BoundPersonId;
+      var memberNet = readNetId();
+      if (memberNet && memberNet !== "admin") return memberNet;
+      return "";
+    }
     if (!portalPassed) return "admin";
     var bound = authBoundPersonId();
     if (bound) {
@@ -1273,7 +1301,9 @@
     return id;
   }
   function isEntrepreneurView() {
-    return viewerPersonId() !== "admin";
+    if (isMemberPhoneUser()) return true;
+    var id = viewerPersonId();
+    return !!(id && id !== "admin");
   }
   function cloneJson(value) {
     return JSON.parse(JSON.stringify(value == null ? null : value));
@@ -1532,12 +1562,62 @@
     try { return JSON.parse(localStorage.getItem("avanza-state-v1-" + id) || "null"); }
     catch (e) { return null; }
   }
+  function recordIdSet(list) {
+    var out = {};
+    (list || []).forEach(function (row) {
+      if (row && row.id) out[String(row.id)] = true;
+    });
+    return out;
+  }
+  function stripCopiedAdminRecords(book, adminState) {
+    var next = book || {};
+    var admin = adminState || window.__n21SharedAdminSlice || null;
+    if (!admin) return { book: next, stripped: false };
+    var stripped = false;
+    function dropCopied(list, ids) {
+      return (list || []).filter(function (row) {
+        if (row && row.id && ids[String(row.id)]) {
+          stripped = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    next.sales = dropCopied(next.sales, recordIdSet(admin.sales));
+    next.purchases = dropCopied(next.purchases, recordIdSet(admin.purchases));
+    next.clients = dropCopied(next.clients, recordIdSet(admin.clients));
+    next.payments = dropCopied(next.payments, recordIdSet(admin.payments));
+    next.debts = dropCopied(next.debts, recordIdSet(admin.debts));
+    next.cashMoves = dropCopied(next.cashMoves, recordIdSet(admin.cashMoves));
+    next.consumption = dropCopied(next.consumption, recordIdSet(admin.consumption));
+    next.sources = dropCopied(next.sources, recordIdSet(admin.sources));
+    next.cashWallets = dropCopied(next.cashWallets, recordIdSet(admin.cashWallets));
+    var adminDays = admin.checkins || {};
+    var keptCheckins = {};
+    Object.keys(next.checkins || {}).forEach(function (iso) {
+      if (adminDays[iso]) {
+        stripped = true;
+        return;
+      }
+      keptCheckins[iso] = next.checkins[iso];
+    });
+    next.checkins = keptCheckins;
+    return { book: next, stripped: stripped };
+  }
+  function isolateMemberBook(book, person) {
+    var cleaned = stripCopiedAdminRecords(personalSlice(book || emptyPersonalBook(null, profileFromPerson(person) || {})), window.__n21SharedAdminSlice);
+    if (cleaned.stripped) {
+      window.__n21BookNeedsUpload = true;
+      window.__n21BookNeedsReplace = true;
+    }
+    return lockMemberProfile(cleaned.book, person);
+  }
   function recoverMemberBook(personId, cloudState, person) {
     var localPack = readLocalBook(personId);
     var localState = localPack && localPack.state && localPack.state.settings && localPack.state.settings.role === "member"
       ? personalSlice(localPack.state)
       : null;
-    var cloud = cloudState || null;
+    var cloud = cloudState ? personalSlice(cloudState) : null;
     var chosen = cloud;
     if (localState) {
       chosen = cloud ? mergeBookStates(cloud, localState) : localState;
@@ -1545,7 +1625,41 @@
         window.__n21BookNeedsUpload = true;
       }
     }
-    return lockMemberProfile(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
+    return isolateMemberBook(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
+  }
+  function bindCloudIdentity() {
+    if (!cloudUser || cloudUser.isAnonymous || !isPhoneAuthUser(cloudUser)) {
+      return Promise.resolve("");
+    }
+    if (authUserIsAdmin(cloudUser)) {
+      window.__n21BoundPersonId = "admin";
+      if (portalPassed) writeNetId("admin");
+      return Promise.resolve("admin");
+    }
+    var phoneDigitsFromMail = phoneFromAuthUser(cloudUser);
+    var phoneLooksReal = /^\d{10,15}$/.test(String(phoneDigitsFromMail || ""));
+    var job = Promise.resolve(null);
+    if (window.AvanzaCloud && window.AvanzaCloud.findPersonByUid) {
+      job = window.AvanzaCloud.findPersonByUid(cloudUser.uid);
+    }
+    return job.then(function (found) {
+      if (found || !window.AvanzaCloud || !window.AvanzaCloud.findPersonByEmail) return found;
+      return window.AvanzaCloud.findPersonByEmail(cloudUser.email);
+    }).then(function (found) {
+      if (found || !phoneLooksReal || !window.AvanzaCloud || !window.AvanzaCloud.findPersonByPhone) return found;
+      return window.AvanzaCloud.findPersonByPhone(phoneDigitsFromMail);
+    }).then(function (person) {
+      if (!person || !person.id || person.id === "admin") {
+        window.__n21BoundPersonId = "";
+        return "";
+      }
+      window.__n21BoundPersonId = person.id;
+      writeNetId(person.id);
+      rememberPerson(person);
+      return person.id;
+    }).catch(function () {
+      return window.__n21BoundPersonId || "";
+    });
   }
   function loadMemberBook(personId, shared, person) {
     var profile = profileFromPerson(person) || {};
@@ -1553,6 +1667,10 @@
       window.__n21BookNeedsUpload = true;
       return recoverMemberBook(personId, null, person);
     };
+    if (!personId || personId === "admin") {
+      window.__n21BookLoadFailed = false;
+      return Promise.resolve(isolateMemberBook(emptyPersonalBook(shared, profile), person));
+    }
     if (!window.AvanzaCloud || !window.AvanzaCloud.loadBook) {
       window.__n21BookLoadFailed = false;
       return Promise.resolve(fallbackLocal());
@@ -2183,7 +2301,7 @@
       }
       if (isEntrepreneurView()) {
         var keepBook = localState ? personalSlice(localState) : (window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(netPerson(viewerPersonId())) || {}));
-        db = applyEntrepreneurState(db, keepBook);
+        db = applyEntrepreneurState(db, isolateMemberBook(keepBook, netPerson(viewerPersonId())));
       }
       if (dirty && localState) {
         db = keepLocalEduEdits(localState, db);
@@ -2269,7 +2387,7 @@
     if (isEntrepreneurView()) {
       var member = netPerson(viewerPersonId());
       repairKnownMemberIdentity(member);
-      db = applyEntrepreneurState(remote.state, lockMemberProfile(window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(member) || {}), member));
+      db = applyEntrepreneurState(remote.state, isolateMemberBook(window.__n21PersonalBook || emptyPersonalBook(remote.state, profileFromPerson(member) || {}), member));
     }
     ensureShape();
     var saveCatalog = catalogPending;
@@ -2282,16 +2400,22 @@
   }
 
   function startCloudSession() {
-    return window.AvanzaCloud.load().then(function (remote) {
+    return bindCloudIdentity().then(function () {
+      return window.AvanzaCloud.load();
+    }).then(function (remote) {
+      if (remote && remote.state) window.__n21SharedAdminSlice = personalSlice(remote.state);
       if (!remote || !remote.state) return remote;
       return hydrateCloudNetwork(remote.state).then(function (state) {
         remote.state = state;
+        window.__n21SharedAdminSlice = personalSlice(state);
         return remote;
       });
     }).then(function (remote) {
       if (!isEntrepreneurView() || !window.AvanzaCloud.loadBook) return remote;
-      var person = ((remote && remote.state && remote.state.network && remote.state.network.people) || []).filter(function (p) { return p && p.id === viewerPersonId(); })[0];
-      return loadMemberBook(viewerPersonId(), remote && remote.state, person).then(function (book) {
+      var personId = viewerPersonId();
+      var person = ((remote && remote.state && remote.state.network && remote.state.network.people) || []).filter(function (p) { return p && p.id === personId; })[0]
+        || netPerson(personId);
+      return loadMemberBook(personId, remote && remote.state, person).then(function (book) {
         window.__n21PersonalBook = book;
         return remote;
       });
@@ -2300,7 +2424,7 @@
       if (pending) {
         db = pending.state;
         if (isEntrepreneurView()) {
-          db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, personalSlice(pending.state));
+          db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, isolateMemberBook(personalSlice(pending.state), netPerson(viewerPersonId())));
         }
         repairNetworkIdentities();
         rev = remote && remote.state ? (remote.rev || 0) : (pending.baseRev || 0);
@@ -2318,8 +2442,8 @@
         var localPack = readLocal();
         if (localPack && localPack.dirty && localPack.state) {
           if (isEntrepreneurView()) {
-            var localBook = personalSlice(localPack.state);
-            window.__n21PersonalBook = window.__n21PersonalBook ? mergeBookStates(window.__n21PersonalBook, localBook) : localBook;
+            var localBook = isolateMemberBook(personalSlice(localPack.state), netPerson(viewerPersonId()));
+            window.__n21PersonalBook = isolateMemberBook(window.__n21PersonalBook ? mergeBookStates(window.__n21PersonalBook, localBook) : localBook, netPerson(viewerPersonId()));
             window.__n21BookNeedsUpload = true;
           }
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
@@ -2437,7 +2561,7 @@
       return startCloudSession().then(function () {
         if (portalPassed) {
           isolateAccountPhoto();
-          rememberDeviceAccount(currentNetPerson() || netPerson(readNetId()) || netPerson("admin"), cloudUser);
+          rememberDeviceAccount(currentNetPerson() || netPerson(readNetId()) || (isAdmin() ? netPerson("admin") : null), cloudUser);
           if (window.__n21BookNeedsUpload || window.__n21HouseRenamePending) {
             window.__n21HouseRenamePending = false;
             persist();
@@ -2480,13 +2604,17 @@
           guardMemberIdentity();
           if (bookPerson) lockMemberProfile(db, bookPerson);
           isolateAccountPhoto();
-          var outgoing = personalSlice(db);
-          return window.AvanzaCloud.saveBook(personId, uid, outgoing, bookPerson && bookPerson.authUids).then(function (saved) {
+          var outgoing = isolateMemberBook(personalSlice(db), bookPerson);
+          var saveMemberBook = window.__n21BookNeedsReplace && window.AvanzaCloud.replaceBook
+            ? window.AvanzaCloud.replaceBook
+            : window.AvanzaCloud.saveBook;
+          return saveMemberBook(personId, uid, outgoing, bookPerson && bookPerson.authUids).then(function (saved) {
             if (saved && saved.state) {
-              window.__n21PersonalBook = lockMemberProfile(saved.state, bookPerson);
+              window.__n21PersonalBook = isolateMemberBook(saved.state, bookPerson);
               db = applyEntrepreneurState(db, window.__n21PersonalBook);
               ensureShape();
             }
+            window.__n21BookNeedsReplace = false;
             if (bookPerson && window.AvanzaCloud.savePerson) return window.AvanzaCloud.savePerson(bookPerson);
             return window.AvanzaCloud.saveNetwork(db.network || {}, personId);
           }).then(function () {
@@ -8505,7 +8633,7 @@
   }
 
   function netPeople() {
-    return (db.network && Array.isArray(db.network.people)) ? db.network.people : [];
+    return (db && db.network && Array.isArray(db.network.people)) ? db.network.people : [];
   }
 
   function netPerson(id) {
@@ -9289,8 +9417,10 @@
     portalPassed = false;
     clearSessionMark();
     writeNetId("");
+    window.__n21BoundPersonId = "";
     window.__n21PersonalBook = null;
     window.__n21BookLoadFailed = false;
+    window.__n21BookNeedsReplace = false;
     writePendingAmway("");
     ui.accountOpen = false;
     ui.accountBusy = false;
@@ -9311,8 +9441,10 @@
     portalPassed = false;
     clearSessionMark();
     writeNetId("");
+    window.__n21BoundPersonId = "";
     window.__n21PersonalBook = null;
     window.__n21BookLoadFailed = false;
+    window.__n21BookNeedsReplace = false;
     cloudUser = null;
     loginError = "La sesión se cerró por inactividad.";
     if (window.AvanzaCloud && window.AvanzaCloud.signOut) {

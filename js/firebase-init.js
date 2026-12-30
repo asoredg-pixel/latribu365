@@ -624,6 +624,61 @@ const cloud = {
       });
     });
   },
+  replaceBook: function (personId, authUid, state, authUids) {
+    var id = String(personId || "");
+    var uid = String(authUid || "");
+    if (!id || !uid) return Promise.reject(new Error("book-auth"));
+    var uids = Array.isArray(authUids) ? authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
+    if (uids.indexOf(uid) < 0) uids.unshift(uid);
+    var incoming = JSON.parse(JSON.stringify(state || {}));
+    return getDoc(bookRef(id)).then(function (snap) {
+      var prev = snap.exists() ? (snap.data() || {}) : {};
+      var prevUids = Array.isArray(prev.authUids) ? prev.authUids.map(function (item) { return String(item || ""); }).filter(Boolean) : [];
+      prevUids.forEach(function (item) { if (uids.indexOf(item) < 0) uids.push(item); });
+      if (prev.authUid && uids.indexOf(String(prev.authUid)) < 0) uids.unshift(String(prev.authUid));
+      return setDoc(bookRef(id), {
+        authUid: String(prev.authUid || uid),
+        authUids: uids,
+        personId: id,
+        state: incoming,
+        updatedAt: serverTimestamp(),
+      }).then(function () {
+        return getDoc(bookRef(id));
+      }).then(function (saved) {
+        var row = saved.exists() ? (saved.data() || {}) : {};
+        var savedSales = ((row.state && row.state.sales) || []).length;
+        var wantSales = (incoming.sales || []).length;
+        var savedBuys = ((row.state && row.state.purchases) || []).length;
+        var wantBuys = (incoming.purchases || []).length;
+        if (!bookStateContains(incoming, row.state) || savedSales !== wantSales || savedBuys !== wantBuys) throw new Error("book-verify");
+        return row;
+      });
+    });
+  },
+  adminReplaceBook: function (personId, state) {
+    var id = String(personId || "");
+    if (!id || id === "admin") return Promise.reject(new Error("book-admin"));
+    var incoming = JSON.parse(JSON.stringify(state || {}));
+    return getDoc(bookRef(id)).then(function (snap) {
+      if (!snap.exists()) return Promise.reject(new Error("missing-book"));
+      var prev = snap.data() || {};
+      return setDoc(bookRef(id), {
+        authUid: String(prev.authUid || ""),
+        authUids: Array.isArray(prev.authUids) ? prev.authUids : [],
+        personId: id,
+        state: incoming,
+        updatedAt: serverTimestamp(),
+      }).then(function () {
+        return getDoc(bookRef(id));
+      }).then(function (saved) {
+        var row = saved.exists() ? (saved.data() || {}) : {};
+        var savedSales = ((row.state && row.state.sales) || []).length;
+        var savedBuys = ((row.state && row.state.purchases) || []).length;
+        if (savedSales !== (incoming.sales || []).length || savedBuys !== (incoming.purchases || []).length) throw new Error("book-verify");
+        return row;
+      });
+    });
+  },
   savePerson: function (person) {
     return savePersonDoc(person);
   },

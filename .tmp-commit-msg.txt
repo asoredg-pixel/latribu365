@@ -1,1 +1,0 @@
-Al adjuntar la factura, la compra identifica el producto por el codigo del catalogo Amway, abre los paquetes x12 o x6 en unidades y muestra precio unitario, IVA y total segun la tarifa de cada linea.
