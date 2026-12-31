@@ -1623,6 +1623,20 @@
     }
     return lockMemberProfile(cleaned.book, person);
   }
+  function memberOpsResetAt(book) {
+    return String((book && book.settings && book.settings.opsResetAt) || "");
+  }
+  function cloudMemberResetWins(cloud, local) {
+    var cloudAt = memberOpsResetAt(cloud);
+    return !!(cloudAt && cloudAt !== memberOpsResetAt(local));
+  }
+  function writeMemberLocalBook(personId, book, dirty) {
+    var id = String(personId || "");
+    if (!id || id === "admin" || !book) return;
+    try {
+      localStorage.setItem("avanza-state-v1-" + id, JSON.stringify({ baseRev: 0, state: book, dirty: !!dirty }));
+    } catch (e) {}
+  }
   function recoverMemberBook(personId, cloudState, person) {
     var localPack = readLocalBook(personId);
     var localState = localPack && localPack.state && localPack.state.settings && localPack.state.settings.role === "member"
@@ -1631,12 +1645,20 @@
     var cloud = cloudState ? personalSlice(cloudState) : null;
     var chosen = cloud;
     if (localState) {
-      chosen = cloud ? mergeBookStates(cloud, localState) : localState;
-      if (!cloud || localPack.dirty || bookRecordCount(chosen) > bookRecordCount(cloud) || leadGoalCount(chosen) > leadGoalCount(cloud) || checkinCount(chosen) > checkinCount(cloud)) {
-        window.__n21BookNeedsUpload = true;
+      if (cloud && cloudMemberResetWins(cloud, localState)) {
+        chosen = cloud;
+        window.__n21BookNeedsUpload = false;
+        window.__n21BookNeedsReplace = false;
+      } else {
+        chosen = cloud ? mergeBookStates(cloud, localState) : localState;
+        if (!cloud || localPack.dirty || bookRecordCount(chosen) > bookRecordCount(cloud) || leadGoalCount(chosen) > leadGoalCount(cloud) || checkinCount(chosen) > checkinCount(cloud)) {
+          window.__n21BookNeedsUpload = true;
+        }
       }
     }
-    return isolateMemberBook(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
+    var next = isolateMemberBook(chosen || emptyPersonalBook(null, profileFromPerson(person) || {}), person);
+    if (cloud && localState && cloudMemberResetWins(cloud, localState)) writeMemberLocalBook(personId, next, false);
+    return next;
   }
   function bindCloudIdentity() {
     if (!cloudUser || cloudUser.isAnonymous || !isPhoneAuthUser(cloudUser)) {
@@ -2435,7 +2457,12 @@
       if (pending) {
         db = pending.state;
         if (isEntrepreneurView()) {
-          db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, isolateMemberBook(personalSlice(pending.state), netPerson(viewerPersonId())));
+          var pendingBook = isolateMemberBook(personalSlice(pending.state), netPerson(viewerPersonId()));
+          if (window.__n21PersonalBook && cloudMemberResetWins(window.__n21PersonalBook, pendingBook)) {
+            db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, window.__n21PersonalBook);
+          } else {
+            db = applyEntrepreneurState(remote && remote.state ? remote.state : pending.state, pendingBook);
+          }
         }
         repairNetworkIdentities();
         rev = remote && remote.state ? (remote.rev || 0) : (pending.baseRev || 0);
@@ -2454,8 +2481,12 @@
         if (localPack && localPack.dirty && localPack.state) {
           if (isEntrepreneurView()) {
             var localBook = isolateMemberBook(personalSlice(localPack.state), netPerson(viewerPersonId()));
-            window.__n21PersonalBook = isolateMemberBook(window.__n21PersonalBook ? mergeBookStates(window.__n21PersonalBook, localBook) : localBook, netPerson(viewerPersonId()));
-            window.__n21BookNeedsUpload = true;
+            if (window.__n21PersonalBook && cloudMemberResetWins(window.__n21PersonalBook, localBook)) {
+              window.__n21BookNeedsUpload = false;
+            } else {
+              window.__n21PersonalBook = isolateMemberBook(window.__n21PersonalBook ? mergeBookStates(window.__n21PersonalBook, localBook) : localBook, netPerson(viewerPersonId()));
+              window.__n21BookNeedsUpload = true;
+            }
           }
           remote.state = keepLocalEduEdits(localPack.state, remote.state);
           remote.state = keepLocalLeadGoals(localPack.state, remote.state);
@@ -2619,7 +2650,23 @@
           var saveMemberBook = window.__n21BookNeedsReplace && window.AvanzaCloud.replaceBook
             ? window.AvanzaCloud.replaceBook
             : window.AvanzaCloud.saveBook;
-          return saveMemberBook(personId, uid, outgoing, bookPerson && bookPerson.authUids).then(function (saved) {
+          var resetGate = window.AvanzaCloud.loadBook
+            ? window.AvanzaCloud.loadBook(personId).catch(function () { return null; })
+            : Promise.resolve(null);
+          return resetGate.then(function (remoteBook) {
+            if (remoteBook && remoteBook.state && cloudMemberResetWins(remoteBook.state, outgoing)) {
+              window.__n21PersonalBook = isolateMemberBook(remoteBook.state, bookPerson);
+              db = applyEntrepreneurState(db, window.__n21PersonalBook);
+              ensureShape();
+              writeMemberLocalBook(personId, window.__n21PersonalBook, false);
+              writeLocal({ baseRev: rev, state: db, dirty: false });
+              window.__n21BookNeedsUpload = false;
+              window.__n21BookNeedsReplace = false;
+              return null;
+            }
+            return saveMemberBook(personId, uid, outgoing, bookPerson && bookPerson.authUids);
+          }).then(function (saved) {
+            if (!saved) return rev;
             if (saved && saved.state) {
               window.__n21PersonalBook = isolateMemberBook(saved.state, bookPerson);
               db = applyEntrepreneurState(db, window.__n21PersonalBook);
@@ -2738,6 +2785,7 @@
     db.settings.payoutBankId = db.settings.payoutBankId || "";
     db.settings.payoutAccount = db.settings.payoutAccount || "";
     db.settings.payoutKind = db.settings.payoutKind || "";
+    db.settings.opsResetAt = db.settings.opsResetAt || "";
     db.settings.ownerPlace = db.settings.ownerPlace || "";
     db.settings.ownerCity = db.settings.ownerCity || "";
     db.settings.ownerRegion = db.settings.ownerRegion || "";
@@ -4632,7 +4680,7 @@
       itau: 1, lulo: 1, nu: 1, rappipay: 1, otro: 1, efectivo: 1, breb: 1
     };
     var ext = raster[b.id] ? ".png" : ".svg";
-    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=235" width="32" height="32" alt="" decoding="async">';
+    return '<img class="bank-mark" src="img/banks/' + esc(b.id) + ext + '?v=236" width="32" height="32" alt="" decoding="async">';
   }
   function bankLogoSrc(id) {
     var b = bankById(id) || bankById("otro");
@@ -4642,7 +4690,7 @@
       itau: 1, lulo: 1, nu: 1, rappipay: 1, otro: 1, efectivo: 1, breb: 1
     };
     var ext = raster[b.id] ? ".png" : ".svg";
-    return "img/banks/" + b.id + ext + "?v=235";
+    return "img/banks/" + b.id + ext + "?v=236";
   }
   function cashWalletName(bank) {
     if (!bank) return "";
